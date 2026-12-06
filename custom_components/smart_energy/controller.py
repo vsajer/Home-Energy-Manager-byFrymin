@@ -210,7 +210,7 @@ class EnergyController:
         self._pending = True
         if self._task is None or self._task.done():
             self._task = self.entry.async_create_background_task(
-                self.hass, self._drain(), "SMART energy regulation"
+                self.hass, self._drain(), "HEM energy regulation"
             )
 
     async def _drain(self):

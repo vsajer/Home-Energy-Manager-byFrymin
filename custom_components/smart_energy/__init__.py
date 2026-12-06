@@ -1,4 +1,4 @@
-"""Independent coordinator for SMART energy data, EV charging and hot water."""
+"""Home Energy Manager by Frymin integration for Home Assistant."""
 
 from functools import partial
 from pathlib import Path
@@ -10,7 +10,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.start import async_at_started
 
 from .audit import AuditLog
-from .const import DOMAIN, VERSION
+from .const import DOMAIN, NAME, SHORT_NAME, VERSION
 from .controller import EnergyController
 from .panel_api import async_register_commands
 from .priority import migrate_priorities
@@ -24,10 +24,17 @@ CARD_ASSET = "/smart_energy_assets/energy-cockpit.js"
 async def async_migrate_entry(hass, entry):
     if entry.version != 1:
         return False
+    changes = {}
     if entry.minor_version < 3:
         options = migrate_priorities(entry.options) if entry.minor_version < 2 else dict(entry.options)
         options.pop("outlet_priority", None)
-        hass.config_entries.async_update_entry(entry, options=options, minor_version=3)
+        changes["options"] = options
+    if entry.minor_version < 4:
+        changes["minor_version"] = 4
+        if entry.title == "SMART Energy Manager":
+            changes["title"] = NAME
+    if changes:
+        hass.config_entries.async_update_entry(entry, **changes)
     return True
 
 
@@ -56,7 +63,7 @@ async def async_setup_entry(hass, entry):
         hass,
         frontend_url_path=PANEL_PATH,
         webcomponent_name="smart-energy-panel",
-        sidebar_title="Energie domu",
+        sidebar_title=SHORT_NAME,
         sidebar_icon="mdi:solar-power",
         module_url=f"{PANEL_ASSET}?v={VERSION}",
         config={

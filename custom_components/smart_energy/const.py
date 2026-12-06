@@ -1,7 +1,9 @@
 """Supported entity domains and defaults."""
 
 DOMAIN = "smart_energy"
-VERSION = "0.8.0"
+VERSION = "1.0.0"
+NAME = "Home Energy Manager by Frymin"
+SHORT_NAME = "HEM"
 
 PRIORITY_RANGE = (-5, 5)
 OUTLET_DEFAULTS = {"enabled": False, "priority": -1, "watts": 500, "min_on_s": 120, "min_off_s": 60,

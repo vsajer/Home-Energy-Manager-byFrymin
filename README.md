@@ -1,28 +1,32 @@
-# SMART Energy Manager
+# Home Energy Manager by Frymin
 
-Vlastní integrace pro Home Assistant pro řízení nabíjení elektromobilu, bojleru a zásuvek podle naměřeného přebytku z fotovoltaiky a odběru EPS. Pracuje s přiřazenými entitami Home Assistantu. Podpora zařízení závisí na dostupných měřeních a ovládání jeho integrace.
+HEM je integrace pro Home Assistant pro řízení nabíjení elektromobilu, bojleru a zásuvek podle naměřeného přebytku z fotovoltaiky a odběru EPS. Pracuje s přiřazenými entitami Home Assistantu. Podpora zařízení závisí na dostupných měřeních a ovládání jeho integrace.
+
+## Aktualizace z 0.8.x na 1.0.0
+
+HEM používá dosavadní doménu `smart_energy`, diagnostické entity a typ dashboardové karty. Při aktualizaci se zachová přiřazení entit i nastavení. Pro aktuální označení karty použij verzi zdroje uvedenou níže.
 
 ## Přechod z 0.7.x
 
-Verze 0.8.0 používá novou doménu `smart_energy`. Před aktualizací udělej zálohu Home Assistantu, poznamenej si přiřazení a limity a vypni původní regulátor. Po aktualizaci přidej **SMART Energy Manager** jako novou integraci, přiřaď zařízení a obnov nastavení. Staré přiřazení, historie a diagnostické entity se automaticky nepřevádějí. Aktualizuj odkazy v dashboardech a automatizacích, které používaly staré pomocné senzory.
+Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přechodem z 0.7.x udělej zálohu Home Assistantu, poznamenej si přiřazení a limity a vypni původní regulátor. Po aktualizaci přidej **Home Energy Manager by Frymin** jako novou integraci, přiřaď zařízení a obnov nastavení. Staré přiřazení, historie a diagnostické entity se automaticky nepřevádějí. Aktualizuj odkazy v dashboardech a automatizacích, které používaly staré pomocné senzory.
 
 ## Instalace
 
 1. V **Nastavení → Marketplace → Vlastní repozitáře** přidej tento repozitář v kategorii Integrace a nainstaluj ho.
-2. V **Nastavení → Zařízení a služby → Přidat integraci** zvol **SMART Energy Manager**. Přiřaď měření výroby FVE a výkonu EPS. Ostatní vstupy přidej podle zařízení, která chceš zobrazit nebo řídit.
-3. Správci Home Assistantu uvidí v postranní nabídce panel **Energie domu**. Panel je součástí integrace a používá entity, které jsi vybral při nastavení. Senzory `sensor.smart_energy_*` vytváří integrace.
+2. V **Nastavení → Zařízení a služby → Přidat integraci** zvol **Home Energy Manager by Frymin**. Přiřaď měření výroby FVE a výkonu EPS. Ostatní vstupy přidej podle zařízení, která chceš zobrazit nebo řídit.
+3. Správci Home Assistantu uvidí v postranní nabídce panel **HEM**. Panel používá entity vybrané při nastavení. Diagnostické senzory `sensor.smart_energy_*` vytváří integrace.
 4. **Přehled** ukazuje hodnoty a ovládání. Na stránce **Nastavení** otevři **Solární zásuvky → Přidat zásuvku**. Vyber zařízení, zadej orientační příkon a případně přiřaď samostatný senzor ve W nebo kW. Regulátor používá orientační příkon při startu a při výpadku měření. U běžícího spotřebiče použije čerstvou hodnotu ze senzoru, pokud je k dispozici.
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=0.8.0` jako **JavaScript modul**. Pak přidej kartu **SMART Energy Manager**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.0.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card
 entity: sensor.smart_energy_ev
 ```
 
-Pokud se diagnostický senzor jmenuje jinak, použij jeho skutečné ID. Karta zobrazuje stav. Ovládání je v postranním panelu **Energie domu**.
+Pokud se diagnostický senzor jmenuje jinak, použij jeho skutečné ID. Karta zobrazuje stav. Ovládání je v postranním panelu **HEM**.
 
 ## Provoz
 

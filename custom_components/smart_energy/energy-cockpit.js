@@ -50,8 +50,8 @@ class SmartEnergyCockpit extends HTMLElement {
         }
         :host {container-type:inline-size}
       </style>
-      <section class="stage" aria-label="Energetický kokpit">
-        <div class="top"><strong>Energetický kokpit</strong><span class="small" data-field="mode"></span></div>
+      <section class="stage" aria-label="Home Energy Manager by Frymin">
+        <div class="top"><strong>HEM · Energetický kokpit</strong><span class="small" data-field="mode"></span></div>
         <div class="instruments">
           <div class="wing left"><ha-icon icon="mdi:battery-medium" aria-hidden="true"></ha-icon><span class="small">Domácí baterie</span>
             <strong data-field="battery"></strong><span class="small" data-field="battery-status"></span></div>
@@ -107,7 +107,7 @@ class SmartEnergyCard extends HTMLElement {
 
   setConfig(config) {
     if (config.entity != null && (typeof config.entity !== "string" || !config.entity.startsWith("sensor."))) {
-      throw new Error("Vyber diagnostický senzor SMART Energy EV.");
+      throw new Error("Vyber diagnostický senzor HEM Wallbox.");
     }
     this.config = config;
     this.update();
@@ -131,6 +131,6 @@ if (!customElements.get("smart-energy-cockpit")) customElements.define("smart-en
 if (!customElements.get("smart-energy-card")) {
   customElements.define("smart-energy-card", SmartEnergyCard);
   window.customCards = window.customCards ?? [];
-  window.customCards.push({ type: "smart-energy-card", name: "SMART Energy Manager",
+  window.customCards.push({ type: "smart-energy-card", name: "Home Energy Manager by Frymin",
     description: "3D přehled výroby, baterie, měniče a wallboxu." });
 }

@@ -10,7 +10,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
 from .const import (
-    CONTROL_DEFAULTS, CONTROL_RANGES, DOMAIN, ENTITY_DOMAINS, OPTIONAL_ENTITIES,
+    CONTROL_DEFAULTS, CONTROL_RANGES, DOMAIN, ENTITY_DOMAINS, NAME, OPTIONAL_ENTITIES,
     OUTLET_DEFAULTS, OUTLET_RANGES, valid_control_limits,
 )
 from .outlets import valid_outlet_meter
@@ -38,7 +38,7 @@ class SmartConfigFlow(ConfigFlow, domain=DOMAIN):
     """Install one controller for the household."""
 
     VERSION = 1
-    MINOR_VERSION = 3
+    MINOR_VERSION = 4
 
     async def async_step_user(self, user_input=None):
         await self.async_set_unique_id(DOMAIN)
@@ -59,7 +59,7 @@ class SmartConfigFlow(ConfigFlow, domain=DOMAIN):
                     entry, data_updates={key: user_input.get(key) for key in ENTITY_DOMAINS}
                 )
             else:
-                return self.async_create_entry(title="SMART Energy Manager", data=user_input)
+                return self.async_create_entry(title=NAME, data=user_input)
         return self.async_show_form(step_id=step, data_schema=entity_schema(user_input or defaults),
                                     errors=errors)
 

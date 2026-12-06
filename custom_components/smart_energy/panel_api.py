@@ -1,4 +1,4 @@
-"""Administrator-only settings actions for the Energie domu panel."""
+"""Administrator-only settings actions for the HEM panel."""
 
 try:
     import probatio as vol

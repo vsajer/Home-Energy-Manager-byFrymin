@@ -1,6 +1,6 @@
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import "./energy-cockpit.js?v=0.8.0";
+import "./energy-cockpit.js?v=1.0.0";
 
 const layout = `
   <style>
@@ -120,9 +120,9 @@ const layout = `
   <header>
     <div class="heading">
       <button type="button" class="menu" aria-label="Otevřít postranní nabídku"><ha-icon icon="mdi:menu"></ha-icon></button>
-      <h1>Energie domu</h1>
+      <h1 aria-label="Home Energy Manager by Frymin">HEM <small>by Frymin</small></h1>
     </div>
-    <nav class="page-nav" aria-label="Energie domu">
+    <nav class="page-nav" aria-label="Home Energy Manager by Frymin">
       <a class="settings overview-link" href="/smart-energy" aria-current="page">Přehled</a>
       <a class="settings settings-link" href="/smart-energy/nastaveni">Nastavení</a>
       <a class="settings log-link" href="/smart-energy/protokol">Protokol</a>
