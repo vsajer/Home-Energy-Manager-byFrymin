@@ -1,9 +1,8 @@
 """Resolve explicit panel actions against current entity states and load limits."""
 
 from math import isclose, isfinite
-from time import monotonic
 
-from .policy import KNOWN_STATUSES, MIN_A, SOURCE_SETTLE_SECONDS
+from .policy import KNOWN_STATUSES, MIN_A
 
 HELPERS = {"solar_mode": "solar_enabled", "night_mode": "night_enabled"}
 EV_COMMANDS = {"ev_start", "ev_stop", "ev_current"}
@@ -54,11 +53,11 @@ def _check_ev_capacity(controller, amps, session):
     if (controller._flag("connected") is not True or status not in KNOWN_STATUSES - {"fault", "charged"}
             or not session and status == "charging"):
         raise ValueError("Připojení auta a stav nabíječky musí umožňovat nabíjení.")
-    source = controller._flag("source")
-    if (source is None or controller._age("source") < SOURCE_SETTLE_SECONDS
-            or monotonic() < controller._source_pending_until):
+    if not controller.source_ready():
         raise ValueError("Čekám na dostupnou a ustálenou polohu zdroje.")
-    if source != controller.config["sonoff_on_is_solar"]:
+    if not controller.source_solar():
+        if not controller.grid_capacity(amps, session, controller._numeric("current")):
+            raise ValueError("Na síti chybí potvrzená proudová rezerva.")
         return
 
     pv = controller._power("pv")
@@ -68,7 +67,7 @@ def _check_ev_capacity(controller, amps, session):
         raise ValueError("Pro nabíjení z FVE chybí čerstvá měření výkonu.")
     house = max(0, eps - ev)
     available = min(pv - house - controller.config["pv_reserve_w"],
-                    controller.config["inverter_limit_w"] - house)
+                    controller.config["inverter_limit_w"] - controller.config["eps_reserve_w"] - house)
     if amps * 230 * controller.config["phases"] > available:
         raise ValueError("Pro zvolený proud není dostatečná rezerva FVE nebo EPS.")
 
@@ -84,7 +83,7 @@ def _boiler_service(controller, command, value):
         raise ValueError("Termostat tento preset nenabízí.")
     if command == "boiler_on" or value in ("activity", "eco"):
         eps = controller._eps()
-        limit = min(4000, controller.config["inverter_limit_w"])
+        limit = min(controller.config["boiler_limit_w"], controller.config["inverter_limit_w"])
         added = 0 if state.attributes.get("hvac_action") == "heating" else controller.config["boiler_w"]
         if eps is None or eps + added > limit:
             raise ValueError("Bojler nelze zapnout bez potvrzené rezervy na EPS.")

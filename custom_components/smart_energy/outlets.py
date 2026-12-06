@@ -31,6 +31,8 @@ class Outlet:
     age: float
     power_sensor: str | None = None
     measured_w: float | None = None
+    restart_after_overload: bool = False
+    restart_blocked: bool = False
 
     @property
     def draw_w(self):
@@ -59,6 +61,8 @@ def keep_running(item, overload):
 def outlet_requirement(item):
     if item.on:
         return item.draw_w
+    if item.restart_blocked:
+        return None
     if item.age >= item.min_off_s:
         return item.watts + START_MARGIN_W
     return None

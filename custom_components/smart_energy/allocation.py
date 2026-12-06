@@ -11,6 +11,7 @@ def allocate(data, config, outlets, boiler_demand, boiler_heating, boiler_on=Fal
     observed_ev = plan_ev(data, config)
     limit = config["inverter_limit_w"]
     reserve = config["pv_reserve_w"]
+    start_limit = limit - config.get("eps_reserve_w", 0)
     outlet_plan = plan_outlets(outlets, data.pv_w, data.eps_w, reserve, limit)
     if data.eps_w is None or data.pv_w is None:
         return observed_ev, boiler_demand, outlet_plan
@@ -21,14 +22,19 @@ def allocate(data, config, outlets, boiler_demand, boiler_heating, boiler_on=Fal
     ranked = ranked_outlets(outlets) if manage_outlets else []
     queue = [(config[f"{name}_priority"], name, None) for name in groups]
     queue.extend((item.priority, item.entity, item) for item in ranked)
-    queue.sort(key=lambda entry: (-entry[0], entry[1]))
+    running = {item.entity for item in ranked if item.on}
+    if data.session and data.source_solar:
+        running.add("ev")
+    if boiler_on:
+        running.add("boiler")
+    queue.sort(key=lambda entry: (-entry[0], entry[1] not in running, entry[1]))
     boiler_used = config["boiler_w"] if boiler_heating and "boiler" in groups else 0
     outlet_used = sum(item.draw_w for item in ranked if item.on)
     other_groups_w = boiler_used + outlet_used
     # EV only enters this budget if solar would be used. A mains session is separate.
     ev_used = (data.ev_w or 0) if "ev" in groups and observed_ev.mode == "solar" and data.source_solar else 0
     house_w = max(0, data.eps_w - other_groups_w - ev_used)
-    remaining = min(data.pv_w - house_w - reserve, limit - house_w)
+    remaining = min(data.pv_w - house_w - reserve, start_limit - house_w)
     eva = observed_ev
     allow_boiler = boiler_demand
     per_amp = 230 * config["phases"]
@@ -36,7 +42,7 @@ def allocate(data, config, outlets, boiler_demand, boiler_heating, boiler_on=Fal
     protected_outlets = [item for item in ranked if keep_running(item, eps_overloaded)]
     targets = {item.entity for item in protected_outlets}
     protected_boiler = (boiler_demand and boiler_on and "boiler" in groups
-                        and config["boiler_priority"] >= 0 and data.eps_w <= min(4000, limit))
+                        and config["boiler_priority"] >= 0 and data.eps_w <= min(config.get("boiler_limit_w", 4000), limit))
     protected_ev = ("ev" in groups and observed_ev.mode == "solar" and data.session and data.source_solar
                     and config["ev_priority"] >= 0 and observed_ev.available_w is not None
                     and max(0, data.eps_w - ev_used) + MIN_A * per_amp <= limit)
@@ -74,6 +80,6 @@ def allocate(data, config, outlets, boiler_demand, boiler_heating, boiler_on=Fal
             if allow_boiler and not protected_boiler:
                 remaining -= config["boiler_w"]
     if manage_outlets:
-        headroom = min(data.pv_w - data.eps_w - reserve, limit - data.eps_w)
+        headroom = min(data.pv_w - data.eps_w - reserve, start_limit - data.eps_w)
         outlet_plan = dispatch_outlets(ranked, targets, headroom)
     return eva, allow_boiler, outlet_plan

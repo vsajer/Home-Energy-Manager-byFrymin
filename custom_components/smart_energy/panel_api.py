@@ -11,11 +11,15 @@ from homeassistant.core import Context, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers import entity_registry as er
 
-from .const import CONTROL_DEFAULTS, CONTROL_RANGES, DOMAIN, ENTITY_DOMAINS, OUTLET_DEFAULTS, OUTLET_RANGES
+from .const import (
+    CONTROL_DEFAULTS, CONTROL_RANGES, DOMAIN, ENTITY_DOMAINS, OPTIONAL_ENTITIES,
+    OUTLET_DEFAULTS, OUTLET_RANGES, valid_control_limits,
+)
 from .outlets import NON_OUTLET_METERS, valid_outlet_meter
 
 OUTLET_SCHEMA = vol.Schema({
     vol.Required("enabled"): bool,
+    vol.Optional("restart_after_overload", default=False): bool,
     vol.Optional("power_sensor"): str,
     **{vol.Required(key): vol.All(int, vol.Range(min=minimum, max=maximum))
        for key, (minimum, maximum) in OUTLET_RANGES.items()},
@@ -38,6 +42,8 @@ def async_register_commands(hass):
     websocket_api.async_register_command(hass, subscribe_entities)
     websocket_api.async_register_command(hass, write_entity)
     websocket_api.async_register_command(hass, subscribe_audit)
+    websocket_api.async_register_command(hass, write_mode)
+    websocket_api.async_register_command(hass, write_departure)
 
 
 def _loaded_entry(hass, connection, msg):
@@ -64,13 +70,14 @@ def _entity_settings(entry):
     return {
         "mapping": {role: entry.data.get(role) for role in ENTITY_DOMAINS},
         "domains": ENTITY_DOMAINS,
+        "optional": sorted(OPTIONAL_ENTITIES),
         "watched": entry.options.get("watched_entities", []),
     }
 
 
 @callback
 @websocket_api.require_admin
-@websocket_api.websocket_command({"type": "sandi_energy/entities/subscribe", vol.Required("entry_id"): str})
+@websocket_api.websocket_command({"type": "smart_energy/entities/subscribe", vol.Required("entry_id"): str})
 def subscribe_entities(hass, connection, msg):
     if (entry := _loaded_entry(hass, connection, msg)) is None:
         return
@@ -88,7 +95,7 @@ def subscribe_entities(hass, connection, msg):
 
 @callback
 @websocket_api.require_admin
-@websocket_api.websocket_command({"type": "sandi_energy/audit/subscribe", vol.Required("entry_id"): str})
+@websocket_api.websocket_command({"type": "smart_energy/audit/subscribe", vol.Required("entry_id"): str})
 def subscribe_audit(hass, connection, msg):
     if (entry := _loaded_entry(hass, connection, msg)) is None:
         return
@@ -105,6 +112,12 @@ def subscribe_audit(hass, connection, msg):
 
 def _validate_assignment(entry, role, entity):
     domain = ENTITY_DOMAINS[role]
+    if entry.options.get("departure_window") and role in {"connected", "ev_status", "ev_power", "source", "session", "current"}:
+        raise ValueError("Nejprve ukonči přípravu vozidla.")
+    if entity is None and role in OPTIONAL_ENTITIES:
+        if entry.options.get("interventions_active"):
+            raise ValueError("Pro odebrání přiřazení nejprve zapni pasivní režim.")
+        return
     if not entity or not entity.startswith(f"{domain}."):
         raise ValueError(f"Vyber entitu typu {domain}.")
     for group in (("source", "session"), ("solar_enabled", "night_enabled")):
@@ -117,13 +130,13 @@ def _validate_assignment(entry, role, entity):
         raise ValueError("Senzor už měří příkon solární zásuvky.")
     control = {"source": "control_ev", "session": "control_ev", "current": "control_ev",
                "boiler": "control_boiler"}.get(role)
-    if control and entry.options.get(control):
+    if control and entry.options.get(control) and entry.options.get("interventions_active"):
         raise ValueError("Před změnou ovládané entity vypni její automatické řízení v regulátoru.")
 
 
 @websocket_api.require_admin
 @websocket_api.websocket_command({
-    "type": "sandi_energy/entities/save", vol.Required("entry_id"): str,
+    "type": "smart_energy/entities/save", vol.Required("entry_id"): str,
     vol.Required("role"): vol.Any(vol.In(tuple(ENTITY_DOMAINS)), None),
     vol.Required("expected"): vol.Any(str, None), vol.Required("entity"): vol.Any(str, None),
 })
@@ -178,7 +191,7 @@ async def write_entity(hass, connection, msg):
 
 @callback
 @websocket_api.require_admin
-@websocket_api.websocket_command({"type": "sandi_energy/controls", vol.Required("entry_id"): str})
+@websocket_api.websocket_command({"type": "smart_energy/controls", vol.Required("entry_id"): str})
 def read_controls(hass, connection, msg):
     if (entry := _loaded_entry(hass, connection, msg)) is not None:
         connection.send_result(msg["id"], {"values": _controls(entry), "ranges": CONTROL_RANGES})
@@ -186,7 +199,7 @@ def read_controls(hass, connection, msg):
 
 @websocket_api.require_admin
 @websocket_api.websocket_command({
-    "type": "sandi_energy/controls/save", vol.Required("entry_id"): str,
+    "type": "smart_energy/controls/save", vol.Required("entry_id"): str,
     vol.Required("expected"): dict, vol.Required("settings"): dict,
 })
 @websocket_api.async_response
@@ -195,7 +208,8 @@ async def write_controls(hass, connection, msg):
         return
     try:
         settings = CONTROLS_SCHEMA(msg["settings"])
-        if any(type(settings[key]) is not type(default) for key, default in CONTROL_DEFAULTS.items()):
+        if (not valid_control_limits(settings)
+                or any(type(settings[key]) is not type(default) for key, default in CONTROL_DEFAULTS.items())):
             raise ValueError
     except (vol.Invalid, ValueError):
         connection.send_error(msg["id"], "invalid_format", "Zkontroluj hodnoty a jejich rozsahy.")
@@ -212,6 +226,9 @@ async def write_controls(hass, connection, msg):
         if _controls(entry) != msg["expected"]:
             connection.send_error(msg["id"], "conflict", "Nastavení se mezitím změnilo. Otevři ho znovu.")
             return
+        if controller.departure:
+            connection.send_error(msg["id"], "conflict", "Před změnou limitů nejprve ukonči přípravu vozidla.")
+            return
         previous = _controls(entry)
         if hass.config_entries.async_update_entry(entry, options={**entry.options, **settings}):
             controller.apply_controls(settings)
@@ -223,7 +240,60 @@ async def write_controls(hass, connection, msg):
 
 @websocket_api.require_admin
 @websocket_api.websocket_command({
-    "type": "sandi_energy/device/command", vol.Required("entry_id"): str,
+    "type": "smart_energy/mode/set", vol.Required("entry_id"): str, vol.Required("enabled"): bool,
+    vol.Required("key"): vol.In(("interventions_active", "control_source", "control_vehicle",
+                                "control_ev", "control_boiler", "control_outlets")),
+})
+@websocket_api.async_response
+async def write_mode(hass, connection, msg):
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    controller = entry.runtime_data
+    async with controller.action_lock:
+        key, enabled = msg["key"], msg["enabled"]
+        if entry.state is not ConfigEntryState.LOADED or entry.runtime_data is not controller:
+            connection.send_error(msg["id"], "conflict", "Integrace se právě načítá.")
+            return
+        if controller.departure and key in {"interventions_active", "control_source", "control_vehicle", "control_ev"}:
+            connection.send_error(msg["id"], "blocked", "Nejprve ukonči přípravu vozidla a počkej na potvrzení wallboxu.")
+            return
+        options = {**entry.options, key: enabled}
+        if key == "control_source" and enabled and (not options.get("control_ev") or not entry.data.get("source")):
+            connection.send_error(msg["id"], "blocked", "Automatika ATS vyžaduje přiřazený ATS a automatický wallbox.")
+            return
+        if key == "control_ev" and not enabled:
+            options["control_source"] = False
+        if hass.config_entries.async_update_entry(entry, options=options):
+            controller.apply_controls(_controls(entry))
+            controller.audit.record("settings", "mode_change", details={key: enabled})
+        connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/vehicle/prepare", vol.Required("entry_id"): str,
+    vol.Required("minutes"): vol.In((0, 10, 20, 30, 45, 60)), vol.Required("allow_grid"): bool,
+    vol.Optional("start"): int,
+})
+@websocket_api.async_response
+async def write_departure(hass, connection, msg):
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    controller = entry.runtime_data
+    try:
+        async with controller.action_lock:
+            if entry.state is not ConfigEntryState.LOADED or entry.runtime_data is not controller:
+                raise ValueError("Integrace se právě načítá.")
+            controller.set_departure(msg["minutes"], msg["allow_grid"], msg.get("start"))
+    except ValueError as err:
+        connection.send_error(msg["id"], "blocked", str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/device/command", vol.Required("entry_id"): str,
     vol.Required("command"): str, vol.Optional("value"): vol.Any(bool, int, float, str),
     vol.Required("mapping"): dict,
 })
@@ -243,7 +313,7 @@ async def command_device(hass, connection, msg):
 
 @callback
 @websocket_api.require_admin
-@websocket_api.websocket_command({"type": "sandi_energy/outlets", vol.Required("entry_id"): str})
+@websocket_api.websocket_command({"type": "smart_energy/outlets", vol.Required("entry_id"): str})
 def read_outlets(hass, connection, msg):
     """Read current outlet settings."""
     if (entry := _loaded_entry(hass, connection, msg)) is not None:
@@ -253,7 +323,7 @@ def read_outlets(hass, connection, msg):
 @callback
 @websocket_api.require_admin
 @websocket_api.websocket_command({
-    "type": "sandi_energy/outlets/save", vol.Required("entry_id"): str, vol.Required("entity"): str,
+    "type": "smart_energy/outlets/save", vol.Required("entry_id"): str, vol.Required("entity"): str,
     vol.Required("expected"): vol.Any(dict, None), vol.Required("settings"): vol.Any(dict, None),
 })
 def write_outlet(hass, connection, msg):
@@ -294,7 +364,12 @@ def write_outlet(hass, connection, msg):
             connection.send_result(msg["id"], _result(entry))
             return
         updated.append(replacement)
-    if hass.config_entries.async_update_entry(entry, options={**entry.options, "outlets": updated}):
+    blocked = entry.options.get("outlet_restart_blocked", [])
+    if settings is None or not settings["enabled"] or settings["restart_after_overload"]:
+        blocked = [identifier for identifier in blocked if identifier != entity]
+    if hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "outlets": updated, "outlet_restart_blocked": blocked}
+    ):
         entry.runtime_data.apply_outlets(updated)
         action = "outlet_remove" if settings is None else "outlet_edit" if current else "outlet_add"
         entry.runtime_data.audit.record("settings", action, entity, details=settings)

@@ -1,0 +1,142 @@
+{
+  "title": "SMART Energy Manager",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Přiřazení entit",
+        "description": "Vyber entity svého Home Assistantu. Po přidání běží regulátor v náhledu.",
+        "data": {
+          "pv": "Výroba FVE",
+          "eps": "Odběr EPS",
+          "overload": "Okamžitý činný výkon EPS",
+          "soc": "Nabití domácí baterie",
+          "eta": "Odhad do nabití baterie v minutách",
+          "ev_power": "Odběr nabíječky",
+          "ev_status": "Stav nabíječky",
+          "connected": "Auto připojeno",
+          "tariff": "Signál nízkého tarifu HDO",
+          "solar_enabled": "Režim FVE",
+          "night_enabled": "Režim nízkého tarifu",
+          "source": "ATS přepínač",
+          "session": "Spínač nabíjecí relace",
+          "current": "Nastavení nabíjecího proudu",
+          "boiler": "Termostat bojleru",
+          "battery_power": "Výkon domácí baterie (+ nabíjení)",
+          "grid_current": "Proud sítě na zatížené fázi",
+          "ev_soc": "Nabití vozidla",
+          "inverter_alarm": "Alarm měniče"
+        }
+      },
+      "reconfigure": {
+        "title": "Změna entit",
+        "data": {
+          "pv": "Výroba FVE",
+          "eps": "Odběr EPS",
+          "overload": "Okamžitý činný výkon EPS",
+          "soc": "Nabití domácí baterie",
+          "eta": "Odhad do nabití baterie v minutách",
+          "ev_power": "Odběr nabíječky",
+          "ev_status": "Stav nabíječky",
+          "connected": "Auto připojeno",
+          "tariff": "Signál nízkého tarifu HDO",
+          "solar_enabled": "Režim FVE",
+          "night_enabled": "Režim nízkého tarifu",
+          "source": "ATS přepínač",
+          "session": "Spínač nabíjecí relace",
+          "current": "Nastavení nabíjecího proudu",
+          "boiler": "Termostat bojleru",
+          "battery_power": "Výkon domácí baterie (+ nabíjení)",
+          "grid_current": "Proud sítě na zatížené fázi",
+          "ev_soc": "Nabití vozidla",
+          "inverter_alarm": "Alarm měniče"
+        }
+      }
+    },
+    "error": {
+      "entities_conflict": "ATS přepínač a spínač nabíjecí relace musí být dvě různé entity."
+    },
+    "abort": {
+      "already_configured": "Regulátor už je přidaný.",
+      "reconfigure_successful": "Entity byly aktualizovány."
+    }
+  },
+  "options": {
+    "step": {
+      "operating": {
+        "title": "Provozní nastavení",
+        "description": "V náhledu nech všechny volby řízení vypnuté. Priorita +5 je nejvyšší.",
+        "data": {
+          "control_ev": "Řídit nabíjecí relaci a proud",
+          "control_source": "Automaticky přepínat ATS",
+          "ats_on_is_solar": "ATS přepínač zapnutý = FVE",
+          "control_boiler": "Řídit bojler",
+          "phases": "Počet fází (1 nebo 3)",
+          "solar_max_a": "Maximální proud z FVE (A)",
+          "night_a": "Proud v nízkém tarifu (A)",
+          "pv_reserve_w": "Rezerva FV výkonu (W)",
+          "inverter_limit_w": "Limit EPS (W)",
+          "power_max_age_s": "Maximální stáří měření výkonu (s)",
+          "control_outlets": "Řídit solární zásuvky",
+          "ev_priority": "Nabíječka EV",
+          "boiler_priority": "Priorita bojleru",
+          "boiler_w": "Příkon topného tělesa bojleru (W)",
+          "control_vehicle": "Použít pravidla režimu vozidla",
+          "fixed_source_solar": "Pevný zdroj bez ATS je FVE/EPS",
+          "has_battery": "Domácí baterie je instalovaná",
+          "battery_start_soc": "Soc domácí baterie pro start (%)",
+          "battery_stop_soc": "Soc domácí baterie pro pokračování (%)",
+          "grid_limit_a": "Limit proudu sítě (A)",
+          "eps_reserve_w": "Rezerva před limitem EPS (W)",
+          "boiler_limit_w": "Ochranný strop bojleru (W)",
+          "boiler_resume_w": "Odběr pro obnovu bojleru (W)",
+          "boiler_resume_s": "Čekání na obnovení bojleru (s)",
+          "vehicle_target_soc": "Cílový stav nabití vozidla (%)"
+        },
+        "data_description": {
+          "control_source": "Zapni až po ověření poloh ATS přepínače a hardwarového blokování obou zdrojů proti propojení."
+        }
+      },
+      "init": {
+        "title": "Nastavení regulátoru",
+        "menu_options": {
+          "operating": "Limity, priority a aktivace",
+          "add_outlet": "Přidat solární zásuvku",
+          "edit_outlet": "Upravit zásuvku",
+          "remove_outlet": "Odebrat zásuvku"
+        }
+      },
+      "outlet": {
+        "title": "Solární zásuvka",
+        "description": "Vyber zásuvku na EPS. Nastav příkon připojeného spotřebiče a dobu, po kterou má zásuvka zůstat zapnutá nebo vypnutá.",
+        "data": {
+          "entity": "Zásuvka",
+          "enabled": "Zařadit do automatického řízení",
+          "priority": "Priorita zásuvky (−5 až +5)",
+          "watts": "Orientační příkon spotřebiče (W)",
+          "power_sensor": "Senzor aktuálního příkonu",
+          "min_on_s": "Minimální doba zapnutí (s)",
+          "min_off_s": "Minimální doba vypnutí (s)",
+          "restart_after_overload": "Automatický návrat po odstavení přetížením"
+        }
+      },
+      "edit_outlet": {
+        "title": "Upravit zásuvku",
+        "data": {
+          "entity": "Zásuvka"
+        }
+      },
+      "remove_outlet": {
+        "title": "Odebrat zásuvku",
+        "data": {
+          "entity": "Zásuvka"
+        }
+      }
+    },
+    "error": {
+      "source_requires_ev": "Pro přepínání přes IN Grid relé musí být povoleno řízení nabíjení.",
+      "outlet_reserved": "Zásuvka už je přidaná nebo slouží k řízení nabíječky či ATS.",
+      "invalid_outlet_meter": "Vyber samostatný senzor příkonu ve W nebo kW.",
+      "invalid_limits": "Zkontroluj vztah limitů a rozsahů."
+    }
+  }
+}

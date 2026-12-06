@@ -9,13 +9,18 @@ from homeassistant.config_entries import ConfigFlow, OptionsFlowWithReload
 from homeassistant.core import callback
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
-from .const import CONTROL_DEFAULTS, CONTROL_RANGES, DOMAIN, ENTITY_DOMAINS, OUTLET_DEFAULTS, OUTLET_RANGES
+from .const import (
+    CONTROL_DEFAULTS, CONTROL_RANGES, DOMAIN, ENTITY_DOMAINS, OPTIONAL_ENTITIES,
+    OUTLET_DEFAULTS, OUTLET_RANGES, valid_control_limits,
+)
 from .outlets import valid_outlet_meter
 
 
 def entity_schema(values: dict):
     return vol.Schema({
-        vol.Required(key, **({"default": values[key]} if key in values else {})): EntitySelector(
+        (vol.Optional if key in OPTIONAL_ENTITIES else vol.Required)(
+            key, **({"default": values[key]} if values.get(key) else {})
+        ): EntitySelector(
             EntitySelectorConfig(domain=domain)
         )
         for key, domain in ENTITY_DOMAINS.items()
@@ -29,7 +34,7 @@ LIMITS = {
 }
 
 
-class SandiConfigFlow(ConfigFlow, domain=DOMAIN):
+class SmartConfigFlow(ConfigFlow, domain=DOMAIN):
     """Install one controller for the household."""
 
     VERSION = 1
@@ -47,22 +52,24 @@ class SandiConfigFlow(ConfigFlow, domain=DOMAIN):
     def _entity_form(self, step, defaults, user_input, entry=None):
         errors = {}
         if user_input is not None:
-            if user_input["session"] == user_input["source"]:
+            if user_input.get("source") and user_input.get("session") == user_input["source"]:
                 errors["source"] = "entities_conflict"
             elif entry is not None:
-                return self.async_update_reload_and_abort(entry, data_updates=user_input)
+                return self.async_update_reload_and_abort(
+                    entry, data_updates={key: user_input.get(key) for key in ENTITY_DOMAINS}
+                )
             else:
-                return self.async_create_entry(title="SANDI Energy Manager", data=user_input)
+                return self.async_create_entry(title="SMART Energy Manager", data=user_input)
         return self.async_show_form(step_id=step, data_schema=entity_schema(user_input or defaults),
                                     errors=errors)
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
-        return SandiOptionsFlow()
+        return SmartOptionsFlow()
 
 
-class SandiOptionsFlow(OptionsFlowWithReload):
+class SmartOptionsFlow(OptionsFlowWithReload):
     """Configure operating limits and which actuators are enabled."""
 
     async def async_step_init(self, user_input=None):
@@ -76,9 +83,12 @@ class SandiOptionsFlow(OptionsFlowWithReload):
     async def async_step_operating(self, user_input=None):
         errors = {}
         if user_input is not None:
-            if not user_input["control_source"] or user_input["control_ev"]:
+            if not valid_control_limits(user_input):
+                errors["base"] = "invalid_limits"
+            elif not user_input["control_source"] or user_input["control_ev"]:
                 return self.async_create_entry(data={**self.config_entry.options, **user_input})
-            errors["control_source"] = "source_requires_ev"
+            else:
+                errors["control_source"] = "source_requires_ev"
 
         values = {**CONTROL_DEFAULTS, **self._saved, **(user_input or {})}
         schema = vol.Schema({
@@ -117,7 +127,7 @@ class SandiOptionsFlow(OptionsFlowWithReload):
         other = [x for x in self.config_entry.options.get("outlets", []) if x["entity"] != self._selected]
         current = next((x for x in self._outlets if x["entity"] == self._selected), {})
         if user_input is not None:
-            reserved = {self.config_entry.data["session"], self.config_entry.data["source"]}
+            reserved = {self.config_entry.data.get("session"), self.config_entry.data.get("source")}
             meter = user_input.get("power_sensor")
             if user_input["entity"] in reserved | {x["entity"] for x in other}:
                 errors["entity"] = "outlet_reserved"
@@ -131,6 +141,7 @@ class SandiOptionsFlow(OptionsFlowWithReload):
         schema = vol.Schema({
             vol.Required("entity"): EntitySelector(EntitySelectorConfig(domain="switch")),
             vol.Required("enabled", default=True): bool,
+            vol.Required("restart_after_overload", default=False): bool,
             vol.Optional("power_sensor"): EntitySelector(EntitySelectorConfig(domain="sensor")),
             **{vol.Required(key, default=OUTLET_DEFAULTS[key]): vol.All(
                 vol.Coerce(int), vol.Range(min=minimum, max=maximum)

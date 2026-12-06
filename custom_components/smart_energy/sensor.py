@@ -6,9 +6,9 @@ from homeassistant.core import callback
 
 async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([
-        DecisionSensor(entry, "ev", "SANDI Energy EV", "mdi:ev-station"),
-        DecisionSensor(entry, "boiler", "SANDI Energy Boiler", "mdi:water-boiler"),
-        DecisionSensor(entry, "outlets", "SANDI Energy Outlets", "mdi:power-socket-eu"),
+        DecisionSensor(entry, "ev", "SMART Energy EV", "mdi:ev-station"),
+        DecisionSensor(entry, "boiler", "SMART Energy Boiler", "mdi:water-boiler"),
+        DecisionSensor(entry, "outlets", "SMART Energy Outlets", "mdi:power-socket-eu"),
     ])
 
 

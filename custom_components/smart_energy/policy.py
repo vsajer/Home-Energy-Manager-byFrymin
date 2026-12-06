@@ -69,12 +69,12 @@ def plan_ev(data: EVInput, config: dict) -> EVPlan:
     if data.session is None:
         return EVPlan(mode, "Stav nabíjecí relace není dostupný", amps=0)
     ongoing_solar = data.session and data.source_solar
-    if data.soc < (50 if ongoing_solar else 90):
+    if data.soc < (config.get("battery_stop_soc", 50) if ongoing_solar else config.get("battery_start_soc", 90)):
         return EVPlan(mode, "Nízké nabití domácí baterie", source_solar, 0)
 
     house_w = max(0, data.eps_w - data.ev_w) if data.source_solar else data.eps_w
     available_w = min(data.pv_w - house_w - config["pv_reserve_w"],
-                      config["inverter_limit_w"] - house_w)
+                      config["inverter_limit_w"] - config.get("eps_reserve_w", 0) - house_w)
     watts_per_amp = 230 * config["phases"]
     minimum = MIN_A * watts_per_amp
     if not ongoing_solar:

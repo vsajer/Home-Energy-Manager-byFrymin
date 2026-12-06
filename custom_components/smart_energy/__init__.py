@@ -1,4 +1,4 @@
-"""Independent coordinator for SANDI energy data, EV charging and hot water."""
+"""Independent coordinator for SMART energy data, EV charging and hot water."""
 
 from functools import partial
 from pathlib import Path
@@ -16,8 +16,9 @@ from .panel_api import async_register_commands
 from .priority import migrate_priorities
 
 PLATFORMS = [Platform.SENSOR]
-PANEL_PATH = "sandi-energy"
-PANEL_ASSET = "/sandi_energy_assets/energy-panel.js"
+PANEL_PATH = "smart-energy"
+PANEL_ASSET = "/smart_energy_assets/energy-panel.js"
+CARD_ASSET = "/smart_energy_assets/energy-cockpit.js"
 
 
 async def async_migrate_entry(hass, entry):
@@ -33,7 +34,8 @@ async def async_migrate_entry(hass, entry):
 async def async_setup(hass, config):
     """Serve the bundled JavaScript once per Home Assistant process."""
     await hass.http.async_register_static_paths([
-        StaticPathConfig(PANEL_ASSET, str(Path(__file__).with_name("energy-panel.js")), False)
+        StaticPathConfig(PANEL_ASSET, str(Path(__file__).with_name("energy-panel.js")), False),
+        StaticPathConfig(CARD_ASSET, str(Path(__file__).with_name("energy-cockpit.js")), False),
     ])
     async_register_commands(hass)
     return True
@@ -47,13 +49,13 @@ async def async_setup_entry(hass, entry):
     registry = er.async_get(hass)
     diagnostics = {
         key: registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}")
-        or f"sensor.sandi_energy_{key}"
+        or f"sensor.smart_energy_{key}"
         for key in ("ev", "boiler", "outlets")
     }
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_PATH,
-        webcomponent_name="sandi-energy-panel",
+        webcomponent_name="smart-energy-panel",
         sidebar_title="Energie domu",
         sidebar_icon="mdi:solar-power",
         module_url=f"{PANEL_ASSET}?v={VERSION}",
