@@ -1,6 +1,6 @@
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import "./energy-cockpit.js?v=1.0.0";
+import "./energy-cockpit.js?v=1.0.1";
 
 const layout = `
   <style>
@@ -84,6 +84,7 @@ const layout = `
     .form-footer .remove { margin-inline-start: auto; }
     .section-links { display:flex; flex-wrap:wrap; gap:7px; margin:11px 0 16px; }
     .section-links a { text-decoration:none; }
+    .settings-links { margin:0 0 16px; }
     [id] { scroll-margin-top:70px; }
     .mode-buttons { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
     .mode-buttons .action { min-height:40px; }
@@ -139,7 +140,7 @@ const layout = `
     <smart-energy-cockpit></smart-energy-cockpit>
     <nav class="section-links" aria-label="Sekce regulátoru">
       <a class="action" href="#solar" data-section="solar">Solár a ATS</a>
-      <a class="action" href="/smart-energy/nastaveni">Priority</a>
+      <a class="action" href="/smart-energy/nastaveni/priority">Priority</a>
       <a class="action" href="#vehicle" data-section="vehicle">Auto</a>
       <a class="action" href="#wallbox" data-section="wallbox">Wallbox</a>
       <a class="action" href="#boiler" data-section="boiler">Bojler</a>
@@ -255,8 +256,15 @@ const layout = `
     </div>
   </main>
   <main class="settings-page" hidden>
+    <nav class="section-links settings-links" aria-label="Podstránky nastavení">
+      <a class="settings" href="/smart-energy/nastaveni/priority" data-settings-link="priority">Priority a reakce</a>
+      <a class="settings" href="/smart-energy/nastaveni/limity" data-settings-link="limity">Řízení a limity</a>
+      <a class="settings" href="/smart-energy/nastaveni/spotrebice" data-settings-link="spotrebice">Spotřebiče</a>
+      <a class="settings" href="/smart-energy/nastaveni/kokpit" data-settings-link="kokpit">Ikony kokpitu</a>
+      <a class="settings" href="/smart-energy/nastaveni/entity" data-settings-link="entity">Entity</a>
+    </nav>
     <div class="detail">
-      <section class="card full">
+      <section class="card full" data-settings-view="spotrebice">
         <div class="outlet-heading">
           <div class="panel-heading"><ha-icon icon="mdi:power-socket-eu"></ha-icon><h2>Solární zásuvky</h2></div>
           <button type="button" class="action primary add-outlet">Přidat zásuvku</button>
@@ -277,12 +285,14 @@ const layout = `
             <label>Orientační příkon (W) <input type="number" name="watts" min="1" max="20000" required></label>
             <label>Min. zapnutí (s) <input type="number" name="min_on_s" min="0" max="86400" required></label>
             <label>Min. vypnutí (s) <input type="number" name="min_off_s" min="0" max="86400" required></label>
+            <label>Rozsvícení od (kW) <input type="number" name="indicator_kw" min="0" max="50" step="0.001" required></label>
+            <label>Dosvit po vypnutí (s) <input type="number" name="indicator_hold_s" min="0" max="3600" required></label>
           </div>
           <div class="picker meter-picker">
             <label>Vyhledat senzor příkonu <input type="search" name="meter_search" placeholder="Název nebo ID senzoru"></label>
             <label>Senzor aktuálního příkonu (volitelný) <select name="power_sensor"></select></label>
           </div>
-          <p class="hint">Orientační příkon slouží pro start a zastoupí chybějící měření. Čerstvá hodnota ze senzoru se používá pro zapnutý spotřebič.</p>
+          <p class="hint">Orientační příkon slouží pro start. Pro rozsvícení podle příkonu přiřaď senzor. Při prahu 0 kW může ikona použít stav zásuvky.</p>
           <label class="enabled"><input type="checkbox" name="enabled"> Zařadit do automatického řízení FVE</label>
           <label class="enabled"><input type="checkbox" name="restart_after_overload"> Po nouzovém odstavení znovu povolit automatický start</label>
           <div class="form-footer">
@@ -293,18 +303,31 @@ const layout = `
         </form>
         <p class="message outlet-message" role="status"></p>
       </section>
-      <section class="card full tuning">
-        <h2>Limity, priority a aktivace</h2>
-        <p class="hint">Zápornou prioritu smí regulátor při nedostatku výkonu odstavit. Nula a kladná priorita chrání běžící zátěž před vypnutím kvůli pořadí. Ochrany a konec nízkého tarifu fungují dál.</p>
+      <section class="card full tuning" data-settings-view="priority limity kokpit">
+        <h2 class="settings-title">Priority a reakce</h2>
+        <div data-settings-view="priority">
+          <p class="hint">Vyšší číslo má přednost. Při stejné prioritě má přednost běžící zátěž. Priority platí pro automaticky řízené spotřebiče v aktivním režimu.</p>
+          <div class="table-wrap">
+            <table><thead><tr><th>Situace</th><th>Reakce regulátoru</th><th>Návrat k běžnému řízení</th></tr></thead><tbody>
+              <tr><td>Stabilní přebytek FVE</td><td>Rozděluje dostupný výkon podle priorit od +5 do −5.</td><td>Zakládá start na změřené rezervě.</td></tr>
+              <tr><td>Nedostatek přebytku</td><td>Může odstavit záporné priority od nejnižší. Nula a plus chrání běžící zátěž před odpojením kvůli pořadí.</td><td>Po návratu rezervy a uplynutí nastavených prodlev.</td></tr>
+              <tr><td>Nízké nabití baterie</td><td>Při zapnuté ochraně blokuje nové zátěže na EPS a zvýšení proudu wallboxu z FVE. Volitelně odstaví záporné priority.</td><td>Po dosažení vyššího prahu SOC.</td></tr>
+              <tr><td>Překročený limit nebo alarm EPS</td><td>Ochrana má přednost před číslem priority. Regulátor odlehčuje řízené zátěže.</td><td>Zásuvky podle volby obnovy, bojler po stabilizaci pod nastaveným prahem.</td></tr>
+              <tr><td>Chybí měření výkonu / poloha ATS</td><td>Bez výkonových dat nedovolí nový automatický start spotřebičů z FVE. Bez potvrzeného zdroje nedovolí start wallboxu.</td><td>Po návratu potřebných měření.</td></tr>
+              <tr><td>Wallbox na síti</td><td>Pro start vyžádá platný signál režimu a potvrzenou proudovou rezervu.</td><td>Limit sítě se kontroluje i během relace.</td></tr>
+            </tbody></table>
+          </div>
+        </div>
+        <p class="hint" data-settings-view="kokpit">Prahy a dosvit mění jen ikony. Prahy jednotlivých zásuvek jsou v části Spotřebiče. Pro kladný práh bojleru přiřaď senzor příkonu v části Entity.</p>
         <form class="tuning-form" hidden>
           <div class="tuning-fields"></div>
-          <p class="hint">Původní automatizace mohou ovládat stejné entity. Ruční povely jsou dostupné při vypnutém automatickém řízení daného zařízení v tomto regulátoru.</p>
-          <p class="hint">Automatické přepínání přes IN Grid relé povol po ověření polohy ATS a hardwarového blokování zdrojů.</p>
+          <p class="hint" data-settings-view="limity">Původní automatizace mohou ovládat stejné entity. Ruční povely jsou dostupné při vypnutém automatickém řízení daného zařízení v tomto regulátoru.</p>
+          <p class="hint" data-settings-view="limity">Automatické přepínání povol po ověření polohy ATS a hardwarového blokování zdrojů.</p>
           <div class="form-footer"><button class="action primary" type="submit">Uložit nastavení</button></div>
         </form>
         <p class="message tuning-message" role="status"></p>
       </section>
-      <section class="card full">
+      <section class="card full" data-settings-view="entity">
         <div class="panel-heading"><ha-icon icon="mdi:lan-connect"></ha-icon><h2>Základní entity</h2></div>
         <div class="table-wrap">
           <table><thead><tr><th>Role v regulátoru</th><th>Entita Home Assistantu</th><th>Aktuální stav</th><th>Úpravy</th></tr></thead><tbody class="entity-rows"></tbody></table>
@@ -349,6 +372,8 @@ const boilerModes = { off: "Vypnutý", heat: "Topení", auto: "Automaticky" };
 const presets = { activity: "Aktivní", eco: "Úsporný", sleep: "Útlum" };
 const unavailable = ["unknown", "unavailable"];
 const outletNumbers = ["priority", "watts", "min_on_s", "min_off_s"];
+const settingsTitles = { priority: "Priority a reakce", limity: "Řízení a limity", spotrebice: "Spotřebiče",
+  kokpit: "Ikony kokpitu", entity: "Entity" };
 const settingGroups = [
   ["Automatické řízení", {
     control_ev: "Řídit nabíjecí relaci a proud",
@@ -359,11 +384,17 @@ const settingGroups = [
     has_battery: "V systému je domácí baterie",
     control_boiler: "Řídit bojler",
     control_outlets: "Řídit solární zásuvky",
-  }],
+  }, "limity"],
   ["Priority", {
     ev_priority: "Nabíječka EV",
     boiler_priority: "Bojler",
-  }],
+  }, "priority"],
+  ["Ochrana domácí baterie", {
+    battery_guard_enabled: "Zapnout ochranu domácí baterie",
+    battery_guard_soc: "Blokovat při SOC (%)",
+    battery_guard_resume_soc: "Obnovit při SOC (%)",
+    battery_guard_shed: "Odstavovat také běžící záporné priority",
+  }, "priority"],
   ["Příkony a limity", {
     phases: "Počet fází nabíječky",
     solar_max_a: "Maximální proud z FVE (A)",
@@ -380,7 +411,13 @@ const settingGroups = [
     boiler_resume_w: "Obnovení bojleru pod odběrem (W)",
     boiler_resume_s: "Doba stabilní obnovy bojleru (s)",
     power_max_age_s: "Maximální stáří měření (s)",
-  }],
+  }, "limity"],
+  ["Rozsvícení a dosvit", {
+    ev_indicator_w: "Wallbox · rozsvícení od (kW)",
+    ev_indicator_hold_s: "Wallbox · dosvit (s)",
+    boiler_indicator_w: "Bojler · rozsvícení od (kW)",
+    boiler_indicator_hold_s: "Bojler · dosvit (s)",
+  }, "kokpit"],
 ];
 const inputRoles = {
   pv: "Výroba FVE",
@@ -398,6 +435,7 @@ const inputRoles = {
   session: "Spínač nabíjecí relace",
   current: "Nastavený proud nabíječky",
   boiler: "Termostat bojleru",
+  boiler_power: "Senzor příkonu bojleru",
   battery_power: "Výkon domácí baterie (+ nabíjení)",
   grid_current: "Proud sítě na zatížené fázi",
   ev_soc: "Nabití vozidla",
@@ -423,6 +461,8 @@ const auditKeys = {
   power_sensor: "Senzor příkonu",
   interventions_active: "Aktivní zásahy", minutes: "Minuty", grid: "Odběr ze sítě",
   restart_after_overload: "Automatický návrat po odstavení",
+  ev_indicator_w: "Wallbox · rozsvícení od (W)", boiler_indicator_w: "Bojler · rozsvícení od (W)",
+  indicator_w: "Práh rozsvícení (W)", indicator_hold_s: "Dosvit po vypnutí (s)",
 };
 const dateFormat = new Intl.DateTimeFormat("cs-CZ", { dateStyle: "short", timeStyle: "medium" });
 
@@ -578,12 +618,17 @@ class SmartEnergyPanel extends HTMLElement {
 
   showPage() {
     const path = this.currentRoute?.path || window.location.pathname.slice("/smart-energy".length);
-    const page = { nastaveni: 1, protokol: 2 }[path.split("/").filter(Boolean)[0]] ?? 0;
+    const [main, sub] = path.split("/").filter(Boolean);
+    const page = { nastaveni: 1, protokol: 2 }[main] ?? 0;
     this.pages.forEach((element, index) => { element.hidden = page !== index; });
     this.pageLinks.forEach((element, index) => {
       if (page === index) element.setAttribute("aria-current", "page");
       else element.removeAttribute("aria-current");
     });
+    if (page === 1) {
+      this.settingsView = Object.hasOwn(settingsTitles, sub) ? sub : "priority";
+      this.showSettingsView();
+    }
     if (page === 1 && this.currentHass && this.panelConfig && !this.controlSnapshot && !this.loadingControls) {
       this.loadControls();
     }
@@ -598,6 +643,21 @@ class SmartEnergyPanel extends HTMLElement {
     } else {
       this.unsubscribe("audit");
     }
+  }
+
+  showSettingsView() {
+    const view = this.settingsView ?? "priority";
+    this.shadowRoot.querySelector(".settings-title").textContent = settingsTitles[view];
+    this.shadowRoot.querySelectorAll("[data-settings-view]").forEach((section) => {
+      section.hidden = !section.dataset.settingsView.split(" ").includes(view);
+      if (section.classList.contains("settings-group")) {
+        section.querySelectorAll("input, select").forEach((input) => { input.disabled = section.hidden; });
+      }
+    });
+    this.shadowRoot.querySelectorAll("[data-settings-link]").forEach((link) => {
+      if (link.dataset.settingsLink === view) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
   }
 
   get entities() {
@@ -652,6 +712,8 @@ class SmartEnergyPanel extends HTMLElement {
       this.controls.meter_search.value = "";
       this.fillMeterPicker(fields.power_sensor);
       for (const key of outletNumbers) this.controls[key].value = fields[key];
+      this.controls.indicator_kw.value = (fields.indicator_w ?? this.settings.defaults.indicator_w) / 1000;
+      this.controls.indicator_hold_s.value = fields.indicator_hold_s ?? this.settings.defaults.indicator_hold_s;
       this.outletPriority.value = priorityLabel(fields.priority);
       this.controls.enabled.checked = fields.enabled;
       this.controls.restart_after_overload.checked = Boolean(fields.restart_after_overload);
@@ -689,9 +751,10 @@ class SmartEnergyPanel extends HTMLElement {
 
   drawControls({ values, ranges }) {
     this.controlSnapshot = values;
-    this.tuningFields.replaceChildren(...settingGroups.map(([title, entries]) => {
+    this.tuningFields.replaceChildren(...settingGroups.map(([title, entries, view]) => {
       const group = document.createElement("div");
       group.className = "settings-group";
+      group.dataset.settingsView = view;
       const heading = document.createElement("h3");
       heading.textContent = title;
       const fields = document.createElement("div");
@@ -713,11 +776,12 @@ class SmartEnergyPanel extends HTMLElement {
           label.className = "enabled";
         } else {
           input.type = key.endsWith("_priority") ? "range" : "number";
-          [input.min, input.max] = ranges[key];
-          input.step = "1";
+          const scale = key.endsWith("_indicator_w") ? 1000 : 1;
+          [input.min, input.max] = ranges[key].map((value) => value / scale);
+          input.step = scale === 1000 ? "0.001" : "1";
           input.required = true;
         }
-        input.value = values[key];
+        input.value = key.endsWith("_indicator_w") ? values[key] / 1000 : values[key];
         const caption = document.createElement("span");
         caption.textContent = labelText;
         if (input.type === "range") {
@@ -735,13 +799,15 @@ class SmartEnergyPanel extends HTMLElement {
       return group;
     }));
     this.tuningForm.hidden = false;
+    this.showSettingsView();
   }
 
   async saveControls() {
     if (this.savingControls) return;
     const elements = this.tuningForm.elements;
     const settings = Object.fromEntries(Object.entries(this.controlSnapshot).map(([key, value]) => [
-      key, typeof value === "boolean" ? elements[key].checked : Number(elements[key].value),
+      key, elements[key].disabled ? value : typeof value === "boolean" ? elements[key].checked :
+        Math.round(Number(elements[key].value) * (key.endsWith("_indicator_w") ? 1000 : 1)),
     ]));
     this.savingControls = true;
     const button = this.tuningForm.querySelector("button[type=submit]");
@@ -949,6 +1015,8 @@ class SmartEnergyPanel extends HTMLElement {
     if (!entity || (remove && !this.selectedOutlet)) return;
     const settings = remove ? null : {
       ...Object.fromEntries(outletNumbers.map((key) => [key, this.controls[key].valueAsNumber])),
+      indicator_w: Math.round(this.controls.indicator_kw.valueAsNumber * 1000),
+      indicator_hold_s: this.controls.indicator_hold_s.valueAsNumber,
       enabled: this.controls.enabled.checked,
       restart_after_overload: this.controls.restart_after_overload.checked,
     };
@@ -981,6 +1049,8 @@ class SmartEnergyPanel extends HTMLElement {
       const current = outlets.find((item) => item.entity === entity);
       if (!current) throw new Error("Zásuvka už není v seznamu.");
       const settings = { enabled, ...Object.fromEntries(outletNumbers.map((key) => [key, current[key]])) };
+      settings.indicator_w = current.indicator_w ?? 0;
+      settings.indicator_hold_s = current.indicator_hold_s ?? 30;
       settings.restart_after_overload = Boolean(current.restart_after_overload);
       if (current.power_sensor) settings.power_sensor = current.power_sensor;
       await this.callSettings("smart_energy/outlets/save", { entity, expected: current, settings });
@@ -1011,7 +1081,7 @@ class SmartEnergyPanel extends HTMLElement {
     const boiler = states[diagnostics.boiler]?.attributes ?? {};
     const outlets = states[diagnostics.outlets]?.attributes ?? {};
     const currentAndTarget = [ev.current_setpoint_a, ev.target_current_a].map((value) => quantity(value));
-    this.cockpit.readings = ev;
+    this.cockpit.readings = { ev, boiler, outlets, states };
     const until = ev.departure_until;
     const departureStatus = until === 0 ? "Ukončuji relaci. Čekám na potvrzení wallboxu."
       : until ? (ev.departure_session ? "Wallbox povolil odběr do " : "Okno " + dateFormat.format(new Date(ev.departure_start * 1000)) + " až ") + dateFormat.format(new Date(until * 1000))

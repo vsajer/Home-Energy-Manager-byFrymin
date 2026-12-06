@@ -24,7 +24,8 @@
           "battery_power": "Home battery power (positive when charging)",
           "grid_current": "Grid current on the loaded phase",
           "ev_soc": "Vehicle state of charge",
-          "inverter_alarm": "Inverter alarm"
+          "inverter_alarm": "Inverter alarm",
+          "boiler_power": "Water heater power sensor"
         }
       },
       "reconfigure": {
@@ -48,7 +49,8 @@
           "battery_power": "Home battery power (positive when charging)",
           "grid_current": "Grid current on the loaded phase",
           "ev_soc": "Vehicle state of charge",
-          "inverter_alarm": "Inverter alarm"
+          "inverter_alarm": "Inverter alarm",
+          "boiler_power": "Water heater power sensor"
         }
       }
     },
@@ -90,7 +92,15 @@
           "boiler_limit_w": "Water heater protection ceiling (W)",
           "boiler_resume_w": "Power threshold for water heater recovery (W)",
           "boiler_resume_s": "Water heater recovery delay (s)",
-          "vehicle_target_soc": "Vehicle target state of charge (%)"
+          "vehicle_target_soc": "Vehicle target state of charge (%)",
+          "battery_guard_enabled": "Enable home battery protection",
+          "battery_guard_soc": "Battery protection threshold (%)",
+          "battery_guard_resume_soc": "Battery recovery threshold (%)",
+          "battery_guard_shed": "Shed running loads with negative priorities",
+          "ev_indicator_w": "Wallbox indicator power (W)",
+          "ev_indicator_hold_s": "Wallbox indicator afterglow (s)",
+          "boiler_indicator_w": "Water heater indicator power (W)",
+          "boiler_indicator_hold_s": "Water heater indicator afterglow (s)"
         },
         "data_description": {
           "control_source": "Enable after verifying the ATS positions and that transfer hardware interlocks the two sources."
@@ -116,7 +126,9 @@
           "power_sensor": "Live power sensor",
           "min_on_s": "Minimum on time (s)",
           "min_off_s": "Minimum off time (s)",
-          "restart_after_overload": "Automatic restart after overload shedding"
+          "restart_after_overload": "Automatic restart after overload shedding",
+          "indicator_w": "Indicator power threshold (W)",
+          "indicator_hold_s": "Indicator afterglow (s)"
         }
       },
       "edit_outlet": {

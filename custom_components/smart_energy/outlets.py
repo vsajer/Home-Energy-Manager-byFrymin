@@ -5,7 +5,7 @@ from dataclasses import dataclass
 START_MARGIN_W = 200
 START_STABLE_SECONDS = 30
 POWER_UNITS = {"W": 1, "kW": 1000}
-NON_OUTLET_METERS = ("pv", "eps", "overload", "ev_power")
+NON_OUTLET_METERS = ("pv", "eps", "overload", "ev_power", "boiler_power")
 
 
 def valid_outlet_meter(states, entities, other_outlets, meter, previous=None):
@@ -33,6 +33,8 @@ class Outlet:
     measured_w: float | None = None
     restart_after_overload: bool = False
     restart_blocked: bool = False
+    indicator_w: int = 0
+    indicator_hold_s: int = 30
 
     @property
     def draw_w(self):

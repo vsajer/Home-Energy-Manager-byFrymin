@@ -12,7 +12,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dis
 from homeassistant.helpers import entity_registry as er
 
 from .const import (
-    CONTROL_DEFAULTS, CONTROL_RANGES, DOMAIN, ENTITY_DOMAINS, OPTIONAL_ENTITIES,
+    CONTROL_DEFAULTS, CONTROL_RANGES, DOMAIN, ENTITY_DOMAINS, INDICATOR_OUTLET_RANGES, OPTIONAL_ENTITIES,
     OUTLET_DEFAULTS, OUTLET_RANGES, valid_control_limits,
 )
 from .outlets import NON_OUTLET_METERS, valid_outlet_meter
@@ -21,7 +21,8 @@ OUTLET_SCHEMA = vol.Schema({
     vol.Required("enabled"): bool,
     vol.Optional("restart_after_overload", default=False): bool,
     vol.Optional("power_sensor"): str,
-    **{vol.Required(key): vol.All(int, vol.Range(min=minimum, max=maximum))
+    **{(vol.Optional(key, default=OUTLET_DEFAULTS[key]) if key in INDICATOR_OUTLET_RANGES else vol.Required(key)):
+       vol.All(int, vol.Range(min=minimum, max=maximum))
        for key, (minimum, maximum) in OUTLET_RANGES.items()},
 })
 CONTROLS_SCHEMA = vol.Schema({

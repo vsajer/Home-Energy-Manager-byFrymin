@@ -19,7 +19,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.0.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.0.1` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card
@@ -29,6 +29,10 @@ entity: sensor.smart_energy_ev
 Pokud se diagnostický senzor jmenuje jinak, použij jeho skutečné ID. Karta zobrazuje stav. Ovládání je v postranním panelu **HEM**.
 
 ## Provoz
+
+- **Nastavení** má podstránky **Priority a reakce**, **Řízení a limity**, **Spotřebiče**, **Ikony kokpitu** a **Entity**. Tabulka priorit uvádí reakce na nízkou baterii, nedostatek přebytku, přetížení nebo nedostupná měření.
+- Ochrana domácí baterie má vlastní práh pro blokování a vyšší práh pro obnovu. Při zapnuté ochraně lze navíc odstavovat běžící záporné priority na EPS. Ochrana je při aktualizaci vypnutá a volby se uplatní v aktivním režimu na automaticky řízená zařízení.
+- Pro ikony wallboxu, bojleru a každé zásuvky lze nastavit práh v kW a dobu dosvitu v sekundách. Kladný práh používá měření příkonu. Při nulovém prahu lze bez měření použít dostupný stav spotřebiče. Dosvit je vizuální a neprodlužuje provoz zařízení.
 
 - **Pasivní** režim načítá měření a počítá cíle. Neposílá ruční ani automatické povely. **Aktivní** režim povolí povely podle režimů zařízení. Nastavení **Auto / Ručně** jsou samostatná pro ATS, auto, wallbox, bojler a jednotlivé zásuvky. Před aktivací vypni původní automatizace ovládající stejné entity.
 - Priorita je posuvník **−5 až +5**. Nabíječka EV, bojler a každý spotřebič se řadí podle svého čísla. Vyšší číslo má přednost při přidělení výkonu. Záporná priorita dovoluje vypnutí kvůli pořadí. Nula a kladná priorita před takovým vypnutím chrání již běžící zátěž. Ochrana při přetížení EPS a další provozní podmínky platí dál. Nabíjení ze sítě v nízkém tarifu běží mimo FV pořadí.

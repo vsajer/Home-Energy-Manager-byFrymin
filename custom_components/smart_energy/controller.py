@@ -8,14 +8,16 @@ from time import monotonic
 
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from .allocation import allocate
+from .battery import battery_protection
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS
 from .departure import plan_departure
+from .indicator import Indicator
 from .manual import manual_service
-from .outlets import POWER_UNITS, START_STABLE_SECONDS, Outlet, plan_outlets
+from .outlets import POWER_UNITS, START_STABLE_SECONDS, Outlet, OutletPlan, plan_outlets, ranked_outlets
 from .policy import (
     EVInput, EVPlan, IDLE_STATUSES, MIN_A, SOLAR_INCREASE_SECONDS,
     SOURCE_IDLE_SECONDS, SOURCE_SETTLE_SECONDS, boiler_preset, plan_ev,
@@ -34,12 +36,15 @@ class EnergyController:
         self.diagnostics = {"ev": {}, "boiler": {}, "outlets": {}}
         self._unsubscribe_states = None
         self._unsubscribe_tick = None
+        self._unsubscribe_indicator = None
         self._outlet_generation = 0
         self._task = None
         self._pending = False
         self._running = False
         self._attempts = {}
         self._errors = {}
+        self._indicators = {}
+        self._battery_guard = False
         self._idle_since = None
         self._source_pending_until = 0
         self._solar_ready_since = None
@@ -147,6 +152,9 @@ class EnergyController:
     def apply_outlets(self, outlets):
         """Apply panel changes without restarting EV or boiler control."""
         self.outlet_settings = self._allowed_outlets(outlets)
+        # Forget removed outlets so a later re-add starts from the actual state.
+        retained = {"ev", "boiler", *(item["entity"] for item in self.outlet_settings)}
+        self._indicators = {key: value for key, value in self._indicators.items() if key in retained}
         self._outlet_generation += 1
         self._outlet_ready = None
         if self._running:
@@ -194,6 +202,9 @@ class EnergyController:
         if self._unsubscribe_tick is not None:
             self._unsubscribe_tick()
             self._unsubscribe_tick = None
+        if self._unsubscribe_indicator is not None:
+            self._unsubscribe_indicator()
+            self._unsubscribe_indicator = None
         if self._task is not None:
             # Drain the in-flight service before Home Assistant reloads the entry.
             await asyncio.gather(self._task, return_exceptions=True)
@@ -277,6 +288,26 @@ class EnergyController:
             self.diagnostics[key] = values
             for listener in tuple(self.listeners):
                 listener()
+
+    def _indicator(self, key, watts, running, threshold, hold):
+        if key not in self._indicators:
+            self._indicators[key] = Indicator()
+        return self._indicators[key].update(monotonic(), watts, running, threshold, hold)
+
+    @callback
+    def _indicator_expired(self, _now):
+        self._unsubscribe_indicator = None
+        self._request()
+
+    def _schedule_indicator_expiry(self):
+        if self._unsubscribe_indicator is not None:
+            self._unsubscribe_indicator()
+            self._unsubscribe_indicator = None
+        deadline = min((item.deadline for item in self._indicators.values() if item.deadline is not None), default=None)
+        if deadline is not None and self._running:
+            self._unsubscribe_indicator = async_call_later(
+                self.hass, max(0, deadline - monotonic()), self._indicator_expired
+            )
 
     async def _call(self, key, service, *, cooldown=8, entity=None, context=None, **data):
         if not self._running or not self.active:
@@ -406,6 +437,23 @@ class EnergyController:
             if plan.mode == "night" and amps and not self.grid_capacity(amps, data.session and data.source_solar is False, self._numeric("current")):
                 plan = replace(plan, source_solar=None, amps=0, reason="Síť nemá potvrzenou proudovou rezervu.")
             action, reason = self._ev_action(data, plan)
+        self._battery_guard, battery_sensor_missing = battery_protection(self._battery_guard, battery_soc, self.config)
+        if self._battery_guard or battery_sensor_missing:
+            battery_reason = ("Čekám na platné měření domácí baterie." if battery_sensor_missing else
+                              "Chrání se minimální nabití domácí baterie.")
+            can_shed = self._battery_guard and not battery_sensor_missing and self.config["battery_guard_shed"]
+            running = [item for item in ranked_outlets(outlets) if item.on]
+            shed = next((item.entity for item in reversed(running)
+                         if can_shed and item.priority < 0 and item.age >= item.min_on_s), None)
+            outlet_plan = OutletPlan(frozenset(item.entity for item in running if item.entity != shed),
+                                     turn_off=shed, reason=battery_reason)
+            boiler_allowed = boiler_allowed and heating and not (can_shed and self.config["boiler_priority"] < 0)
+            if data.source_solar is True and (window or self.config["control_ev"]):
+                if can_shed and self.config["ev_priority"] < 0 and data.session is True:
+                    plan = replace(plan, amps=0, source_solar=None, reason=battery_reason)
+                    action, reason = ("session", "turn_off", {}), battery_reason
+                elif action and self._adds_ev_load(action):
+                    action, reason = None, battery_reason
         inverter_alarm = self._flag("inverter_alarm")
         protected = inverter_alarm is True or (self.entities["inverter_alarm"] and inverter_alarm is None)
         if data.eps_w is not None and data.eps_w > self.config["inverter_limit_w"]:
@@ -454,8 +502,12 @@ class EnergyController:
             "eps_limit_w": self.config["inverter_limit_w"],
             "eps_reserve_w": self.config["eps_reserve_w"],
             "ev_w": data.ev_w,
+            "indicator": self._indicator("ev", data.ev_w, True if data.status == "charging" else None,
+                                         self.config["ev_indicator_w"], self.config["ev_indicator_hold_s"]),
             "battery_soc": battery_soc if self.config["has_battery"] else None,
             "battery_power_w": self._battery_power(),
+            "battery_guard_active": self._battery_guard,
+            "battery_guard_missing": battery_sensor_missing,
             "grid_current_a": self._numeric("grid_current", fresh=True),
             "available_w": round(plan.available_w) if plan.available_w is not None else None,
             "last_error": next((self._errors[k] for k in ("session", "current", "source")
@@ -464,6 +516,7 @@ class EnergyController:
         await self._evaluate_boiler(boiler_demand, boiler_allowed, preset, inverter_alarm is True)
         if outlet_generation == self._outlet_generation:
             await self._evaluate_outlets(outlets, outlet_plan)
+        self._schedule_indicator_expiry()
 
     def _battery_power(self):
         state = self._state("battery_power")
@@ -531,6 +584,7 @@ class EnergyController:
                 "power_sensor": item.power_sensor, "measured_w": item.measured_w,
                 "enabled": item.enabled, "on": item.on, "target_on": item.entity in plan.targets,
                 "restart_blocked": item.restart_blocked,
+                "indicator": self._indicator(item.entity, item.measured_w, item.on, item.indicator_w, item.indicator_hold_s),
                 "error": self._errors.get(item.entity),
             } for item in outlets],
         })
@@ -629,7 +683,7 @@ class EnergyController:
         overload = alarm or (overload_w is not None and overload_w > min(self.config["boiler_limit_w"], self.config["inverter_limit_w"]))
         blocked = overload or demand and not allowed
         actual_headroom = (min(pv - overload_w - self.config["pv_reserve_w"],
-                               self.config["inverter_limit_w"] - overload_w)
+                               self.config["inverter_limit_w"] - self.config["eps_reserve_w"] - overload_w)
                            if None not in (pv, overload_w) else None)
         reason = "Časový režim podle ETA baterie"
         now = monotonic()
@@ -684,11 +738,20 @@ class EnergyController:
         else:
             reason = "ETA baterie není dostupné"
 
+        thermostat = self._state("boiler")
+        power = self._power("boiler_power")
+        heating = thermostat.attributes.get("hvac_action") == "heating" if mode is not None else None
         self._publish("boiler", {
             "state": "blocked" if blocked else mode or "unknown",
             "reason": reason,
             "control_enabled": control,
             "eps_active_w": overload_w,
             "target_preset": preset,
+            "water_temperature": thermostat.attributes.get("current_temperature") if mode is not None else None,
+            "temperature_unit": self.hass.config.units.temperature_unit,
+            "boiler_w": power,
+            "heating": heating,
+            "indicator": self._indicator("boiler", power, False if mode == "off" else True if heating else None,
+                                         self.config["boiler_indicator_w"], self.config["boiler_indicator_hold_s"]),
             "last_error": self._errors.get("boiler"),
         })

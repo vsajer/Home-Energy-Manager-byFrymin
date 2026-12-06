@@ -24,7 +24,8 @@
           "battery_power": "Výkon domácí baterie (+ nabíjení)",
           "grid_current": "Proud sítě na zatížené fázi",
           "ev_soc": "Nabití vozidla",
-          "inverter_alarm": "Alarm měniče"
+          "inverter_alarm": "Alarm měniče",
+          "boiler_power": "Senzor příkonu bojleru"
         }
       },
       "reconfigure": {
@@ -48,7 +49,8 @@
           "battery_power": "Výkon domácí baterie (+ nabíjení)",
           "grid_current": "Proud sítě na zatížené fázi",
           "ev_soc": "Nabití vozidla",
-          "inverter_alarm": "Alarm měniče"
+          "inverter_alarm": "Alarm měniče",
+          "boiler_power": "Senzor příkonu bojleru"
         }
       }
     },
@@ -90,7 +92,15 @@
           "boiler_limit_w": "Ochranný strop bojleru (W)",
           "boiler_resume_w": "Odběr pro obnovu bojleru (W)",
           "boiler_resume_s": "Čekání na obnovení bojleru (s)",
-          "vehicle_target_soc": "Cílový stav nabití vozidla (%)"
+          "vehicle_target_soc": "Cílový stav nabití vozidla (%)",
+          "battery_guard_enabled": "Zapnout ochranu domácí baterie",
+          "battery_guard_soc": "Ochranný práh baterie (%)",
+          "battery_guard_resume_soc": "Práh obnovy baterie (%)",
+          "battery_guard_shed": "Odstavovat běžící záporné priority",
+          "ev_indicator_w": "Příkon pro rozsvícení wallboxu (W)",
+          "ev_indicator_hold_s": "Dosvit wallboxu (s)",
+          "boiler_indicator_w": "Příkon pro rozsvícení bojleru (W)",
+          "boiler_indicator_hold_s": "Dosvit bojleru (s)"
         },
         "data_description": {
           "control_source": "Zapni až po ověření poloh ATS přepínače a hardwarového blokování obou zdrojů proti propojení."
@@ -116,7 +126,9 @@
           "power_sensor": "Senzor aktuálního příkonu",
           "min_on_s": "Minimální doba zapnutí (s)",
           "min_off_s": "Minimální doba vypnutí (s)",
-          "restart_after_overload": "Automatický návrat po odstavení přetížením"
+          "restart_after_overload": "Automatický návrat po odstavení přetížením",
+          "indicator_w": "Příkon pro rozsvícení (W)",
+          "indicator_hold_s": "Dosvit ikony (s)"
         }
       },
       "edit_outlet": {

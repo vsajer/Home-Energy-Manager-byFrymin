@@ -1,3 +1,6 @@
-# Home Energy Manager by Frymin. Zdroj karty je /smart_energy_assets/energy-cockpit.js?v=1.0.0, typ module.
+# Home Energy Manager by Frymin. Zdroj karty je /smart_energy_assets/energy-cockpit.js?v=1.0.1, typ module.
 type: custom:smart-energy-card
 entity: sensor.smart_energy_ev
+# Pokud máš přejmenovanou diagnostiku bojleru nebo zásuvek:
+# boiler_entity: sensor.smart_energy_boiler
+# outlets_entity: sensor.smart_energy_outlets
