@@ -1,5 +1,12 @@
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
+const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
+const energy = (value, estimated) => Number.isFinite(value)
+  ? (estimated ? "≈ " : "") + energyFormat.format(value) + " kWh" : "—";
+const duration = (seconds) => Number.isFinite(seconds)
+  ? seconds < 60 ? seconds + " s" : seconds < 3600 ? Math.floor(seconds / 60) + " min"
+    : Math.floor(seconds / 3600) + " h " + Math.floor(seconds / 60) % 60 + " min"
+  : "—";
 const power = (watts) => Number.isFinite(watts) ? display(watts / 1000, "kW") : "—";
 
 function outletIcon(name, configured, deviceClass) {
@@ -68,14 +75,25 @@ class SmartEnergyCockpit extends HTMLElement {
         .dial .state { color:var(--accent); font-size:12px; line-height:1.25; }
         .capacity { min-height:16px; text-align:center; margin:4px 0 0; }
         .solar-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
-        .solar-metrics .metric { grid-template-columns:minmax(0,1fr); gap:3px; }
+        .solar-metrics .metric { grid-template-columns:minmax(0,1fr); gap:5px; }
+        .solar-metrics ha-icon { --mdc-icon-size:20px; }
+        .flows { display:grid; gap:4px; padding:8px; border:1px solid #90aad439; border-radius:11px; }
+        .flows div { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:6px; }
+        .flows [data-flow="active"] { color:#b9f5a1; }
+        .flows [data-flow="active"] ha-icon { animation:flow-pulse 1.8s ease-in-out infinite; }
+        @keyframes flow-pulse { 50% { filter:drop-shadow(0 0 5px #b9f5a1); } }
+        @media (prefers-reduced-motion: reduce) { .flows [data-flow="active"] ha-icon { animation:none; } }
         .solar-metrics strong { font-size:clamp(15px,2.6cqi,21px); }
         .activity { display:grid; gap:9px; margin-top:16px; border-top:1px solid #90aad439; padding-top:12px; }
-        .activity ul { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:7px; }
+        .activity ul { list-style:none; margin:0; padding:0; display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,135px),1fr)); gap:7px; }
         .activity li { display:inline-grid; grid-template-columns:auto minmax(0,1fr); align-items:center;
-          max-width:min(100%,240px); gap:7px; padding:6px 9px; border:1px solid #3a5266; border-radius:11px;
+          min-width:0; align-items:start; gap:7px; padding:9px; border:1px solid #3a5266; border-radius:11px;
           background:#152538; color:#b3c5d3; font-size:12px; overflow-wrap:anywhere; }
         .activity li ha-icon { color:#94a9bb; }
+        .device-tile { display:grid; gap:3px; min-width:0; }
+        .device-tile strong { font-size:12px; }
+        .device-tile span { color:var(--dim); }
+        .device-tile b { font-size:14px; }
         .activity li[data-glow] { background:#294b39; color:#edf9ed; border-color:#6b9f70; }
         .activity li[data-glow] ha-icon { color:#c2f59e; filter:drop-shadow(0 0 5px #adf58d8a); }
         .activity li[data-fading] { background:#213d37; border-color:#4b7366; }
@@ -101,7 +119,8 @@ class SmartEnergyCockpit extends HTMLElement {
               <span class="small" data-field="cable"></span></div></div>
             <div class="metric"><ha-icon icon="mdi:ev-station" aria-hidden="true"></ha-icon><div>
               <span class="small">Příkon wallboxu</span><strong data-field="wallbox"></strong>
-              <span class="small" data-field="source"></span><span class="small" data-field="ev-current"></span></div></div>
+              <span class="small" data-field="source"></span><span class="small" data-field="ev-current"></span>
+              <span class="small" data-field="ev-today"></span><span class="small" data-field="ev-last"></span></div></div>
           </div>
           <div class="power-bank solar">
             <h3>Solár a baterie</h3>
@@ -116,9 +135,17 @@ class SmartEnergyCockpit extends HTMLElement {
               </div>
             </div>
             <div class="solar-metrics">
-              <div class="metric"><div><span class="small">Výroba FVE</span><strong data-field="pv"></strong></div></div>
-              <div class="metric"><div><span class="small">Domácí baterie</span><strong data-field="battery"></strong>
+              <div class="metric"><ha-icon icon="mdi:solar-power-variant" aria-hidden="true"></ha-icon>
+                <div><span class="small">Výroba FVE</span><strong data-field="pv"></strong>
+                <span class="small" data-field="pv-today"></span></div></div>
+              <div class="metric"><ha-icon class="battery-icon" icon="mdi:battery-unknown" aria-hidden="true"></ha-icon>
+                <div><span class="small">Domácí baterie</span><strong data-field="battery"></strong>
                 <span class="small" data-field="battery-status"></span></div></div>
+            </div>
+            <div class="flows small" aria-label="Měřené směry toku">
+              <div><ha-icon class="pv-flow" icon="mdi:arrow-right"></ha-icon><span data-field="pv-flow"></span></div>
+              <div><ha-icon class="battery-flow" icon="mdi:minus"></ha-icon><span data-field="battery-flow"></span></div>
+              <div><ha-icon class="grid-flow" icon="mdi:minus"></ha-icon><span data-field="grid-flow"></span></div>
             </div>
             <div class="small">Rezerva EPS <strong data-field="reserve"></strong></div>
           </div>
@@ -126,7 +153,8 @@ class SmartEnergyCockpit extends HTMLElement {
             <h3>Bojler a spotřebiče</h3>
             <div class="metric"><ha-icon icon="mdi:water-boiler" aria-hidden="true"></ha-icon><div>
               <span class="small">Teplota vody</span><strong data-field="water-temperature"></strong>
-              <span class="small" data-field="boiler-status"></span></div></div>
+              <span class="small" data-field="boiler-status"></span>
+              <span class="small" data-field="boiler-today"></span></div></div>
             <div class="metric"><ha-icon icon="mdi:power-socket-eu" aria-hidden="true"></ha-icon><div>
               <span class="small">Sepnuté zásuvky</span><strong data-field="outlet-count"></strong></div></div>
           </div>
@@ -141,6 +169,8 @@ class SmartEnergyCockpit extends HTMLElement {
     this.meter = root.querySelector(".capacity");
     this.indicators = root.querySelector(".indicators");
     this.epsUnit = root.querySelector(".eps-unit");
+    this.batteryIcon = root.querySelector(".battery-icon");
+    this.flowIcons = Object.fromEntries(["pv-flow", "battery-flow", "grid-flow"].map((key) => [key, root.querySelector("." + key)]));
   }
 
   set readings({ ev, boiler, outlets, states = {} }) {
@@ -150,25 +180,51 @@ class SmartEnergyCockpit extends HTMLElement {
     const warning = ev?.inverter_alarm === true || (hasLoad && eps >= limit - (ev.eps_reserve_w ?? 0));
     const devices = Array.isArray(outlets?.outlets) ? outlets.outlets : [];
     const icons = [];
-    if (ev?.indicator) icons.push(["Wallbox", "mdi:ev-station", ev.indicator]);
-    if (boiler?.indicator && boiler.heating != null) icons.push(["Bojler", "mdi:water-boiler", boiler.indicator]);
+    if (ev?.indicator) icons.push(["Wallbox", "mdi:ev-station", ev.indicator, ev.ev_w, ev.statistics]);
+    if (boiler?.indicator && boiler.heating != null) icons.push(["Bojler", "mdi:water-boiler", boiler.indicator, boiler.boiler_w, boiler.statistics]);
     for (const device of devices) {
       const state = states[device.entity];
       const name = state?.attributes.friendly_name ?? device.entity;
       icons.push([name, outletIcon(name, state?.attributes.icon, state?.attributes.device_class),
-        device.indicator ?? { active: Boolean(device.on), glow: Boolean(device.on) }]);
+        device.indicator ?? { active: Boolean(device.on), glow: Boolean(device.on) }, device.measured_w, device.statistics]);
     }
-    const values = {
+    const gridPower = ev?.grid_power_w;
+    const pvPower = ev?.pv_w;
+    const batteryLevel = Number.isFinite(ev?.battery_soc) ? Math.min(100, Math.max(0, Math.round(ev.battery_soc / 10) * 10)) : null;
+    const batteryGlyph = batteryLevel == null ? "battery-unknown" : batteryPower > 0
+      ? batteryLevel === 0 ? "battery-charging-outline" : batteryLevel === 100 ? "battery-charging" : "battery-charging-" + batteryLevel
+      : batteryLevel === 100 ? "battery" : batteryLevel === 0 ? "battery-outline" : "battery-" + batteryLevel;
+    this.batteryIcon.setAttribute("icon", "mdi:" + batteryGlyph);
+    const flows = {
+      "pv-flow": [pvPower, "arrow-right", "FVE → systém", "FVE"],
+      "battery-flow": [batteryPower, batteryPower < 0 ? "arrow-left" : "arrow-right",
+        batteryPower < 0 ? "Systém ← baterie" : "Systém → baterie", "Baterie"],
+      "grid-flow": [gridPower, gridPower < 0 ? "arrow-right" : "arrow-left",
+        gridPower < 0 ? "Dům → síť" : "Dům ← síť", "Síť"],
+    };
+    const values = Object.fromEntries(Object.entries(flows).map(([name, [watts, direction, label, idleLabel]]) => {
+      const known = Number.isFinite(watts);
+      const moving = known && watts !== 0;
+      const icon = this.flowIcons[name];
+      icon.setAttribute("icon", "mdi:" + (moving ? direction : "minus"));
+      icon.parentElement.dataset.flow = moving ? "active" : "";
+      return [name, (moving ? label : idleLabel) + " · " + (known ? power(Math.abs(watts)) : "—")];
+    }));
+    Object.assign(values, {
       mode: ev?.interventions_active === true ? "Aktivní" : ev?.interventions_active === false ? "Pasivní" : "Čekám na data",
       battery: display(ev?.battery_soc, "%"),
-      "battery-status": ev?.battery_guard_active ? "Ochrana baterie" : !Number.isFinite(batteryPower) ? "" :
+      "battery-status": !Number.isFinite(batteryPower) ? "Tok nedostupný" :
         batteryPower > 0 ? "Nabíjí se" : batteryPower < 0 ? "Vybíjí se" : "V klidu",
       "vehicle-soc": display(ev?.vehicle_soc, "%"),
       cable: ev?.vehicle_connected == null ? "Kabel · —" : ev.vehicle_connected ? "Kabel připojen" : "Kabel odpojen",
       eps: Number.isFinite(eps) ? format.format(eps / 1000) : "—",
       "limit-state": ev?.inverter_alarm === true ? "Alarm měniče" : !hasLoad ? "Měření nedostupné" : eps > limit ? "Překročen limit" : warning ? "Blízko limitu" : "V limitu",
-      source: ev?.actual_source ? "Zdroj · " + ev.actual_source : "Zdroj neznámý",
+      source: ev?.actual_source ? (ev.ats_has_relay && !ev.ats_confirmed ? "Povel ATS · " : "Zdroj · ") + ev.actual_source : "Zdroj neznámý",
       wallbox: power(ev?.ev_w),
+      "ev-today": "Dnes · " + energy(ev?.statistics?.today_kwh, ev?.statistics?.estimated),
+      "ev-last": "Poslední relace · " + energy(ev?.statistics?.last?.kwh, true) + " · " + duration(ev?.statistics?.last?.seconds),
+      "pv-today": "Dnes · " + energy(ev?.pv_statistics?.today_kwh, ev?.pv_statistics?.estimated),
+      "boiler-today": "Dnes · " + energy(boiler?.statistics?.today_kwh, boiler?.statistics?.estimated),
       "ev-current": Number.isFinite(ev?.current_setpoint_a) ? "Nastaveno · " + display(ev.current_setpoint_a, "A") : "",
       "water-temperature": display(boiler?.water_temperature, boiler?.temperature_unit ?? "°C"),
       "boiler-status": boiler?.heating == null ? "Měření nedostupné" : boiler.heating ? "Ohřívá vodu" : "Čeká",
@@ -177,7 +233,7 @@ class SmartEnergyCockpit extends HTMLElement {
       load: hasLoad ? "Limit " + power(limit) : "",
       pv: power(ev?.pv_w),
       reserve: hasLoad ? power(Math.max(0, limit - eps)) : "—",
-    };
+    });
     for (const [key, value] of Object.entries(values)) {
       if (this.fields[key].textContent !== value) this.fields[key].textContent = value;
     }
@@ -195,7 +251,7 @@ class SmartEnergyCockpit extends HTMLElement {
     const signature = JSON.stringify(entries);
     if (this.indicatorsSignature === signature) return;
     this.indicatorsSignature = signature;
-    this.indicators.replaceChildren(...entries.map(([name, glyph, state]) => {
+    this.indicators.replaceChildren(...entries.map(([name, glyph, state, watts, stats]) => {
       const chip = document.createElement("li");
       const status = state.active ? "Aktivní" : state.glow ? "Dosvit" : "Neaktivní";
       chip.setAttribute("aria-label", `${name} · ${status}`);
@@ -205,9 +261,18 @@ class SmartEnergyCockpit extends HTMLElement {
       const icon = document.createElement("ha-icon");
       icon.setAttribute("icon", glyph);
       icon.setAttribute("aria-hidden", "true");
-      const label = document.createElement("span");
+      const tile = document.createElement("div");
+      tile.className = "device-tile";
+      const label = document.createElement("strong");
       label.textContent = name;
-      chip.append(icon, label);
+      const demand = document.createElement("b");
+      demand.textContent = display(watts, "W");
+      const today = document.createElement("span");
+      today.textContent = "Dnes · " + energy(stats?.today_kwh, stats?.estimated);
+      const elapsed = document.createElement("span");
+      elapsed.textContent = "Odběr · " + duration(stats?.current_s);
+      tile.append(label, demand, today, elapsed);
+      chip.append(icon, tile);
       return chip;
     }));
   }

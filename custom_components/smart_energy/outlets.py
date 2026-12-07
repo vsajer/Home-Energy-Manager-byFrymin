@@ -3,9 +3,8 @@
 from dataclasses import dataclass
 
 START_MARGIN_W = 200
-START_STABLE_SECONDS = 30
 POWER_UNITS = {"W": 1, "kW": 1000}
-NON_OUTLET_METERS = ("pv", "eps", "overload", "ev_power", "boiler_power")
+NON_OUTLET_METERS = ("pv", "eps", "overload", "ev_power", "boiler_power", "battery_power", "grid_power")
 
 
 def valid_outlet_meter(states, entities, other_outlets, meter, previous=None):
@@ -51,7 +50,7 @@ class OutletPlan:
 
 def ranked_outlets(outlets):
     return sorted(
-        (item for item in outlets if item.enabled and item.on is not None),
+        (item for item in outlets if item.enabled and item.priority != 3 and item.on is not None),
         key=lambda item: (-item.priority, item.entity),
     )
 

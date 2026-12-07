@@ -38,7 +38,7 @@ class SmartConfigFlow(ConfigFlow, domain=DOMAIN):
     """Install one controller for the household."""
 
     VERSION = 1
-    MINOR_VERSION = 4
+    MINOR_VERSION = 5
 
     async def async_step_user(self, user_input=None):
         await self.async_set_unique_id(DOMAIN)
@@ -92,7 +92,7 @@ class SmartOptionsFlow(OptionsFlowWithReload):
 
         values = {**CONTROL_DEFAULTS, **self._saved, **(user_input or {})}
         schema = vol.Schema({
-            vol.Required(key, default=values[key]): LIMITS.get(key, bool)
+            vol.Required(key, default=values[key]): LIMITS.get(key, type(CONTROL_DEFAULTS[key]))
             for key in CONTROL_DEFAULTS
         })
         return self.async_show_form(step_id="operating", data_schema=schema, errors=errors)

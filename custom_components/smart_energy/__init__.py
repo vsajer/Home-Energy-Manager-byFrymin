@@ -13,7 +13,8 @@ from .audit import AuditLog
 from .const import DOMAIN, NAME, SHORT_NAME, VERSION
 from .controller import EnergyController
 from .panel_api import async_register_commands
-from .priority import migrate_priorities
+from .priority import migrate_priorities, migrate_priority_range
+from .statistics import EnergyStatistics
 
 PLATFORMS = [Platform.SENSOR]
 PANEL_PATH = "smart-energy"
@@ -33,6 +34,9 @@ async def async_migrate_entry(hass, entry):
         changes["minor_version"] = 4
         if entry.title == "SMART Energy Manager":
             changes["title"] = NAME
+    if entry.minor_version < 5:
+        changes["options"] = migrate_priority_range(changes.get("options", entry.options))
+        changes["minor_version"] = 5
     if changes:
         hass.config_entries.async_update_entry(entry, **changes)
     return True
@@ -51,7 +55,9 @@ async def async_setup(hass, config):
 async def async_setup_entry(hass, entry):
     audit = AuditLog(hass, entry.entry_id)
     await audit.load()
-    controller = entry.runtime_data = EnergyController(hass, entry, audit)
+    statistics = EnergyStatistics(hass, entry.entry_id)
+    await statistics.load()
+    controller = entry.runtime_data = EnergyController(hass, entry, audit, statistics)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     registry = er.async_get(hass)
     diagnostics = {
@@ -84,4 +90,5 @@ async def async_unload_entry(hass, entry):
         return False
     await entry.runtime_data.stop()
     await entry.runtime_data.audit.flush()
+    await entry.runtime_data.statistics.flush()
     return True

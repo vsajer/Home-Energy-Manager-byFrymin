@@ -21,12 +21,14 @@ OUTLET_SCHEMA = vol.Schema({
     vol.Required("enabled"): bool,
     vol.Optional("restart_after_overload", default=False): bool,
     vol.Optional("power_sensor"): str,
-    **{(vol.Optional(key, default=OUTLET_DEFAULTS[key]) if key in INDICATOR_OUTLET_RANGES else vol.Required(key)):
+    **{(vol.Optional(key, default=0 if key == "indicator_w" else OUTLET_DEFAULTS[key]) if key in INDICATOR_OUTLET_RANGES else vol.Required(key)):
        vol.All(int, vol.Range(min=minimum, max=maximum))
        for key, (minimum, maximum) in OUTLET_RANGES.items()},
 })
 CONTROLS_SCHEMA = vol.Schema({
     **{vol.Required(key): bool for key, value in CONTROL_DEFAULTS.items() if type(value) is bool},
+    **{vol.Required(key): vol.All(str, vol.Length(max=512))
+       for key, value in CONTROL_DEFAULTS.items() if isinstance(value, str)},
     vol.Required("phases"): vol.In((1, 3)),
     **{vol.Required(key): vol.All(int, vol.Range(min=low, max=high))
        for key, (low, high) in CONTROL_RANGES.items()},
@@ -318,7 +320,10 @@ async def command_device(hass, connection, msg):
 def read_outlets(hass, connection, msg):
     """Read current outlet settings."""
     if (entry := _loaded_entry(hass, connection, msg)) is not None:
-        connection.send_result(msg["id"], _result(entry))
+        result = _result(entry)
+        result["devices"] = {item.entity_id: item.device_id for item in er.async_get(hass).entities.values()
+                             if item.device_id and item.entity_id.startswith(("switch.", "sensor."))}
+        connection.send_result(msg["id"], result)
 
 
 @callback

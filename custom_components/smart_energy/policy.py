@@ -62,15 +62,11 @@ def plan_ev(data: EVInput, config: dict) -> EVPlan:
     if mode == "night":
         return EVPlan(mode, "Nízký tarif je aktivní", source_solar, config["night_a"])
 
-    if None in (data.pv_w, data.eps_w, data.ev_w, data.soc, data.source_solar):
-        return EVPlan(mode, "Chybí platná měření FVE, baterie nebo zdroje", amps=0)
-    if not 0 <= data.soc <= 100:
-        return EVPlan(mode, "Neplatné procento nabití domácí baterie", amps=0)
+    if None in (data.pv_w, data.eps_w, data.ev_w, data.source_solar):
+        return EVPlan(mode, "Chybí platná měření FVE, EPS nebo zdroje", amps=0)
     if data.session is None:
         return EVPlan(mode, "Stav nabíjecí relace není dostupný", amps=0)
     ongoing_solar = data.session and data.source_solar
-    if data.soc < (config.get("battery_stop_soc", 50) if ongoing_solar else config.get("battery_start_soc", 90)):
-        return EVPlan(mode, "Nízké nabití domácí baterie", source_solar, 0)
 
     house_w = max(0, data.eps_w - data.ev_w) if data.source_solar else data.eps_w
     available_w = min(data.pv_w - house_w - config["pv_reserve_w"],
