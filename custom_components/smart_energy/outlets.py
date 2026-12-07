@@ -2,8 +2,9 @@
 
 from dataclasses import dataclass
 
+from .entity_roles import unit_factor
+
 START_MARGIN_W = 200
-POWER_UNITS = {"W": 1, "kW": 1000}
 NON_OUTLET_METERS = ("pv", "eps", "overload", "ev_power", "boiler_power", "battery_power", "grid_power")
 
 
@@ -15,7 +16,7 @@ def valid_outlet_meter(states, entities, other_outlets, meter, previous=None):
     if any(item.get("power_sensor") == meter for item in other_outlets):
         return False
     state = states.get(meter)
-    return meter == previous or (state is not None and state.attributes.get("unit_of_measurement") in POWER_UNITS)
+    return meter == previous or (state is not None and unit_factor(state, "power") is not None)
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,9 @@ class Outlet:
     restart_blocked: bool = False
     indicator_w: int = 0
     indicator_hold_s: int = 30
+    last_measured_w: float | None = None
+    power_age_s: float | None = None
+    meter_status: str = "unassigned"
 
     @property
     def draw_w(self):

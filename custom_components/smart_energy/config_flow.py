@@ -13,6 +13,7 @@ from .const import (
     CONTROL_DEFAULTS, CONTROL_RANGES, DOMAIN, ENTITY_DOMAINS, NAME, OPTIONAL_ENTITIES,
     OUTLET_DEFAULTS, OUTLET_RANGES, valid_control_limits,
 )
+from .entity_roles import ROLE_QUANTITIES, unit_factor
 from .outlets import valid_outlet_meter
 
 
@@ -21,7 +22,7 @@ def entity_schema(values: dict):
         (vol.Optional if key in OPTIONAL_ENTITIES else vol.Required)(
             key, **({"default": values[key]} if values.get(key) else {})
         ): EntitySelector(
-            EntitySelectorConfig(domain=domain)
+            EntitySelectorConfig(domain=domain if isinstance(domain, str) else list(domain))
         )
         for key, domain in ENTITY_DOMAINS.items()
     })
@@ -54,11 +55,17 @@ class SmartConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             if user_input.get("source") and user_input.get("session") == user_input["source"]:
                 errors["source"] = "entities_conflict"
-            elif entry is not None:
-                return self.async_update_reload_and_abort(
-                    entry, data_updates={key: user_input.get(key) for key in ENTITY_DOMAINS}
-                )
-            else:
+            for role, kind in ROLE_QUANTITIES.items():
+                entity = user_input.get(role)
+                if entity and entity != defaults.get(role):
+                    state = self.hass.states.get(entity)
+                    if state is not None and unit_factor(state, kind) is None:
+                        errors[role] = "invalid_measurement"
+            if not errors:
+                if entry is not None:
+                    return self.async_update_reload_and_abort(
+                        entry, data_updates={key: user_input.get(key) for key in ENTITY_DOMAINS}
+                    )
                 return self.async_create_entry(title=NAME, data=user_input)
         return self.async_show_form(step_id=step, data_schema=entity_schema(user_input or defaults),
                                     errors=errors)

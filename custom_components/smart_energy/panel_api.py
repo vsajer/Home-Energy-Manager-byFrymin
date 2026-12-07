@@ -15,6 +15,7 @@ from .const import (
     CONTROL_DEFAULTS, CONTROL_RANGES, DOMAIN, ENTITY_DOMAINS, INDICATOR_OUTLET_RANGES, OPTIONAL_ENTITIES,
     OUTLET_DEFAULTS, OUTLET_RANGES, valid_control_limits,
 )
+from .entity_roles import QUANTITIES, ROLE_QUANTITIES, quantity_spec, unit_factor
 from .outlets import NON_OUTLET_METERS, valid_outlet_meter
 
 OUTLET_SCHEMA = vol.Schema({
@@ -73,6 +74,11 @@ def _entity_settings(entry):
     return {
         "mapping": {role: entry.data.get(role) for role in ENTITY_DOMAINS},
         "domains": ENTITY_DOMAINS,
+        "measurements": {role: {
+            "units": list(QUANTITIES[quantity]["factors"]),
+            "classes": QUANTITIES[quantity]["classes"],
+            "label": QUANTITIES[quantity]["label"],
+        } for role, quantity in ROLE_QUANTITIES.items()},
         "optional": sorted(OPTIONAL_ENTITIES),
         "watched": entry.options.get("watched_entities", []),
     }
@@ -113,16 +119,19 @@ def subscribe_audit(hass, connection, msg):
     send_record({"history": audit.records})
 
 
-def _validate_assignment(entry, role, entity):
+def _validate_assignment(entry, role, entity, state=None):
     domain = ENTITY_DOMAINS[role]
+    domains = (domain,) if isinstance(domain, str) else domain
     if entry.options.get("departure_window") and role in {"connected", "ev_status", "ev_power", "source", "session", "current"}:
         raise ValueError("Nejprve ukonči přípravu vozidla.")
     if entity is None and role in OPTIONAL_ENTITIES:
         if entry.options.get("interventions_active"):
             raise ValueError("Pro odebrání přiřazení nejprve zapni pasivní režim.")
         return
-    if not entity or not entity.startswith(f"{domain}."):
-        raise ValueError(f"Vyber entitu typu {domain}.")
+    if not entity or entity.partition(".")[0] not in domains:
+        raise ValueError(f"Vyber entitu typu {' nebo '.join(domains)}.")
+    if state is not None and (spec := quantity_spec(role)) and unit_factor(state, ROLE_QUANTITIES[role]) is None:
+        raise ValueError(f"Vyber měření v jednotkách {spec['label']}.")
     for group in (("source", "session"), ("solar_enabled", "night_enabled")):
         if role in group and any(entity == entry.data.get(key) for key in group if key != role):
             raise ValueError("Pro tyto dvě role vyber různé entity.")
@@ -163,7 +172,7 @@ async def write_entity(hass, connection, msg):
                 if entity is not None and hass.states.get(entity) is None and er.async_get(hass).async_get(entity) is None:
                     raise ValueError("Vyber existující entitu Home Assistantu.")
                 if role is not None:
-                    _validate_assignment(entry, role, entity)
+                    _validate_assignment(entry, role, entity, hass.states.get(entity) if entity is not None else None)
                 elif entity in watched:
                     raise ValueError("Tato entita už je v seznamu sledovaných.")
         except ValueError as err:

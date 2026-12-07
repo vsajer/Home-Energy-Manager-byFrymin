@@ -2,7 +2,7 @@
 
 HEM je integrace pro Home Assistant pro řízení nabíjení elektromobilu, bojleru a zásuvek podle naměřeného přebytku z fotovoltaiky a odběru EPS. Pracuje s přiřazenými entitami Home Assistantu. Podpora zařízení závisí na dostupných měřeních a ovládání jeho integrace.
 
-## Aktualizace na 1.1.0
+## Aktualizace na 1.1.1
 
 HEM používá dosavadní doménu `smart_energy`, diagnostické entity a typ dashboardové karty. Při aktualizaci se zachová přiřazení entit i nastavení. Priority přejdou na rozsah −3 až +3. Dříve uložené +3 až +5 u zásuvek se převedou na +2. Režim Vždy zapnuto nastavíš výslovně posuvníkem na +3. Pro aktualizaci karty uprav také verzi zdroje podle postupu níže.
 
@@ -19,7 +19,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.1.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.1.1` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card
@@ -29,6 +29,10 @@ entity: sensor.smart_energy_ev
 Pokud se diagnostický senzor jmenuje jinak, použij jeho skutečné ID. Karta zobrazuje stav. Ovládání je v postranním panelu **HEM**.
 
 ## Provoz
+
+- Přepínač **Pasivní / Aktivní** je nahoře v Nastavení. Přehled dál ukazuje aktuální režim. U zásuvky s prioritou +3 jsou volby automatiky v editoru skryté.
+- Klimatizaci auta lze přiřadit jako entitu `climate` nebo `binary_sensor`. HEM zobrazuje stav. Měřicí role v panelu filtrují odpovídající veličinu podle jednotky a dostupné třídy zařízení.
+- U staršího měření zásuvky Přehled zobrazuje poslední hodnotu a její stáří. Pro automatické rozhodování dál platí kontrola čerstvosti.
 
 - V **Přehledu** najdeš kokpit, společnou kartu auta a wallboxu, solár s ATS, bojler a zásuvky. V **Nastavení → Spotřebiče** jsou samostatné skupiny pro wallbox, bojler a zásuvky. **Solár a ATS** obsahuje společné limity, ochranu EPS, přepínání a interpretaci alarmu. **Entity** slouží k přiřazení snímačů.
 - **Priority a reakce** ukazují základní a aktuální prioritu, použité úpravy a důvod rozhodnutí. Stabilní přebytek, blízký limit EPS, nízký tarif, potřeba dohřevu a příprava před odjezdem mají nastavitelné body a vlastní spínače. Záporná základní priorita umožňuje odlehčení při běžném nedostatku přebytku. Ochrana EPS má přednost před pořadím. Zásuvka v režimu **Vždy zapnuto** je mimo řízení HEM, její skutečný stav a příkon se dál zobrazují.

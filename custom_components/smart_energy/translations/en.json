@@ -75,7 +75,8 @@
       }
     },
     "error": {
-      "entities_conflict": "The ATS and the charging session switch must be different entities."
+      "entities_conflict": "The ATS and the charging session switch must be different entities.",
+      "invalid_measurement": "The entity uses an incompatible measurement type or unit."
     },
     "abort": {
       "already_configured": "The controller is already configured.",

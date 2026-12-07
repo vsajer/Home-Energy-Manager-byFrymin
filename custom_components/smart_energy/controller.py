@@ -15,9 +15,10 @@ from .allocation import allocate
 from .alarms import alarm_status
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS
 from .departure import plan_departure
+from .entity_roles import quantity_value, vehicle_climate_active
 from .indicator import Indicator
 from .manual import manual_service
-from .outlets import POWER_UNITS, Outlet, OutletPlan, ranked_outlets
+from .outlets import Outlet, OutletPlan, ranked_outlets
 from .priority import PriorityScores, ranking_key
 from .policy import (
     EVInput, EVPlan, IDLE_STATUSES, MIN_A, NIGHT_TARIFF_DELAY, SOLAR_INCREASE_SECONDS,
@@ -114,10 +115,8 @@ class EnergyController:
         if len(phases) > 1 and session and observed is not None and requested <= observed:
             running_a = requested
         for phase in phases:
-            state = self._state(phase)
-            amps = self._numeric(phase, fresh=True)
-            if (state is None or state.attributes.get("unit_of_measurement") != "A" or amps is None or amps < 0
-                    or amps + max(0, requested - running_a) > self.config["grid_limit_a"]):
+            amps = self._measurement(phase, "current", fresh=True)
+            if amps is None or amps + max(0, requested - running_a) > self.config["grid_limit_a"]:
                 return False
         return True
 
@@ -276,6 +275,8 @@ class EnergyController:
         state = self._state(key)
         if fresh and (state is None or not self._fresh(state)):
             return None
+        if key == "current":
+            return quantity_value(state, "setpoint")
         try:
             value = float(self._value(key))
         except (ValueError, TypeError):
@@ -289,27 +290,20 @@ class EnergyController:
         reported = getattr(state, "last_reported", state.last_updated)
         return (dt_util.utcnow() - reported).total_seconds() <= self.config["power_max_age_s"]
 
+    def _measurement(self, key, kind, *, fresh=False):
+        state = self._state(key)
+        if fresh and (state is None or not self._fresh(state)):
+            return None
+        return quantity_value(state, kind)
+
     def _watts(self, state):
-        if state is None:
-            return None
-        try:
-            value = float(state.state)
-        except (ValueError, TypeError):
-            return None
-        if not isfinite(value) or value < 0:
-            return None
-        if not self._fresh(state):
-            return None
-        factor = POWER_UNITS.get(state.attributes.get("unit_of_measurement"))
-        return value * factor if factor is not None else None
+        return quantity_value(state, "power") if state is not None and self._fresh(state) else None
 
     def _energy_today(self, key):
-        reading = self._numeric(key)
         state = self._state(key)
         if state is None or dt_util.as_local(state.last_updated).date() != dt_util.now().date():
             return None
-        scale = {"Wh": .001, "kWh": 1}.get(state.attributes.get("unit_of_measurement")) if state else None
-        return reading * scale if scale and reading is not None and reading >= 0 else None
+        return quantity_value(state, "energy")
 
     def _statistics(self, key, watts, drawing, meter=None):
         if self.statistics is None:
@@ -415,7 +409,7 @@ class EnergyController:
 
     async def _evaluate(self):
         outlet_generation = self._outlet_generation
-        battery_soc = self._numeric("soc", fresh=True)
+        battery_soc = self._measurement("soc", "percent", fresh=True)
         data = EVInput(
             solar=self._flag("solar_enabled") if self.config["control_vehicle"] else False,
             night=self._flag("night_enabled") if self.config["control_vehicle"] else False,
@@ -429,7 +423,7 @@ class EnergyController:
         )
         outlets = self._outlets()
         thermostat = self._state("boiler")
-        preset = boiler_preset(dt_util.now().hour, self._numeric("eta"))
+        preset = boiler_preset(dt_util.now().hour, self._measurement("eta", "duration"))
         heating = bool(thermostat and self._value("boiler") not in {None, "off"}
                        and thermostat.attributes.get("hvac_action") == "heating")
         if preset is None and thermostat:
@@ -440,7 +434,7 @@ class EnergyController:
                          and (self._value("boiler") not in {None, "off"}
                               or self._restore_mode is not None or self._boiler_pending is not None))
         now = dt_util.utcnow().timestamp()
-        vehicle_soc = self._numeric("ev_soc", fresh=True)
+        vehicle_soc = self._measurement("ev_soc", "percent", fresh=True)
         target_reached = (self.config["control_vehicle"] and data.status in IDLE_STATUSES | {"charging"}
                           and vehicle_soc is not None and vehicle_soc >= self.config["vehicle_target_soc"])
         window = self.departure
@@ -582,7 +576,8 @@ class EnergyController:
             "ats_confirmed": bool(self.entities["ats_feedback"] and self.source_ready()),
             "ats_command_solar": (self._flag("source") == self.config["ats_on_is_solar"]
                                   if self._flag("source") is not None else None),
-            "vehicle_climate": self._flag("vehicle_climate"),
+            "vehicle_climate": vehicle_climate_active(self._state("vehicle_climate"), self.entities["vehicle_climate"] or ""),
+            "battery_eta_min": self._measurement("eta", "duration"),
             "priority": self._scores["ev"],
             "statistics": self._statistics("ev", data.ev_w, True if ev_running else (
                 None if data.status is None or data.session is None else False), "ev_energy_today"),
@@ -605,7 +600,7 @@ class EnergyController:
                                          self.config["ev_indicator_w"], self.config["ev_indicator_hold_s"]),
             "battery_soc": battery_soc if self.config["has_battery"] else None,
             "battery_power_w": self._signed_power("battery_power"),
-            "grid_current_a": self._numeric("grid_current", fresh=True),
+            "grid_current_a": self._measurement("grid_current", "current", fresh=True),
             "available_w": round(plan.available_w) if plan.available_w is not None else None,
             "last_error": next((self._errors[k] for k in ("session", "current", "source")
                                 if k in self._errors), None),
@@ -617,9 +612,7 @@ class EnergyController:
 
     def _signed_power(self, key):
         state = self._state(key)
-        power = self._numeric(key, fresh=True)
-        unit = state.attributes.get("unit_of_measurement") if state else None
-        return power * POWER_UNITS[unit] if power is not None and unit in POWER_UNITS else None
+        return quantity_value(state, "power", signed=True) if state is not None and self._fresh(state) else None
 
     def _adds_ev_load(self, action):
         key, service, fields = action
@@ -635,10 +628,21 @@ class EnergyController:
             age = (now - state.last_changed).total_seconds() if state else 0
             meter = item.get("power_sensor")
             meter_state = self.hass.states.get(meter) if meter else None
-            measured = self._watts(meter_state)
-            if on and measured is not None and getattr(meter_state, "last_reported", meter_state.last_updated) < state.last_changed:
-                measured = None
+            last_w = quantity_value(meter_state, "power")
+            reported = getattr(meter_state, "last_reported", meter_state.last_updated) if meter_state else None
+            power_age = max(0, (now - reported).total_seconds()) if reported is not None else None
+            meter_status = "unavailable" if meter else "unassigned"
+            measured = None
+            if last_w is not None and reported is not None:
+                if power_age > self.config["power_max_age_s"]:
+                    meter_status = "stale"
+                elif on and reported < state.last_changed:
+                    meter_status = "waiting"
+                else:
+                    meter_status = "fresh"
+                    measured = last_w
             outlets.append(Outlet(**item, on=on, age=age, measured_w=measured,
+                                  last_measured_w=last_w, power_age_s=power_age, meter_status=meter_status,
                                   restart_blocked=item["entity"] in self.entry.options.get("outlet_restart_blocked", [])))
         return sorted(outlets, key=lambda item: (-item.priority, item.entity))
 
@@ -681,6 +685,8 @@ class EnergyController:
             "outlets": [{
                 "entity": item.entity, "priority": item.priority, "watts": item.watts,
                 "power_sensor": item.power_sensor, "measured_w": item.measured_w,
+                "last_measured_w": item.last_measured_w, "power_age_s": round(item.power_age_s) if item.power_age_s is not None else None,
+                "meter_status": item.meter_status,
                 "enabled": item.enabled and item.priority != 3, "on": item.on, "target_on": item.entity in plan.targets,
                 "always_on": item.priority == 3, "current_priority": self._scores.get(item.entity),
                 "statistics": self._statistics(item.entity, item.measured_w, (

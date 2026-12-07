@@ -1,7 +1,7 @@
 """Supported entity domains and defaults."""
 
 DOMAIN = "smart_energy"
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
@@ -40,7 +40,7 @@ ENTITY_DOMAINS = {
     "inverter_alarm_code": "sensor",
     "inverter_alarm_text": "sensor",
     "ats_feedback": "binary_sensor",
-    "vehicle_climate": "binary_sensor",
+    "vehicle_climate": ("climate", "binary_sensor"),
     "pv_energy_today": "sensor",
     "ev_energy_today": "sensor",
     "boiler_energy_today": "sensor",

@@ -75,7 +75,8 @@
       }
     },
     "error": {
-      "entities_conflict": "ATS přepínač a spínač nabíjecí relace musí být dvě různé entity."
+      "entities_conflict": "ATS přepínač a spínač nabíjecí relace musí být dvě různé entity.",
+      "invalid_measurement": "Entita nemá vhodný typ nebo jednotku měření."
     },
     "abort": {
       "already_configured": "Regulátor už je přidaný.",
