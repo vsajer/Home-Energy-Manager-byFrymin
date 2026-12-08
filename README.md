@@ -2,7 +2,7 @@
 
 HEM je integrace pro Home Assistant pro řízení nabíjení elektromobilu, bojleru a zásuvek podle naměřeného přebytku z fotovoltaiky a odběru EPS. Pracuje s přiřazenými entitami Home Assistantu. Podpora zařízení závisí na dostupných měřeních a ovládání jeho integrace.
 
-## Aktualizace na 1.1.1
+## Aktualizace na 1.1.2
 
 HEM používá dosavadní doménu `smart_energy`, diagnostické entity a typ dashboardové karty. Při aktualizaci se zachová přiřazení entit i nastavení. Priority přejdou na rozsah −3 až +3. Dříve uložené +3 až +5 u zásuvek se převedou na +2. Režim Vždy zapnuto nastavíš výslovně posuvníkem na +3. Pro aktualizaci karty uprav také verzi zdroje podle postupu níže.
 
@@ -19,7 +19,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.1.1` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.1.2` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card
@@ -28,8 +28,15 @@ entity: sensor.smart_energy_ev
 
 Pokud se diagnostický senzor jmenuje jinak, použij jeho skutečné ID. Karta zobrazuje stav. Ovládání je v postranním panelu **HEM**.
 
+Kartu **HEM · Spotřebiče** přidáš ze stejného zdroje jako druhou samostatnou kartu. Po klepnutí na piktogram se otevře detail a graf příkonu za posledních 24 hodin z historie Home Assistantu.
+
+```yaml
+type: custom:smart-energy-appliances-card
+```
+
 ## Provoz
 
+- Schéma zobrazuje větev **Síť → ATS → Wallbox** vedle toku přes měnič. Aktivní tok a příkon v této větvi ukáže až při potvrzeném napájení wallboxu ze sítě.
 - Přepínač **Pasivní / Aktivní** je nahoře v Nastavení. Přehled dál ukazuje aktuální režim. U zásuvky s prioritou +3 jsou volby automatiky v editoru skryté.
 - Klimatizaci auta lze přiřadit jako entitu `climate` nebo `binary_sensor`. HEM zobrazuje stav. Měřicí role v panelu filtrují odpovídající veličinu podle jednotky a dostupné třídy zařízení.
 - U staršího měření zásuvky Přehled zobrazuje poslední hodnotu a její stáří. Pro automatické rozhodování dál platí kontrola čerstvosti.

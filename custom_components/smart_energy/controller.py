@@ -573,6 +573,8 @@ class EnergyController:
             "ats_manual_available": bool(self.config["ats_switching_verified"] and self.entities["ats_feedback"]
                                          and self.entities["source"] and self.source_ready()),
             "ats_has_relay": bool(self.entities["source"]),
+            "ats_relay_online": self._flag("source") is not None,
+            "power_sensor": self.entities["ev_power"],
             "ats_confirmed": bool(self.entities["ats_feedback"] and self.source_ready()),
             "ats_command_solar": (self._flag("source") == self.config["ats_on_is_solar"]
                                   if self._flag("source") is not None else None),
@@ -868,6 +870,7 @@ class EnergyController:
             "water_temperature": thermostat.attributes.get("current_temperature") if mode is not None else None,
             "temperature_unit": self.hass.config.units.temperature_unit,
             "boiler_w": power,
+            "power_sensor": self.entities["boiler_power"],
             "heating": heating,
             "priority": self._scores.get("boiler"),
             "statistics": self._statistics("boiler", power, heating, "boiler_energy_today"),

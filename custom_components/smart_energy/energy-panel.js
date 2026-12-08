@@ -1,6 +1,6 @@
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import "./energy-cockpit.js?v=1.1.1";
+import "./energy-cockpit.js?v=1.1.2";
 
 const layout = `
   <style>
@@ -94,6 +94,7 @@ const layout = `
     .mode-buttons { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
     .mode-buttons .action { min-height:40px; }
     .mode-buttons .action[aria-pressed=true], .action[aria-pressed=true] { background:var(--energy-accent); color:var(--text-primary-color,#fff); }
+    .appliances { margin-top:14px; }
     .overview-status { margin-bottom:10px; }
     .message { color: var(--secondary-text-color); }
     .message:empty { display: none; }
@@ -154,6 +155,7 @@ const layout = `
     </div>
     <p class="message mode-message overview-status" role="status"></p>
     <smart-energy-cockpit></smart-energy-cockpit>
+    <smart-energy-appliances class="appliances"></smart-energy-appliances>
     <nav class="section-links" aria-label="Sekce regulátoru">
       <a class="action" href="#solar" data-section="solar">Solár a ATS</a>
       <a class="action" href="/smart-energy/nastaveni/priority">Priority</a>
@@ -636,6 +638,7 @@ class SmartEnergyPanel extends HTMLElement {
       Array.from(root.querySelectorAll("[data-field]"), (el) => [el.dataset.field, el])
     );
     this.cockpit = root.querySelector("smart-energy-cockpit");
+    this.appliances = root.querySelector("smart-energy-appliances");
     this.modeButtons = [...root.querySelectorAll("[data-mode]")];
     this.modeMessage = root.querySelector(".mode-message");
     this.globalModeMessage = root.querySelector(".global-mode-message");
@@ -1365,7 +1368,9 @@ class SmartEnergyPanel extends HTMLElement {
     const boiler = states[diagnostics.boiler]?.attributes ?? {};
     const outlets = states[diagnostics.outlets]?.attributes ?? {};
     const currentAndTarget = [ev.current_setpoint_a, ev.target_current_a].map((value) => quantity(value));
-    this.cockpit.readings = { ev, boiler, outlets, states };
+    this.cockpit.readings = { ev, boiler, outlets };
+    this.appliances.hass = this.currentHass;
+    this.appliances.readings = { ev, boiler, outlets, states, powerEntities: { ev: entities.ev_power, boiler: entities.boiler_power } };
     const until = ev.departure_until;
     const departureStatus = until === 0 ? "Ukončuji relaci. Čekám na potvrzení wallboxu."
       : until ? (ev.departure_session ? "Wallbox povolil odběr do " : "Okno " + dateFormat.format(new Date(ev.departure_start * 1000)) + " až ") + dateFormat.format(new Date(until * 1000))
