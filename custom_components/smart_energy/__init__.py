@@ -20,6 +20,7 @@ PLATFORMS = [Platform.SENSOR]
 PANEL_PATH = "smart-energy"
 PANEL_ASSET = "/smart_energy_assets/energy-panel.js"
 CARD_ASSET = "/smart_energy_assets/energy-cockpit.js"
+VEHICLE_ASSET = "/smart_energy_assets/vehicle-silver.webp"
 
 
 async def async_migrate_entry(hass, entry):
@@ -43,10 +44,11 @@ async def async_migrate_entry(hass, entry):
 
 
 async def async_setup(hass, config):
-    """Serve the bundled JavaScript once per Home Assistant process."""
+    """Serve the bundled panel and dashboard assets once per process."""
     await hass.http.async_register_static_paths([
         StaticPathConfig(PANEL_ASSET, str(Path(__file__).with_name("energy-panel.js")), False),
         StaticPathConfig(CARD_ASSET, str(Path(__file__).with_name("energy-cockpit.js")), False),
+        StaticPathConfig(VEHICLE_ASSET, str(Path(__file__).with_name("vehicle-silver.webp")), True),
     ])
     async_register_commands(hass)
     return True

@@ -587,6 +587,7 @@ class EnergyController:
                 "FVE" if ats_house_position == self.config["ats_feedback_on_is_solar"] else "síť"),
             "house_bypass_w": self._watts(self._state("house_bypass_power")),
             "inverter_bypass_active": self._flag("inverter_bypass"),
+            "inverter_status": self._value("inverter_status"),
             "ats_command_solar": (self._flag("source") == self.config["ats_on_is_solar"]
                                   if self._flag("source") is not None else None),
             "vehicle_climate": vehicle_climate_active(self._state("vehicle_climate"), self.entities["vehicle_climate"] or ""),

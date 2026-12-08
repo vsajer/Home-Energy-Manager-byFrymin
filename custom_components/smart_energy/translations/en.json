@@ -36,6 +36,7 @@
           "grid_power": "Inverter grid input power (+ import)",
           "house_bypass_power": "Whole-home grid bypass power",
           "inverter_bypass": "Inverter internal bypass is active",
+          "inverter_status": "Inverter operating status",
           "grid_current_l2": "Second phase current",
           "grid_current_l3": "Third phase current"
         }
@@ -73,6 +74,7 @@
           "grid_power": "Inverter grid input power (+ import)",
           "house_bypass_power": "Whole-home grid bypass power",
           "inverter_bypass": "Inverter internal bypass is active",
+          "inverter_status": "Inverter operating status",
           "grid_current_l2": "Second phase current",
           "grid_current_l3": "Third phase current"
         }

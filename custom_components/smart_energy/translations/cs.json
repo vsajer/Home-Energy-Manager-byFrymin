@@ -36,6 +36,7 @@
           "grid_power": "Výkon na síťovém vstupu měniče (+ odběr)",
           "house_bypass_power": "Příkon celého domu na síťovém bypassu",
           "inverter_bypass": "Vnitřní bypass měniče aktivní",
+          "inverter_status": "Provozní stav měniče",
           "grid_current_l2": "Proud druhé fáze",
           "grid_current_l3": "Proud třetí fáze"
         }
@@ -73,6 +74,7 @@
           "grid_power": "Výkon na síťovém vstupu měniče (+ odběr)",
           "house_bypass_power": "Příkon celého domu na síťovém bypassu",
           "inverter_bypass": "Vnitřní bypass měniče aktivní",
+          "inverter_status": "Provozní stav měniče",
           "grid_current_l2": "Proud druhé fáze",
           "grid_current_l3": "Proud třetí fáze"
         }

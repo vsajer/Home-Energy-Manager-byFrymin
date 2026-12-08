@@ -1,7 +1,7 @@
 """Supported entity domains and defaults."""
 
 DOMAIN = "smart_energy"
-VERSION = "1.1.3"
+VERSION = "1.1.4"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
@@ -47,6 +47,7 @@ ENTITY_DOMAINS = {
     "grid_power": "sensor",
     "house_bypass_power": "sensor",
     "inverter_bypass": "binary_sensor",
+    "inverter_status": "sensor",
 }
 OPTIONAL_ENTITIES = frozenset(ENTITY_DOMAINS) - {"pv", "eps"}
 

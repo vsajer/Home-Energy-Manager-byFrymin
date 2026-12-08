@@ -1,6 +1,6 @@
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import "./energy-cockpit.js?v=1.1.3";
+import "./energy-cockpit.js?v=1.1.4";
 
 const layout = `
   <style>
@@ -155,7 +155,7 @@ const layout = `
     </div>
     <p class="message mode-message overview-status" role="status"></p>
     <smart-energy-cockpit></smart-energy-cockpit>
-    <smart-energy-appliances class="appliances"></smart-energy-appliances>
+    <smart-energy-appliances id="outlets" class="appliances"></smart-energy-appliances>
     <nav class="section-links" aria-label="Sekce regulátoru">
       <a class="action" href="#solar" data-section="solar">Solár a ATS</a>
       <a class="action" href="/smart-energy/nastaveni/priority">Priority</a>
@@ -248,14 +248,11 @@ const layout = `
       </section>
       <section class="card" id="boiler">
         <div class="panel-heading"><ha-icon icon="mdi:water-boiler"></ha-icon><h2>Bojler</h2></div>
+        <smart-energy-boiler embedded></smart-energy-boiler>
         <dl>
-          <div><dt>Stav termostatu</dt><dd data-field="boiler_mode"></dd></div>
-          <div><dt>Teplota vody</dt><dd data-field="temperature"></dd></div>
           <div><dt>Preset termostatu</dt><dd data-field="boiler_preset"></dd></div>
           <div><dt>Cílový preset regulátoru</dt><dd data-field="target_preset"></dd></div>
           <div><dt>Základní → aktuální priorita</dt><dd data-field="boiler_priority"></dd></div>
-          <div><dt>Cílová teplota</dt><dd data-field="boiler_target_temp"></dd></div>
-          <div><dt>Příkon</dt><dd data-field="boiler_power"></dd></div>
           <div><dt>Dnes</dt><dd data-field="boiler_today"></dd></div>
           <div><dt>Poslední ohřev</dt><dd data-field="boiler_last"></dd></div>
         </dl>
@@ -280,13 +277,6 @@ const layout = `
           </div>
           <p class="hint" data-field="boiler_manual"></p>
           <p class="message boiler-message" role="status"></p>
-        </div>
-      </section>
-      <section class="card full" id="outlets">
-        <div class="panel-heading"><ha-icon icon="mdi:power-socket-eu"></ha-icon><h2>Solární spotřebiče</h2></div>
-        <p class="hint" data-field="outlet_reason"></p>
-        <div class="table-wrap overview-outlets" hidden>
-          <table><thead><tr><th>Spotřebič</th><th>Základ → aktuální</th><th>Orientační příkon</th><th>Aktuální příkon</th><th>Stav</th><th>Cíl</th><th>Režim</th></tr></thead><tbody></tbody></table>
         </div>
       </section>
     </div>
@@ -531,6 +521,7 @@ const inputRoles = {
   grid_power: "Výkon na síťovém vstupu měniče (+ odběr, − dodávka)",
   house_bypass_power: "Příkon celého domu na síťovém bypassu",
   inverter_bypass: "Vnitřní bypass měniče aktivní",
+  inverter_status: "Provozní stav měniče",
   grid_current_l2: "Proud sítě na druhé fázi wallboxu",
   grid_current_l3: "Proud sítě na třetí fázi wallboxu",
 };
@@ -642,6 +633,8 @@ class SmartEnergyPanel extends HTMLElement {
     );
     this.cockpit = root.querySelector("smart-energy-cockpit");
     this.appliances = root.querySelector("smart-energy-appliances");
+    this.appliances.changeOutletMode = (entity, mode) => this.setOutletMode(entity, mode, true);
+    this.boilerCard = root.querySelector("smart-energy-boiler");
     this.modeButtons = [...root.querySelectorAll("[data-mode]")];
     this.modeMessage = root.querySelector(".mode-message");
     this.globalModeMessage = root.querySelector(".global-mode-message");
@@ -660,7 +653,7 @@ class SmartEnergyPanel extends HTMLElement {
       event.preventDefault();
       root.getElementById(link.dataset.section).scrollIntoView({ block: "start" });
     }));
-    this.outletTables = [root.querySelector(".overview-outlets"), root.querySelector(".settings-outlets")];
+    this.outletTables = [root.querySelector(".settings-outlets")];
     this.sorts = this.outletTables.map(() => ({ key: "priority", direction: -1 }));
     const keys = ["name", "priority", "watts", "measured_w", "on", "target", "mode"];
     this.outletTables.forEach((table, index) => {
@@ -705,7 +698,7 @@ class SmartEnergyPanel extends HTMLElement {
     this.inlineOutletRow = document.createElement("tr");
     this.inlineOutletRow.className = "outlet-edit-row";
     this.inlineOutletCell = this.inlineOutletRow.insertCell();
-    this.inlineOutletCell.colSpan = this.outletTables[1].querySelectorAll("th").length;
+    this.inlineOutletCell.colSpan = this.outletTables[0].querySelectorAll("th").length;
     this.outletSignatures = [];
     this.addOutlet = root.querySelector(".add-outlet");
     this.removeOutlet = root.querySelector(".remove-outlet");
@@ -904,7 +897,7 @@ class SmartEnergyPanel extends HTMLElement {
       this.removeOutlet.hidden = !this.selectedOutlet;
       this.formTitle.textContent = this.selectedOutlet ? this.outletLabel(entity) : "Přidat zásuvku";
       if (!this.selectedOutlet) this.fillPicker();
-      const row = entity ? this.outletTables[1].querySelector(`tr[data-outlet="${CSS.escape(entity)}"]`) : null;
+      const row = entity ? this.outletTables[0].querySelector(`tr[data-outlet="${CSS.escape(entity)}"]`) : null;
       if (row) {
         this.inlineOutletCell.append(this.form);
         row.after(this.inlineOutletRow);
@@ -933,7 +926,7 @@ class SmartEnergyPanel extends HTMLElement {
     this.formHome.append(this.form);
     this.inlineOutletRow.remove();
     this.selectedOutlet = null;
-    const edit = entity && this.outletTables[1].querySelector(`[data-outlet-edit="${CSS.escape(entity)}"]`);
+    const edit = entity && this.outletTables[0].querySelector(`[data-outlet-edit="${CSS.escape(entity)}"]`);
     (edit || this.addOutlet).focus({ preventScroll: true });
     this.queueUpdate();
   }
@@ -1334,14 +1327,17 @@ class SmartEnergyPanel extends HTMLElement {
     }
   }
 
-  async setOutletMode(entity, mode) {
-    if (this.settingsBusy || this.outletModeBusy) return;
+  async setOutletMode(entity, mode, showInDetail = false) {
+    if (this.settingsBusy || this.outletModeBusy) {
+      if (showInDetail) throw new Error("Probíhá ukládání nastavení.");
+      return;
+    }
     this.outletModeBusy = true;
     try {
       const { outlets } = await this.callSettings("smart_energy/outlets");
       const current = outlets.find((item) => item.entity === entity);
       if (!current) throw new Error("Zásuvka už není v seznamu.");
-      if (current.priority === 3) return;
+      if (current.priority === 3) throw new Error("U priority +3 je řízení skryté.");
       const settings = { enabled: mode !== "Ručně", protection_only: mode === "Jen ochrana EPS",
         ...Object.fromEntries(outletNumbers.map((key) => [key, current[key]])) };
       settings.indicator_w = current.indicator_w ?? 0;
@@ -1350,6 +1346,7 @@ class SmartEnergyPanel extends HTMLElement {
       if (current.power_sensor) settings.power_sensor = current.power_sensor;
       await this.callSettings("smart_energy/outlets/save", { entity, expected: current, settings });
     } catch (err) {
+      if (showInDetail) throw err;
       this.report(this.modeMessage, err.message || "Režim zásuvky se nepodařilo uložit.", true);
       this.modeMessage.scrollIntoView({ block: "nearest" });
     } finally {
@@ -1378,7 +1375,11 @@ class SmartEnergyPanel extends HTMLElement {
     const currentAndTarget = [ev.current_setpoint_a, ev.target_current_a].map((value) => quantity(value));
     this.cockpit.readings = { ev, boiler, outlets };
     this.appliances.hass = this.currentHass;
-    this.appliances.readings = { ev, boiler, outlets, states, powerEntities: { ev: entities.ev_power, boiler: entities.boiler_power } };
+    const outletDecision = ev.inverter_alarm_status === "unknown" && (ev.inverter_alarm_code != null || ev.inverter_alarm_text != null)
+      ? "Nepotvrzený stav měniče · " + [...new Set([ev.inverter_alarm_code, ev.inverter_alarm_text].filter(Boolean))].join(" · ")
+      : outlets.reason ?? "";
+    this.appliances.readings = { ev, boiler, outlets, states, outletDecision, powerEntities: { ev: entities.ev_power, boiler: entities.boiler_power } };
+    this.boilerCard.readings = { boiler, states, powerEntities: { thermostat: entities.boiler } };
     const until = ev.departure_until;
     const departureStatus = until === 0 ? "Ukončuji relaci. Čekám na potvrzení wallboxu."
       : until ? (ev.departure_session ? "Wallbox povolil odběr do " : "Okno " + dateFormat.format(new Date(ev.departure_start * 1000)) + " až ") + dateFormat.format(new Date(until * 1000))
@@ -1404,8 +1405,6 @@ class SmartEnergyPanel extends HTMLElement {
       ev_last: energy(ev.statistics?.last?.kwh, true) + " · " + duration(ev.statistics?.last?.seconds),
       boiler_today: energy(boiler.statistics?.today_kwh, boiler.statistics?.estimated) + " · " + duration(boiler.statistics?.today_s),
       boiler_last: energy(boiler.statistics?.last?.kwh, true) + " · " + duration(boiler.statistics?.last?.seconds),
-      boiler_target_temp: quantity(boilerEntity?.attributes.temperature, boiler.temperature_unit ?? "°C"),
-      boiler_power: quantity(boiler.boiler_w, "W"),
       ats_state: !entities.source ? "Pevný zdroj · " + (ev.actual_source ?? "—")
         : ev.ats_confirmed ? ev.actual_source : ev.ats_command_solar == null ? "Neznámá"
           : "Nepotvrzena · povel " + (ev.ats_command_solar ? "FVE" : "síť"),
@@ -1416,17 +1415,12 @@ class SmartEnergyPanel extends HTMLElement {
       ev_reason: ev.reason ?? "",
       ev_error: ev.last_error ?? "",
       ev_manual: ev.control_enabled ? "Nabíječku řídí automatika." : "Ruční start používá aktuální zdroj a nastavený proud bez ohledu na časový plán.",
-      boiler_mode: stateLabel(boilerEntity?.state, boilerModes),
-      temperature: quantity(boilerEntity?.attributes.current_temperature, boiler.temperature_unit ?? "°C"),
       boiler_preset: stateLabel(boilerEntity?.attributes.preset_mode, presets),
       target_preset: stateLabel(boiler.target_preset, presets),
       boiler_priority: prioritySummary(boiler.priority, outlets.boiler_priority),
       boiler_reason: boiler.reason ?? "",
       boiler_error: boiler.last_error ?? "",
       boiler_manual: boiler.control_enabled ? "Bojler řídí automatika podle ETA baterie a EPS." : "",
-      outlet_reason: ev.inverter_alarm_status === "unknown" && (ev.inverter_alarm_code != null || ev.inverter_alarm_text != null)
-        ? "Nepotvrzený stav měniče · " + [...new Set([ev.inverter_alarm_code, ev.inverter_alarm_text].filter(Boolean))].join(" · ")
-        : outlets.reason ?? "",
     };
     for (const [key, value] of Object.entries(values)) {
       const target = this.fields[key];
@@ -1626,7 +1620,7 @@ class SmartEnergyPanel extends HTMLElement {
     this.outletTables.forEach((table, page) => {
       const { key, direction } = this.sorts[page];
       // Keep the inline form and its keyboard focus mounted while live telemetry updates.
-      if (page === 1 && this.inlineOutletRow.isConnected) return;
+      if (this.inlineOutletRow.isConnected) return;
       const signature = JSON.stringify([key, direction, snapshot]);
       if (signature === this.outletSignatures[page]) return;
       this.outletSignatures[page] = signature;
@@ -1694,7 +1688,7 @@ class SmartEnergyPanel extends HTMLElement {
             actions.append(button);
           }
         }
-        if (page === 1) {
+        {
           const edit = document.createElement("button");
           edit.type = "button";
           edit.className = "action";

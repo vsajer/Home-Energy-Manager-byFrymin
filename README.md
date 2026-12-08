@@ -2,9 +2,9 @@
 
 HEM je integrace pro Home Assistant pro řízení nabíjení elektromobilu, bojleru a zásuvek podle naměřeného přebytku z fotovoltaiky a odběru EPS. Pracuje s přiřazenými entitami Home Assistantu. Podpora zařízení závisí na dostupných měřeních a ovládání jeho integrace.
 
-## Aktualizace na 1.1.3
+## Aktualizace na 1.1.4
 
-Přehled má vlastní karty pro solár a ATS, auto s wallboxem a spotřebiče. Nové měřicí role jsou volitelné. Nové karty zobrazují živá data a odkazují na standardní panel Energie Home Assistantu. Denní součet zobrazí při volitelném přiřazení denního měřidla, které lze sdílet s panelem Energie. Pro aktualizaci karet uprav verzi zdroje podle postupu níže.
+Přehled má vlastní karty pro solár a ATS, auto s wallboxem a spotřebiče. Teplotu a probíhající ohřev vody ukazuje animovaná karta bojleru. Nové měřicí role jsou volitelné. Nové karty zobrazují živá data a odkazují na standardní panel Energie Home Assistantu. Denní součet zobrazí při volitelném přiřazení denního měřidla, které lze sdílet s panelem Energie. Pro aktualizaci karet uprav verzi zdroje podle postupu níže.
 
 ## Přechod z 0.7.x
 
@@ -19,7 +19,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.1.3` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.1.4` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card
@@ -28,7 +28,7 @@ entity: sensor.smart_energy_ev
 
 Pokud se diagnostický senzor jmenuje jinak, použij jeho skutečné ID. Karta zobrazuje stav. Ovládání je v postranním panelu **HEM**.
 
-Kartu **HEM · Spotřebiče** přidáš ze stejného zdroje jako druhou samostatnou kartu. Po klepnutí na piktogram se otevře detail a graf příkonu za posledních 24 hodin z historie Home Assistantu.
+Kartu **HEM · Spotřebiče** přidáš ze stejného zdroje jako druhou samostatnou kartu. Po klepnutí na piktogram se otevře detail a graf příkonu za posledních 24 hodin z historie Home Assistantu. V postranním panelu jsou v detailu také přepínače režimu zásuvky. Fáze označené ≈ jsou odhady z čerstvého příkonu. Při chybějícím či zastaralém měření se fáze nezobrazuje.
 
 ```yaml
 type: custom:smart-energy-appliances-card
@@ -44,9 +44,13 @@ type: custom:smart-energy-solar-card
 type: custom:smart-energy-vehicle-card
 ```
 
+```yaml
+type: custom:smart-energy-boiler-card
+```
+
 ## Provoz
 
-- Schéma kreslí přímou větev **Síť → ATS → Dům** vedle trasy **Výstup EPS měniče → ATS → Dům**. Výkon síťové větve pochází z volitelného senzoru **Příkon celého domu na síťovém bypassu**. Pro zdroj domu se používá nezávislý snímač polohy ATS. Pro vnitřní bypass měniče přiřaď volitelný binární senzor **Vnitřní bypass měniče aktivní**. Pokud hodnota chybí, zobrazí se jako neověřená.
+- Schéma kreslí přímou větev **Síť → ATS → Dům** vedle trasy **Výstup EPS měniče → ATS → Dům**. Výkon síťové větve pochází z volitelného senzoru **Příkon celého domu na síťovém bypassu**. Pro zdroj domu se používá nezávislý snímač polohy ATS. Pro provozní informaci přiřaď senzor **Provozní stav měniče**. Vedle stavu karta zobrazuje dostupné hlášení měniče. Pro vnitřní bypass měniče přiřaď volitelný binární senzor **Vnitřní bypass měniče aktivní**. Pokud hodnota chybí, zobrazí se jako neověřená.
 - Budík EPS používá limit měniče a budík baterie měřené procento. Pro stupnici budíku FVE nastav rozsah ve W v nastavení Soláru a ATS. Karta vozidla vykreslí kabel podle senzoru připojení. Tok energie použije měřený příkon nebo stav nabíjení, pokud je příkon nedostupný.
 - Každá zásuvka má režimy **Ručně**, **Auto z FVE** a **Jen ochrana EPS**. V posledním režimu smí HEM zásuvku odstavit při překročení limitu EPS nebo poruše měniče, pokud je dům prokazatelně napájený z EPS a řízení zásuvek je aktivní. Zásuvku pak zapne uživatel. U priority +3 zůstávají volby řízení skryté.
 - Přepínač **Pasivní / Aktivní** je nahoře v Nastavení. Přehled dál ukazuje aktuální režim. U zásuvky s prioritou +3 jsou volby automatiky v editoru skryté.
