@@ -13,7 +13,8 @@ QUANTITIES = {
     "duration": {"label": "s, min, h, d", "classes": ("duration",), "factors": {"s": 1 / 60, "min": 1, "h": 60, "d": 1440}},
 }
 ROLE_QUANTITIES = {
-    **dict.fromkeys(("pv", "eps", "overload", "ev_power", "boiler_power", "battery_power", "grid_power"), "power"),
+    **dict.fromkeys(("pv", "eps", "overload", "ev_power", "boiler_power", "battery_power", "grid_power",
+                     "house_bypass_power"), "power"),
     **dict.fromkeys(("grid_current", "grid_current_l2", "grid_current_l3"), "current"),
     **dict.fromkeys(("pv_energy_today", "ev_energy_today", "boiler_energy_today"), "energy"),
     "current": "setpoint", "eta": "duration", "soc": "percent", "ev_soc": "percent",

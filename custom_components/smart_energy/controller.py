@@ -470,7 +470,7 @@ class EnergyController:
                        (self._power("boiler_power") or 0) if heating else 0, boiler_demand),
         }
         loads.update({item.entity: (item.priority, item.watts, item.on, item.measured_w or 0,
-                                    item.enabled and item.priority != 3 and item.on is not None and not item.restart_blocked)
+                                    item.enabled and not item.protection_only and item.priority != 3 and item.on is not None and not item.restart_blocked)
                       for item in outlets})
         water = thermostat.attributes.get("current_temperature") if thermostat else None
         if isinstance(water, (int, float)) and self.hass.config.units.temperature_unit == "°F":
@@ -524,8 +524,13 @@ class EnergyController:
         recovering = self._check_eps_recovery(data.eps_w, alarm, monotonic())
         eps_hold = alarm == "unknown" or data.eps_w is None or recovering
         if hard_overload or eps_hold:
+            # Protection-only outlets are on the house supply. A relay command alone
+            # cannot establish that the house is powered by EPS.
+            house_on_eps = data.source_solar is True and self.source_ready() and (
+                not self.entities["source"] or bool(self.entities["ats_feedback"])
+            )
             protected_outlets = sorted(
-                (item for item in ranked_outlets(outlets) if item.on),
+                (item for item in ranked_outlets(outlets, include_protection=house_on_eps) if item.on),
                 key=lambda item: ranking_key(self._scores, item.entity, item.priority, True),
             )
             shed = protected_outlets[-1].entity if hard_overload and protected_outlets else None
@@ -557,6 +562,7 @@ class EnergyController:
                     self._source_pending_until = monotonic() + SOURCE_SETTLE_SECONDS
                     self._idle_since = None
                 await self._call(key, service, **fields)
+        ats_house_position = self._flag("ats_feedback")
         self._publish("ev", {
             "state": plan.mode,
             "reason": reason,
@@ -565,6 +571,7 @@ class EnergyController:
             "departure_start": self.departure["start"] if self.departure else None,
             "departure_session": data.session if window else None,
             "vehicle_connected": data.connected,
+            "vehicle_charging": (data.status == "charging") if data.status is not None else None,
             "vehicle_soc": vehicle_soc,
             "inverter_alarm": inverter_alarm,
             "inverter_alarm_status": alarm,
@@ -576,6 +583,10 @@ class EnergyController:
             "ats_relay_online": self._flag("source") is not None,
             "power_sensor": self.entities["ev_power"],
             "ats_confirmed": bool(self.entities["ats_feedback"] and self.source_ready()),
+            "ats_house_source": None if ats_house_position is None else (
+                "FVE" if ats_house_position == self.config["ats_feedback_on_is_solar"] else "síť"),
+            "house_bypass_w": self._watts(self._state("house_bypass_power")),
+            "inverter_bypass_active": self._flag("inverter_bypass"),
             "ats_command_solar": (self._flag("source") == self.config["ats_on_is_solar"]
                                   if self._flag("source") is not None else None),
             "vehicle_climate": vehicle_climate_active(self._state("vehicle_climate"), self.entities["vehicle_climate"] or ""),
@@ -594,6 +605,7 @@ class EnergyController:
             "target_current_a": plan.amps,
             "current_setpoint_a": self._numeric("current"),
             "pv_w": data.pv_w,
+            "pv_capacity_w": self.config["pv_capacity_w"],
             "eps_w": data.eps_w,
             "eps_limit_w": self.config["inverter_limit_w"],
             "eps_reserve_w": self.config["eps_reserve_w"],
@@ -668,13 +680,13 @@ class EnergyController:
             applied = await self._call(entity, service, entity=entity)
             item = next((outlet for outlet in outlets if outlet.entity == entity), None)
             if (applied and service == "turn_off" and plan.reason in {"Překročený limit EPS", "Alarm měniče"}
-                    and item and not item.restart_after_overload
+                    and item and (item.protection_only or not item.restart_after_overload)
                     and any(option["entity"] == entity and option["enabled"] for option in self.outlet_settings)):
                 blocked = {*self.entry.options.get("outlet_restart_blocked", []), entity}
                 self.hass.config_entries.async_update_entry(
                     self.entry, options={**self.entry.options, "outlet_restart_blocked": sorted(blocked)}
                 )
-                self.audit.record("automatic", "outlet_restart_blocked", entity)
+                self.audit.record("automatic", "outlet_restart_blocked", entity, details={"reason": plan.reason})
 
         if self.statistics is not None:
             self.statistics.retain({"ev", "pv", "boiler", *(item.entity for item in outlets)})
@@ -691,6 +703,8 @@ class EnergyController:
                 "meter_status": item.meter_status,
                 "enabled": item.enabled and item.priority != 3, "on": item.on, "target_on": item.entity in plan.targets,
                 "always_on": item.priority == 3, "current_priority": self._scores.get(item.entity),
+                "protection_only": item.enabled and item.priority != 3 and item.protection_only,
+                "decision": reason if item.entity in (plan.turn_off, plan.turn_on) else None,
                 "statistics": self._statistics(item.entity, item.measured_w, (
                     False if item.on is False else
                     item.measured_w >= max(1, item.indicator_w) if item.measured_w is not None else None

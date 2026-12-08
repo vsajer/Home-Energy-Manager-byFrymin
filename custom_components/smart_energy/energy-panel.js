@@ -1,6 +1,6 @@
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import "./energy-cockpit.js?v=1.1.2";
+import "./energy-cockpit.js?v=1.1.3";
 
 const layout = `
   <style>
@@ -444,6 +444,7 @@ const settingGroups = [
   }, "limity"],
   ["EPS a alarm měniče", {
     inverter_limit_w: "Limit EPS (W)",
+    pv_capacity_w: "Rozsah budíku FVE (W, 0 = bez stupnice)",
     eps_reserve_w: "Rezerva před limitem EPS (W)",
     eps_recovery_s: "Doba stabilního návratu EPS (s)",
     power_max_age_s: "Maximální stáří měření (s)",
@@ -527,7 +528,9 @@ const inputRoles = {
   pv_energy_today: "Dnešní výroba FVE",
   ev_energy_today: "Dnešní energie wallboxu",
   boiler_energy_today: "Dnešní energie bojleru",
-  grid_power: "Příkon sítě (+ odběr, − dodávka)",
+  grid_power: "Výkon na síťovém vstupu měniče (+ odběr, − dodávka)",
+  house_bypass_power: "Příkon celého domu na síťovém bypassu",
+  inverter_bypass: "Vnitřní bypass měniče aktivní",
   grid_current_l2: "Proud sítě na druhé fázi wallboxu",
   grid_current_l3: "Proud sítě na třetí fázi wallboxu",
 };
@@ -603,7 +606,7 @@ function prioritySummary(details, fallback) {
   return details ? priorityLabel(details.base) + " → " + priorityLabel(details.score) : priorityLabel(fallback);
 }
 
-function toggleButtons(container, caption, input, labels = ["Vypnuto", "Zapnuto"]) {
+function toggleButtons(container, caption, input, labels = ["Vypnuto", "Zapnuto"], values = [false, true], onChange) {
   const title = document.createElement("span");
   title.className = "group-title";
   title.textContent = caption;
@@ -617,12 +620,12 @@ function toggleButtons(container, caption, input, labels = ["Vypnuto", "Zapnuto"
     button.type = "button";
     button.className = "action";
     button.textContent = label;
-    button.addEventListener("click", () => select(Boolean(index)));
+    button.addEventListener("click", () => { select(values[index]); onChange?.(); });
     return button;
   });
   const select = (value) => {
     input.value = String(value);
-    buttons.forEach((button, index) => button.setAttribute("aria-pressed", String(value === Boolean(index))));
+    buttons.forEach((button, index) => button.setAttribute("aria-pressed", String(value === values[index])));
   };
   row.append(...buttons);
   container.append(title, input, row);
@@ -711,7 +714,8 @@ class SmartEnergyPanel extends HTMLElement {
     this.controls = this.form.elements;
     this.outletPriority = root.querySelector(".outlet-priority");
     this.outletToggle = toggleButtons(root.querySelector(".outlet-enable"), "Řízení zásuvky",
-      Object.assign(document.createElement("input"), { name: "enabled" }), ["Ručně", "Auto"]);
+      Object.assign(document.createElement("input"), { name: "outlet_mode" }),
+      ["Ručně", "Auto z FVE", "Jen ochrana EPS"], ["manual", "solar", "protection"], () => this.updateOutletPriority());
     this.restartToggle = toggleButtons(root.querySelector(".outlet-restart"), "Automatická obnova po odstavení",
       Object.assign(document.createElement("input"), { name: "restart_after_overload" }));
     this.suggestion = root.querySelector(".meter-suggestion");
@@ -888,7 +892,7 @@ class SmartEnergyPanel extends HTMLElement {
       for (const key of outletNumbers) this.controls[key].value = fields[key];
       this.controls.indicator_w.value = fields.indicator_w ?? 0;
       this.controls.indicator_hold_s.value = fields.indicator_hold_s ?? this.settings.defaults.indicator_hold_s;
-      this.outletToggle.select(Boolean(fields.enabled));
+      this.outletToggle.select(fields.enabled ? fields.protection_only ? "protection" : "solar" : "manual");
       this.restartToggle.select(Boolean(fields.restart_after_overload));
       this.updateOutletPriority();
       this.lastSuggestion = null;
@@ -1214,6 +1218,7 @@ class SmartEnergyPanel extends HTMLElement {
         input.disabled = priority === 3;
       });
     });
+    this.restartToggle.input.parentElement.hidden = priority === 3 || this.controls.outlet_mode.value === "protection";
   }
 
   suggestOutletMeter() {
@@ -1247,7 +1252,7 @@ class SmartEnergyPanel extends HTMLElement {
   fillMeterPicker(previous) {
     const select = this.controls.power_sensor;
     const entities = this.entities;
-    const excluded = new Set([entities.pv, entities.eps, entities.overload, entities.ev_power, entities.boiler_power, entities.grid_power, entities.battery_power,
+    const excluded = new Set([entities.pv, entities.eps, entities.overload, entities.ev_power, entities.boiler_power, entities.grid_power, entities.battery_power, entities.house_bypass_power,
       ...this.settings.outlets.filter((item) => item.entity !== this.selectedOutlet?.entity).map((item) => item.power_sensor)]);
     const search = this.controls.meter_search.value;
     const measurement = this.entitySettings?.measurements?.pv ?? { units: ["W", "kW", "MW"], classes: ["power"] };
@@ -1304,8 +1309,10 @@ class SmartEnergyPanel extends HTMLElement {
       ])),
       indicator_w: this.controls.indicator_w.valueAsNumber,
       indicator_hold_s: this.controls.indicator_hold_s.valueAsNumber,
-      enabled: this.controls.enabled.value === "true",
-      restart_after_overload: this.controls.restart_after_overload.value === "true",
+      enabled: this.controls.outlet_mode.value !== "manual",
+      protection_only: this.controls.outlet_mode.value === "protection",
+      restart_after_overload: this.controls.outlet_mode.value !== "protection"
+        && this.controls.restart_after_overload.value === "true",
     };
     if (settings && this.controls.power_sensor.value) settings.power_sensor = this.controls.power_sensor.value;
     this.settingsBusy = true;
@@ -1327,7 +1334,7 @@ class SmartEnergyPanel extends HTMLElement {
     }
   }
 
-  async setOutletMode(entity, enabled) {
+  async setOutletMode(entity, mode) {
     if (this.settingsBusy || this.outletModeBusy) return;
     this.outletModeBusy = true;
     try {
@@ -1335,10 +1342,11 @@ class SmartEnergyPanel extends HTMLElement {
       const current = outlets.find((item) => item.entity === entity);
       if (!current) throw new Error("Zásuvka už není v seznamu.");
       if (current.priority === 3) return;
-      const settings = { enabled, ...Object.fromEntries(outletNumbers.map((key) => [key, current[key]])) };
+      const settings = { enabled: mode !== "Ručně", protection_only: mode === "Jen ochrana EPS",
+        ...Object.fromEntries(outletNumbers.map((key) => [key, current[key]])) };
       settings.indicator_w = current.indicator_w ?? 0;
       settings.indicator_hold_s = current.indicator_hold_s ?? 30;
-      settings.restart_after_overload = Boolean(current.restart_after_overload);
+      settings.restart_after_overload = !settings.protection_only && Boolean(current.restart_after_overload);
       if (current.power_sensor) settings.power_sensor = current.power_sensor;
       await this.callSettings("smart_energy/outlets/save", { entity, expected: current, settings });
     } catch (err) {
@@ -1605,14 +1613,15 @@ class SmartEnergyPanel extends HTMLElement {
     const entries = outlets.map((outlet) => ({
       ...outlet,
       name: states[outlet.entity]?.attributes.friendly_name ?? outlet.entity,
-      target: outlet.error || (outlet.always_on ? "Vždy zapnuto" : outlet.restart_blocked
-        ? "Čeká na ruční obnovu" : !outlet.enabled ? "Ručně" : outlet.target_on ? "Zapnout" : "Vypnout"),
-      mode: outlet.always_on ? "Vždy zapnuto" : outlet.enabled ? "Auto" : "Ručně",
+      target: outlet.error || (outlet.always_on ? "Vždy zapnuto" : outlet.protection_only
+        ? (outlet.decision ?? (outlet.restart_blocked && !outlet.on ? "Čeká na ruční zapnutí" : "Sleduje limit EPS"))
+        : outlet.restart_blocked ? "Čeká na ruční obnovu" : !outlet.enabled ? "Ručně" : outlet.target_on ? "Zapnout" : "Vypnout"),
+      mode: outlet.always_on ? "Vždy zapnuto" : outlet.protection_only ? "Jen ochrana EPS" : outlet.enabled ? "Auto z FVE" : "Ručně",
     }));
     const snapshot = entries.map((entry) => [
       entry.entity, entry.name, entry.priority, entry.current_priority?.score, entry.watts,
       entry.measured_w, entry.power_sensor, entry.on, entry.target, entry.mode, entry.last_measured_w,
-      entry.meter_status, entry.meter_status === "stale" ? Math.floor(entry.power_age_s / 60) : null,
+      entry.decision, entry.meter_status, entry.meter_status === "stale" ? Math.floor(entry.power_age_s / 60) : null,
     ]);
     this.outletTables.forEach((table, page) => {
       const { key, direction } = this.sorts[page];
@@ -1640,7 +1649,7 @@ class SmartEnergyPanel extends HTMLElement {
       const focusedButton = focusedRow && [...focusedRow.querySelectorAll("button")].indexOf(focused);
       table.querySelector("tbody").replaceChildren(...ordered.map((outlet) => {
         const element = document.createElement("tr");
-        const { entity: id, name, on, target, enabled, always_on: alwaysOn } = outlet;
+        const { entity: id, name, on, target, mode, always_on: alwaysOn } = outlet;
         element.dataset.outlet = id;
         const priority = prioritySummary(outlet.current_priority, outlet.priority);
         const measured = outlet.measured_w != null ? quantity(outlet.measured_w, "W") :
@@ -1661,6 +1670,12 @@ class SmartEnergyPanel extends HTMLElement {
           note.textContent = reading;
           element.cells[3].append(note);
         }
+        if (outlet.decision && outlet.decision !== target) {
+          const note = document.createElement("small");
+          note.className = "reading-note";
+          note.textContent = outlet.decision;
+          element.cells[5].append(note);
+        }
         const priorityCell = element.cells[1];
         priorityCell.title = (outlet.current_priority?.changes ?? [])
           .map(({ label, points }) => label + " " + priorityLabel(points)).join(" · ");
@@ -1669,13 +1684,13 @@ class SmartEnergyPanel extends HTMLElement {
         actions.setAttribute("role", "group");
         actions.setAttribute("aria-label", "Režim " + name);
         if (!alwaysOn) {
-          for (const [label, mode] of [["Auto", true], ["Ručně", false]]) {
+          for (const label of ["Ručně", "Auto z FVE", "Jen ochrana EPS"]) {
             const button = document.createElement("button");
             button.type = "button";
             button.className = "action";
             button.textContent = label;
-            button.setAttribute("aria-pressed", String(mode === enabled));
-            button.addEventListener("click", () => { if (mode !== enabled) this.setOutletMode(id, mode); });
+            button.setAttribute("aria-pressed", String(label === mode));
+            button.addEventListener("click", () => { if (label !== mode) this.setOutletMode(id, label); });
             actions.append(button);
           }
         }

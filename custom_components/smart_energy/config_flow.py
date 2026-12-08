@@ -142,12 +142,15 @@ class SmartOptionsFlow(OptionsFlowWithReload):
                                                   meter, current.get("power_sensor")):
                 errors["power_sensor"] = "invalid_outlet_meter"
             else:
+                if user_input.get("protection_only"):
+                    user_input["restart_after_overload"] = False
                 return self._save_outlets([*other, user_input])
 
         values = {**current, **(user_input or {})}
         schema = vol.Schema({
             vol.Required("entity"): EntitySelector(EntitySelectorConfig(domain="switch")),
-            vol.Required("enabled", default=True): bool,
+            vol.Required("enabled", default=False): bool,
+            vol.Optional("protection_only", default=False): bool,
             vol.Required("restart_after_overload", default=False): bool,
             vol.Optional("power_sensor"): EntitySelector(EntitySelectorConfig(domain="sensor")),
             **{vol.Required(key, default=OUTLET_DEFAULTS[key]): vol.All(

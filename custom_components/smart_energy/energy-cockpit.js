@@ -7,244 +7,364 @@ const duration = (seconds) => Number.isFinite(seconds)
   ? seconds < 60 ? seconds + " s" : seconds < 3600 ? Math.floor(seconds / 60) + " min"
     : Math.floor(seconds / 3600) + " h " + Math.floor(seconds / 60) % 60 + " min"
   : "—";
+const meterEnergy = (statistics) => statistics?.estimated === false && Number.isFinite(statistics.today_kwh)
+  ? energy(statistics.today_kwh, false) : "";
 const power = (watts) => Number.isFinite(watts) ? display(watts / 1000, "kW") : "—";
+
+function gauge(id, icon) {
+  return `<span class="dial" data-dial="${id}" aria-hidden="true">
+    <svg viewBox="0 0 56 40"><path d="M6 35a24 24 0 1 1 44 0" pathLength="100"/>
+    <path class="needle" d="M6 35a24 24 0 1 1 44 0" pathLength="100"/></svg>
+    <ha-icon icon="${icon}"></ha-icon></span>`;
+}
+
+function updateGauge(root, id, value, max) {
+  const arc = root.querySelector(`[data-dial="${id}"]`);
+  if (!arc) return;
+  const ratio = Number.isFinite(value) && max > 0 ? Math.max(0, Math.min(100, value / max * 100)) : 0;
+  arc.style.setProperty("--filled", ratio);
+}
+
+const cardSurface = `
+  :host { display:block; min-width:0; color:#eaf5ff; container-type:inline-size; }
+  *, *::before { box-sizing:border-box; }
+  .card { padding:clamp(12px,3cqi,23px); border:1px solid #3b536b; border-radius:20px; overflow:hidden;
+    background:radial-gradient(ellipse at 42% 0%, #243e54, #142435 48%, #101a28);
+    box-shadow:inset 0 1px 0 #b5d7ff32, 0 8px 18px #07131d60; }
+  header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px 12px; }
+  h2 { margin:0; font-size:17px; }
+  .energy-link { color:#b5e5ff; font-size:11px; text-underline-offset:2px; margin-left:6px; }
+  .energy-link:focus-visible { outline:2px solid #b5e5ff; outline-offset:3px; }
+  small, .secondary { color:#b8cbdc; font-size:11px; }
+  strong { font-variant-numeric:tabular-nums; }
+  ha-icon { color:var(--tone,#a5d6ff); --mdc-icon-size:24px; }
+  .dial { position:relative; display:grid; place-items:center; width:48px; height:36px; --filled:0;
+    filter:drop-shadow(0 1px 2px #081524); }
+  small:empty { display:none; }
+  .dial svg { position:absolute; inset:0; width:100%; height:100%; }
+  .dial path { fill:none; stroke:#4a6882; stroke-width:3; stroke-linecap:round; }
+  .dial .needle { stroke:var(--tone,#a5d6ff); stroke-dasharray:var(--filled) 100;
+    opacity:clamp(0, var(--filled), 1); transition:stroke-dasharray .25s ease; }
+  .dial ha-icon { --mdc-icon-size:19px; margin-top:5px; }
+  @media (prefers-reduced-motion: reduce) { .dial .needle { transition:none; } }
+`;
+
+function updateFields(root, values) {
+  for (const field of root.querySelectorAll("[data-field]")) {
+    const value = values[field.dataset.field] ?? "";
+    if (field.textContent !== value) field.textContent = value;
+  }
+}
+
+function batteryGlyph(soc, charging) {
+  if (!Number.isFinite(soc)) return "mdi:battery-unknown";
+  const level = Math.min(100, Math.max(0, Math.round(soc / 10) * 10));
+  if (charging) return "mdi:battery-charging" + (level === 100 ? "" : level === 0 ? "-outline" : "-" + level);
+  return "mdi:battery" + (level === 100 ? "" : level === 0 ? "-outline" : "-" + level);
+}
+
+const wire = (id, path) => `<g data-wire="${id}">
+  <path class="track" d="${path}"/><path class="pulse" d="${path}"/></g>`;
+
+class SmartEnergySolar extends HTMLElement {
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode:"open" });
+    root.innerHTML = `<style>
+      ${cardSurface}
+      .diagram { position:relative; margin:9px 0 0; height:clamp(300px,82cqi,385px); border-radius:14px;
+        background:radial-gradient(ellipse,#203c51,#0e2031 74%); border:1px solid #4d6985;
+        box-shadow:inset 0 0 24px #060e18a8; }
+      .circuit { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+      .track,.pulse { fill:none; stroke:#607b91; stroke-width:2; vector-effect:non-scaling-stroke;
+        stroke-linecap:round; stroke-linejoin:round; }
+      .circuit g { --flow:#85deff; }
+      .circuit g[data-wire="pv"], .circuit g[data-wire="battery"] { --flow:#bcf08b; }
+      .circuit g[data-wire^="bypass"] { --flow:#ffd38b; }
+      .circuit g[data-wire="internal"] { --flow:#c7a5ff; }
+      .pulse { visibility:hidden; stroke:var(--flow); stroke-width:3; stroke-dasharray:3 10; }
+      g[data-direction] .track { stroke:var(--flow); opacity:.58; }
+      g[data-direction] .pulse { visibility:visible; animation:flow .95s linear infinite; }
+      g[data-direction="reverse"] .pulse { animation-direction:reverse; }
+      g[data-selected]:not([data-direction]) .track { stroke:#dbc08e; }
+      g[data-wire^="bypass"] .track, g[data-wire="internal"] .track { stroke-dasharray:4 4; }
+      @keyframes flow { to { stroke-dashoffset:-26; } }
+      .node { position:absolute; left:var(--x); top:var(--y); transform:translate(-50%,-50%);
+        width:var(--width,29%); min-height:53px; padding:4px 2px; display:grid; justify-items:center; align-content:center;
+        text-align:center; gap:2px; border-radius:11px; background:linear-gradient(145deg,#24435c,#142638);
+        border:1px solid #6287a355; box-shadow:inset 0 1px 1px #acd8ff35,0 4px 10px #06111eb3;
+        font-size:11px; line-height:1.13; }
+      [hidden] { display:none !important; }
+      .node strong { font-size:clamp(12px,3.8cqi,18px); white-space:nowrap; }
+      .node small { line-height:1.12; font-size:10px; }
+      .pv { --x:19%; --y:15%; --tone:#c6f497; }
+      .grid { --x:81%; --y:15%; }
+      .battery { --x:19%; --y:80%; --tone:#aff1ad; }
+      .inverter { --x:48%; --y:48%; --width:29%; --tone:#94dbff; }
+      .inverter ha-icon { --mdc-icon-size:29px; }
+      .ats { --x:81%; --y:48%; --tone:#ffd38b; }
+      .house { --x:81%; --y:80%; --tone:#9edbff; }
+      .house[data-grid] { --tone:#ffd38b; }
+      .now { margin:8px 0 0; color:#d5e7f8; font-size:12px; line-height:1.35; }
+      .bypass-label { position:absolute; left:97%; top:31%; transform:translateX(-100%); color:#ffdaa4;
+        background:#1b2c3b; border-radius:4px; padding:2px 3px; white-space:nowrap; font-size:9px; }
+      .inverter[data-internal] { border-color:#c7a5ff; }
+      .inverter[data-internal] small { color:#e1cfff; }
+      .readings { display:flex; flex-wrap:wrap; gap:5px 10px; align-items:center; justify-content:space-between;
+        margin-top:10px; font-size:11px; color:#bed2e3; }
+      .readings strong { color:#eaf5ff; }
+      meter { display:block; width:100%; height:8px; margin-top:6px; accent-color:#87d4ff; }
+      .card[data-warning] meter { accent-color:#ffb366; }
+      @media (prefers-reduced-motion: reduce) { g[data-direction] .pulse { animation:none; } }
+      </style><section class="card" aria-label="Solár, měnič a ATS">
+      <header><h2>Solár, měnič a ATS</h2><div><span class="secondary" data-field="mode"></span><a class="energy-link" href="/energy">Energie HA</a></div></header>
+      <p class="now" data-field="now"></p>
+      <div class="diagram" role="group" aria-label="Toky energie v domě">
+        <svg class="circuit" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          ${wire("pv","M19 22 V39 Q19 48 27 48 H38")}
+          ${wire("grid","M70 18 H53 Q48 18 48 24 V40")}
+          ${wire("battery","M48 54 V63 Q48 68 42 68 H25 Q19 68 19 73 V77")}
+          ${wire("eps","M59 48 H74")}
+          ${wire("eps-direct","M59 48 H74 Q81 48 81 56 V74")}
+          ${wire("house","M81 53 V74")}
+          ${wire("bypass-in","M91 18 H95 Q97 18 97 23 V43 Q97 48 93 48 H88")}
+          ${wire("bypass-out","M81 53 V74")}
+          ${wire("internal","M77 21 H57 Q53 21 53 27 V40")}
+        </svg>
+        <div class="node pv">${gauge("pv", "mdi:solar-power-variant")}
+          <span>FVE</span><strong data-field="pv"></strong><small data-field="pv-today"></small></div>
+        <div class="node grid"><ha-icon icon="mdi:transmission-tower" aria-hidden="true"></ha-icon>
+          <span>Síť</span><strong data-field="grid"></strong><small data-field="grid-detail"></small></div>
+        <div class="node inverter"><ha-icon icon="mdi:solar-power" aria-hidden="true"></ha-icon>
+          <span>Měnič</span><small data-field="internal"></small></div>
+        <div class="node ats"><ha-icon icon="mdi:electric-switch" aria-hidden="true"></ha-icon>
+          <span>ATS</span><small data-field="ats"></small></div>
+        <span class="bypass-label">Bypass domu</span>
+        <div class="node battery">${gauge("battery", "mdi:battery-unknown")}
+          <span>Baterie</span><strong data-field="soc"></strong><small data-field="battery"></small></div>
+        <div class="node house">${gauge("house", "mdi:home-lightning-bolt-outline")}
+          <span>Dům</span><strong data-field="house"></strong><small data-field="house-source"></small></div>
+      </div>
+      <div class="readings"><span>Výstup EPS <strong data-field="eps"></strong></span>
+        <span data-field="limit"></span></div>
+      <meter min="0" max="100" aria-label="Využití limitu EPS"></meter>
+      </section>`;
+    this.wires = Object.fromEntries([...root.querySelectorAll("[data-wire]")].map((item) => [item.dataset.wire, item]));
+  }
+
+  set readings({ ev }) {
+    const data = ev ?? {};
+    const root = this.shadowRoot;
+    const { eps_w: eps, eps_limit_w: limit, pv_w: pv, battery_power_w: battery, grid_power_w: grid,
+      house_bypass_w: bypass, inverter_bypass_active: internal } = data;
+    const position = data.ats_house_source ?? (data.ats_confirmed ? data.actual_source : null);
+    const fromGrid = position === "síť";
+    const fromInverter = position === "FVE" || (!data.ats_has_relay && data.actual_source === "FVE" && !position);
+    const houseWatts = fromGrid ? bypass : fromInverter ? eps : null;
+    const hasLoad = Number.isFinite(eps) && Number.isFinite(limit) && limit > 0;
+    const load = hasLoad ? Math.max(0, Math.min(100, eps / limit * 100)) : 0;
+    const warning = data.inverter_alarm === true || (hasLoad && eps >= limit - (data.eps_reserve_w ?? 0));
+    const directions = {
+      pv: pv > 0 && "forward",
+      grid: internal !== true && (grid > 0 ? "forward" : grid < 0 && "reverse"),
+      battery: battery > 0 ? "forward" : battery < 0 && "reverse",
+      eps: fromInverter && eps > 0 && "forward",
+      "eps-direct": fromInverter && eps > 0 && "forward",
+      house: fromInverter && eps > 0 && "forward",
+      "bypass-in": fromGrid && bypass > 0 && "forward",
+      "bypass-out": fromGrid && bypass > 0 && "forward",
+      internal: internal === true && grid > 0 && eps > 0 && "forward",
+    };
+    for (const [id, direction] of Object.entries(directions)) {
+      if (direction) this.wires[id].dataset.direction = direction;
+      else this.wires[id].removeAttribute("data-direction");
+    }
+    const showAts = data.ats_has_relay !== false || Boolean(position);
+    for (const selector of [".ats", ".bypass-label"]) root.querySelector(selector).hidden = !showAts;
+    for (const id of ["bypass-in", "bypass-out"]) {
+      this.wires[id].style.display = showAts ? "" : "none";
+      this.wires[id].toggleAttribute("data-selected", fromGrid);
+    }
+    this.wires["internal"].toggleAttribute("data-selected", internal === true);
+    this.wires.house.style.display = showAts && !fromGrid ? "" : "none";
+    this.wires.eps.style.display = showAts ? "" : "none";
+    this.wires["eps-direct"].style.display = showAts ? "none" : "";
+    this.wires["bypass-out"].style.display = showAts && fromGrid ? "" : "none";
+    if (!showAts) this.wires.eps.querySelectorAll("path").forEach((path) => path.setAttribute("d","M59 48 H74 Q81 48 81 56 V74"));
+    else this.wires.eps.querySelectorAll("path").forEach((path) => path.setAttribute("d","M59 48 H74"));
+    if (!showAts) this.wires.house.style.display = "none";
+    root.querySelector(".house").toggleAttribute("data-grid", fromGrid);
+    root.querySelector(".inverter").toggleAttribute("data-internal", internal === true);
+    root.querySelector('[data-dial="battery"] ha-icon').setAttribute("icon", batteryGlyph(data.battery_soc, battery > 0));
+    updateGauge(root, "pv", pv, data.pv_capacity_w);
+    updateGauge(root, "battery", data.battery_soc, 100);
+    updateGauge(root, "house", fromInverter ? eps : null, limit);
+    const meter = root.querySelector("meter");
+    meter.hidden = !hasLoad;
+    meter.value = load;
+    root.querySelector(".card").toggleAttribute("data-warning", warning);
+    updateFields(root, {
+      now: fromGrid ? "Dům napájí síť přes ATS." : fromInverter
+        ? (internal === true ? "Dům napájí síť přes vnitřní bypass měniče." : "Dům napájí výstup EPS měniče.")
+        : "Zdroj napájení domu se nepodařilo ověřit.",
+      mode: data.interventions_active === true ? "Aktivní" : data.interventions_active === false ? "Pasivní" : "",
+      pv: power(pv), "pv-today": meterEnergy(data.pv_statistics) ? "Dnes · " + meterEnergy(data.pv_statistics) : "",
+      grid: power(Number.isFinite(grid) ? Math.abs(grid) : null),
+      "grid-detail": grid < 0 ? "Dodávka z měniče" : "Vstup měniče",
+      internal: "Vnitřní bypass: " + (internal === true ? "aktivní" : internal === false ? "vypnutý" : "neověřený"),
+      soc: display(data.battery_soc, "%"),
+      battery: Number.isFinite(battery) ? (battery > 0 ? "Nabíjí " : battery < 0 ? "Vybíjí " : "") + power(Math.abs(battery)) : "Výkon neznámý",
+      ats: fromGrid ? "Síť" : position === "FVE" ? "Měnič / EPS" :
+        data.ats_relay_online === false ? "Relé nedostupné · poloha neověřena" : "Poloha neověřena",
+      house: power(houseWatts),
+      "house-source": fromGrid ? (Number.isFinite(bypass) ? "Ze sítě" : "Ze sítě · bez měření") : fromInverter ? "Z výstupu EPS" : "Zdroj neověřený",
+      eps: power(eps),
+      limit: data.inverter_alarm === true ? "Alarm měniče" : hasLoad
+        ? `${eps > limit ? "Překročen limit" : "Rezerva " + power(Math.max(0, limit - eps))} · limit ${power(limit)}`
+        : "Měření EPS nedostupné",
+    });
+  }
+}
+
+class SmartEnergyVehicle extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode:"open" }).innerHTML = `<style>
+      ${cardSurface}
+      .garage { margin-top:10px; border-radius:14px; padding:9px 10px 0;
+        background:radial-gradient(ellipse at 60% 60%,#243f56, #121f30 76%);
+        border:1px solid #456581; box-shadow:inset 0 0 22px #09131fb0; }
+      .car-art { display:block; width:100%; min-height:115px; max-height:185px; }
+      .cable { fill:none; stroke:#78d5ff; stroke-width:4; stroke-linecap:round;
+        stroke-dasharray:1; stroke-dashoffset:1; opacity:0;
+        transition:stroke-dashoffset .6s ease, opacity .3s ease; }
+      .garage[data-connected] .cable { opacity:1; stroke-dashoffset:0; }
+      .plug { opacity:0; transition:opacity .25s ease; }
+      .garage[data-connected] .plug { opacity:1; }
+      .charge { stroke:#d4fc97; fill:none; stroke-width:3; stroke-dasharray:2 10; opacity:0;
+        stroke-linecap:round; filter:drop-shadow(0 0 3px #bbff75); }
+      .garage[data-drawing] .charge { opacity:1; animation:current .8s linear infinite; }
+      .garage[data-drawing] .port { fill:#c6ff8c; }
+      @keyframes current { to { stroke-dashoffset:-24; } }
+      .soc { display:flex; align-items:center; justify-content:center; gap:5px 8px; flex-wrap:wrap;
+        font-size:12px; color:#c1d9e8; padding:0 6px 10px; }
+      .soc .dial { --tone:#c6f497; }
+      .soc strong { color:#f0ffe7; }
+      .decision:empty { display:none; }
+      .decision { margin:10px 0 0; color:#cee4f7; font-size:12px; line-height:1.35; }
+      .stats { margin:12px 0 0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+      .stats div[hidden] { display:none; }
+      .stats div { padding:7px 9px; border-radius:8px; background:#0b1b2b75; min-width:0; }
+      dt,dd { margin:0; overflow-wrap:anywhere; }
+      dt { font-size:11px; color:#b8cbdc; }
+      dd { font-size:13px; margin-top:3px; font-weight:650; }
+      @media (prefers-reduced-motion: reduce) { .cable,.plug { transition:none; } .garage[data-drawing] .charge { animation:none; } }
+      </style><section class="card" aria-label="Auto a wallbox">
+      <header><h2>Auto a wallbox</h2><div><span class="secondary" data-field="status"></span><a class="energy-link" href="/energy">Energie HA</a></div></header>
+      <div class="garage">
+        <svg class="car-art" viewBox="0 0 360 142" aria-hidden="true">
+          <defs>
+            <linearGradient id="car-paint" x2="0" y2="1">
+              <stop stop-color="#b3eefc"/><stop offset=".38" stop-color="#5ab0d4"/><stop offset=".73" stop-color="#266087"/><stop offset="1" stop-color="#1b3959"/>
+            </linearGradient>
+            <linearGradient id="car-window" x2="0" y2="1"><stop stop-color="#587e9b"/><stop offset="1" stop-color="#101e33"/></linearGradient>
+            <linearGradient id="wallbox" x2="1" y2="1"><stop stop-color="#99b8ce"/><stop offset=".23" stop-color="#4f6b85"/><stop offset="1" stop-color="#1e2d40"/></linearGradient>
+          </defs>
+          <ellipse cx="225" cy="117" rx="119" ry="12" fill="#060d19" opacity=".69"/>
+          <path d="M37 106 H321" stroke="#688ca3" opacity=".20"/>
+          <rect x="17" y="24" width="38" height="59" rx="9" fill="#111e2c" opacity=".8"/>
+          <rect x="14" y="21" width="38" height="59" rx="9" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".6"/>
+          <rect x="21" y="29" width="24" height="22" rx="5" fill="#101c2a"/>
+          <path d="m34 32-6 10h5l-1 6 6-10h-5z" fill="#a5e5ff"/>
+          <circle cx="33" cy="68" r="3" fill="#82d8ff"/>
+          <path class="cable" pathLength="1" d="M33 76 C33 125 96 128 103 107 S116 83 126 86"/>
+          <path class="charge" d="M33 76 C33 125 96 128 103 107 S116 83 126 86"/>
+          <path d="M121 84q2-9 10-13l26-8 22-21q9-8 24-9h35q15 0 27 9l21 20 24 6q14 4 17 17l3 13q1 7-6 9h-197q-8 0-8-7z"
+            fill="url(#car-paint)" stroke="#afe7fa" stroke-opacity=".77" stroke-width="1.5"/>
+          <path d="m168 62 17-17q7-6 18-6h34q14 0 23 8l15 15z" fill="url(#car-window)" stroke="#a8d7e9" stroke-opacity=".62"/>
+          <path d="m217 39 2 24m31-19 8 19m-61 8-4 30m58-30 3 28" fill="none" stroke="#244b67" stroke-width="2" opacity=".8"/>
+          <path d="M144 76q22-8 63-7h91" fill="none" stroke="#ddfaff" stroke-opacity=".7"/>
+          <path d="M197 76h9m38 0h9" stroke="#a0d4e5" stroke-width="2" stroke-linecap="round"/>
+          <path d="M195 101h67" stroke="#123654" stroke-width="4" stroke-linecap="round"/>
+          <path d="m307 75 13 6 2 4-15-2z" fill="#defaff"/><path d="m124 78 13-4-3 5-11 4z" fill="#ffa08c"/>
+          <g fill="#101925" stroke="#52778d" stroke-width="2"><circle cx="162" cy="102" r="17"/><circle cx="285" cy="102" r="17"/></g>
+          <g fill="#6f8da1" stroke="#bce6f8" stroke-opacity=".9"><circle cx="162" cy="102" r="9"/><circle cx="285" cy="102" r="9"/></g>
+          <g fill="#1e374e"><circle cx="162" cy="102" r="4"/><circle cx="285" cy="102" r="4"/></g>
+          <circle class="port" cx="135" cy="87" r="3.5" fill="#17344b" stroke="#abdafa"/>
+          <path class="plug" d="M124 85h10v5h-10z" fill="#d2f3ff" stroke="#2f789c"/>
+        </svg>
+        <div class="soc">${gauge("car", "mdi:battery-unknown")}
+          <span>Nabití auta</span>
+          <strong data-field="soc"></strong></div>
+      </div>
+      <dl class="stats">
+        <div><dt>Příkon wallboxu</dt><dd data-field="power"></dd></div>
+        <div><dt>Nastavený proud</dt><dd data-field="amps"></dd></div>
+        <div><dt>Zdroj wallboxu</dt><dd data-field="source"></dd></div>
+        <div class="daily"><dt>Dnes podle měřidla</dt><dd data-field="today"></dd></div>
+        <div><dt>Klimatizace auta</dt><dd data-field="climate"></dd></div>
+      </dl>
+      <p class="decision" data-field="decision"></p>
+      </section>`;
+  }
+
+  set readings({ ev }) {
+    const data = ev ?? {};
+    const root = this.shadowRoot;
+    const connected = data.vehicle_connected === true;
+    const charging = connected && data.vehicle_charging === true;
+    const drawing = connected && (data.ev_w > 0 || (charging && !Number.isFinite(data.ev_w)));
+    const source = data.ats_house_source ?? (data.ats_confirmed || data.ats_has_relay === false ? data.actual_source : null);
+    const garage = root.querySelector(".garage");
+    garage.toggleAttribute("data-connected", connected);
+    garage.toggleAttribute("data-drawing", drawing);
+    updateGauge(root, "car", data.vehicle_soc, 100);
+    root.querySelector('[data-dial="car"] ha-icon').setAttribute("icon", batteryGlyph(data.vehicle_soc, charging));
+    const today = meterEnergy(data.statistics);
+    root.querySelector(".daily").hidden = !today;
+    updateFields(root, {
+      decision: data.reason ?? "",
+      status: charging ? "Nabíjí" : drawing ? "Odebírá energii" : connected ? "Kabel připojen" :
+        data.vehicle_connected === false ? "Kabel odpojen" : "Stav kabelu neznámý",
+      soc: display(data.vehicle_soc, "%"), power: power(data.ev_w), amps: display(data.current_setpoint_a, "A"),
+      source: source === "FVE" ? "Měnič / EPS" : source === "síť" ? "Síť" : "Neověřený",
+      today,
+      climate: data.vehicle_climate === true ? "Aktivní" : data.vehicle_climate === false ? "Vypnutá" : "—",
+    });
+  }
+}
 
 class SmartEnergyCockpit extends HTMLElement {
   constructor() {
     super();
-    const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = `
-      <style>
-        :host { display:block; min-width:0; color:#f0f7fc; font-family:inherit; container-type:inline-size; }
-        *, *::before { box-sizing:border-box; }
-        .stage { --accent:#aff18e; --dim:#b3c5d3; position:relative; isolation:isolate;
-          padding:clamp(13px,3cqi,27px); border-radius:22px; border:1px solid #3c5265; overflow:hidden;
-          background:radial-gradient(ellipse at 50% 4%,#293f51,#121e2c 46%,#0a111c 85%);
-          box-shadow:inset 0 1px 0 #c5e1ff29,0 12px 24px #060e1840; }
-        .stage::before { content:""; position:absolute; z-index:-1; inset:42% -20% -60%;
-          background:repeating-linear-gradient(90deg,transparent 0 63px,#8db3d51c 64px 65px),
-            repeating-linear-gradient(0deg,transparent 0 30px,#8db3d51e 31px 32px);
-          transform:perspective(245px) rotateX(50deg); mask-image:linear-gradient(transparent,#000); pointer-events:none; }
-        .stage[data-warning] { --accent:#ffc783; }
-        .top { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 16px;
-          border-bottom:1px solid #90aad439; padding-bottom:12px; }
-        .top h2 { margin:0; font-size:16px; font-weight:650; }
-        .mode { display:inline-flex; align-items:center; gap:7px; color:var(--dim); font-size:12px; }
-        .mode::before { content:""; width:7px; height:7px; border-radius:50%; background:#8096ad; }
-        .stage[data-active] .mode::before { background:#aff18e; box-shadow:0 0 9px #aff18e80; }
-        .instruments { display:grid; grid-template-columns:minmax(0,1fr) minmax(200px,1.16fr) minmax(0,1fr);
-          grid-template-areas:"vehicle solar consumers"; align-items:start; gap:clamp(9px,2.1cqi,23px);
-          margin-top:15px; }
-        .power-bank { display:grid; min-width:0; gap:8px; }
-        .power-bank h3, .solar h3, .activity h3 { margin:0; font-size:13px; font-weight:650; }
-        .vehicle { grid-area:vehicle; }
-        .solar { grid-area:solar; }
-        .consumers { grid-area:consumers; }
-        .metric { min-width:0; display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start;
-          gap:9px; padding:clamp(9px,1.65cqi,16px); border:1px solid #3a5266; border-radius:13px;
-          background:linear-gradient(156deg,#274154,#182a3a 49%,#101d2a);
-          box-shadow:inset 0 1px 0 #bedaff21, inset 0 -3px 0 #0b1521, 0 5px 9px #050b1577; }
-        .metric div { display:grid; min-width:0; gap:2px; }
-        .metric strong { font-size:clamp(15px,3cqi,23px); overflow-wrap:anywhere; line-height:1.2; }
-        .small { color:var(--dim); font-size:12px; line-height:1.35; overflow-wrap:anywhere; }
-        ha-icon { color:#9ccfff; --mdc-icon-size:18px; }
-        .solar ha-icon { color:#aff18e; }
-        .solar-map { --wire:#627990; display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
-          grid-template-areas:". pv ." "grid core eps" ". battery ."; gap:15px 11px; position:relative;
-          min-width:0; padding:8px 5px; border:1px solid #3b5267; border-radius:14px;
-          background:radial-gradient(ellipse,#243b4b,#142334 77%); }
-        .map-node, .map-core { min-width:0; position:relative; z-index:1; display:grid;
-          justify-items:center; align-content:center; gap:3px; text-align:center; }
-        .map-node span, .map-core span { font-size:11px; }
-        .map-node strong { font-size:clamp(12px,2.1cqi,16px); white-space:nowrap; }
-        .map-node small { color:var(--dim); font-size:10px; white-space:nowrap; }
-        .map-node ha-icon, .map-core ha-icon { color:var(--node-color,#9acfff); --mdc-icon-size:20px; }
-        .map-pv { grid-area:pv; --node-color:#b9f5a1; }
-        .map-grid { grid-area:grid; }
-        .map-eps { grid-area:eps; }
-        .map-battery { grid-area:battery; --node-color:#b9f5a1; }
-        .map-core { grid-area:core; z-index:0; align-self:center;
-          background:#152435; border:1px solid #6584a0; border-radius:10px; padding:7px 2px;
-          box-shadow:inset 0 1px 5px #84a8c233; }
-        .map-core ha-icon { --mdc-icon-size:24px; }
-        .wire { color:var(--wire); position:absolute; z-index:-1; display:grid; place-items:center; }
-        .wire[data-moving] { color:#b9f5a1; }
-        .wire b { font-size:12px; line-height:1; background:#1b2d3f; }
-        .map-pv .wire, .map-battery .wire { left:calc(50% - .5px); width:1px; height:15px; border-left:1px solid currentColor; }
-        .map-pv .wire { top:100%; }
-        .map-battery .wire { bottom:100%; }
-        .map-grid .wire, .map-eps .wire { top:50%; width:12px; height:1px; border-top:1px solid currentColor; }
-        .map-grid .wire { left:100%; }
-        .map-eps .wire { right:100%; }
-        .map-limit { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px;
-          color:var(--dim); font-size:11px; }
-        .map-limit .state { color:var(--accent); }
-        .map-meter { height:4px; background:#30485c; border-radius:4px; overflow:hidden; }
-        .map-meter::before { content:""; display:block; height:100%; width:var(--eps-load,0%);
-          background:var(--accent); transition:width .25s ease; }
-        @media (prefers-reduced-motion: reduce) { .map-meter::before { transition:none; } }
-        .bypass { display:grid; gap:5px; padding:8px; min-width:0; color:#bdcad9;
-          border:1px solid #53677d; border-radius:11px; background:#111e2d; }
-        .bypass[hidden] { display:none; }
-        .bypass[data-state="grid"] { color:#b5edff; border-color:#4c95ba; }
-        .bypass[data-flow] { box-shadow:inset 0 0 12px #72d9ff22,0 0 10px #72d9ff25; }
-        .bypass[data-state="unknown"], .bypass[data-state="command"] { color:#ffd193; border-style:dashed; }
-        .bypass-title { font-size:11px; }
-        .bypass-route { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); align-items:center;
-          justify-items:center; gap:1px; text-align:center; font-size:10px; }
-        .bypass-route span { display:grid; justify-items:center; gap:3px; }
-        .bypass-route ha-icon { color:inherit; --mdc-icon-size:16px; }
-        .bypass-route b { opacity:.48; }
-        .bypass[data-flow] .bypass-route b { opacity:1; }
-        .bypass-foot { display:flex; flex-wrap:wrap; justify-content:space-between; gap:3px 6px; font-size:10px; }
-        .stage strong { font-variant-numeric:tabular-nums; }
-        @container (max-width:590px) {
-          .instruments { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-areas:"solar solar" "vehicle consumers"; }
-        }
-        @container (max-width:295px) {
-          .instruments { grid-template-columns:minmax(0,1fr); grid-template-areas:"solar" "vehicle" "consumers"; }
-        }
-      </style>
-      <section class="stage" aria-label="Home Energy Manager by Frymin">
-        <header class="top"><h2>HEM · Energetický kokpit</h2><span class="mode" data-field="mode"></span></header>
-        <div class="instruments">
-          <div class="power-bank vehicle">
-            <h3>Auto a wallbox</h3>
-            <div class="metric"><ha-icon icon="mdi:car-electric-outline" aria-hidden="true"></ha-icon><div>
-              <span class="small">Nabití vozidla</span><strong data-field="vehicle-soc"></strong>
-              <span class="small" data-field="cable"></span></div></div>
-            <div class="metric"><ha-icon icon="mdi:ev-station" aria-hidden="true"></ha-icon><div>
-              <span class="small">Příkon wallboxu</span><strong data-field="wallbox"></strong>
-              <span class="small" data-field="source"></span><span class="small" data-field="ev-current"></span>
-              <span class="small" data-field="ev-today"></span><span class="small" data-field="ev-last"></span></div></div>
-          </div>
-          <div class="power-bank solar">
-            <h3>Solár a baterie</h3>
-            <div class="solar-map" role="group" aria-label="Toky energie kolem měniče">
-              <div class="map-node map-pv">
-                <ha-icon icon="mdi:solar-power-variant" aria-hidden="true"></ha-icon>
-                <span>FVE</span><strong data-field="pv"></strong><small data-field="pv-today"></small>
-                <div class="wire" data-connection="pv"><b aria-hidden="true"></b></div>
-              </div>
-              <div class="map-node map-grid">
-                <ha-icon icon="mdi:transmission-tower" aria-hidden="true"></ha-icon>
-                <span>Vstup sítě</span><strong data-field="grid"></strong><small data-field="grid-status"></small>
-                <div class="wire" data-connection="grid"><b aria-hidden="true"></b></div>
-              </div>
-              <div class="map-core"><ha-icon icon="mdi:solar-power" aria-hidden="true"></ha-icon><span>Měnič</span></div>
-              <div class="map-node map-eps">
-                <ha-icon icon="mdi:home-lightning-bolt-outline" aria-hidden="true"></ha-icon>
-                <span>Odběr EPS</span><strong data-field="eps"></strong>
-                <div class="wire" data-connection="eps"><b aria-hidden="true"></b></div>
-              </div>
-              <div class="map-node map-battery">
-                <ha-icon class="battery-icon" icon="mdi:battery-unknown" aria-hidden="true"></ha-icon>
-                <span>Baterie</span><strong data-field="battery"></strong><small data-field="battery-status"></small>
-                <div class="wire" data-connection="battery"><b aria-hidden="true"></b></div>
-              </div>
-            </div>
-            <div class="bypass" role="group" aria-label="Přímá větev sítě přes ATS" hidden>
-              <strong class="bypass-title">Síťový bypass</strong>
-              <div class="bypass-route" aria-label="Síť přes relé ATS přímo k wallboxu">
-                <span><ha-icon icon="mdi:transmission-tower" aria-hidden="true"></ha-icon>Síť</span>
-                <b aria-hidden="true">→</b>
-                <span><ha-icon icon="mdi:electric-switch" aria-hidden="true"></ha-icon>ATS</span>
-                <b aria-hidden="true">→</b>
-                <span><ha-icon icon="mdi:ev-station" aria-hidden="true"></ha-icon>Wallbox</span>
-              </div>
-              <div class="bypass-foot"><span data-field="bypass-status"></span><strong data-field="bypass-power"></strong></div>
-            </div>
-            <div class="map-meter" role="meter" aria-label="Využití limitu EPS" aria-valuemin="0" aria-valuemax="100"></div>
-            <div class="map-limit"><span class="state" data-field="limit-state"></span><span data-field="reserve"></span></div>
-          </div>
-          <div class="power-bank consumers">
-            <h3>Bojler a spotřebiče</h3>
-            <div class="metric"><ha-icon icon="mdi:water-boiler" aria-hidden="true"></ha-icon><div>
-              <span class="small">Teplota vody</span><strong data-field="water-temperature"></strong>
-              <span class="small" data-field="boiler-status"></span>
-              <span class="small" data-field="boiler-today"></span></div></div>
-            <div class="metric"><ha-icon icon="mdi:power-socket-eu" aria-hidden="true"></ha-icon><div>
-              <span class="small">Sepnuté zásuvky</span><strong data-field="outlet-count"></strong></div></div>
-          </div>
-        </div>
-      </section>`;
-    this.fields = Object.fromEntries([...root.querySelectorAll("[data-field]")].map((el) => [el.dataset.field, el]));
-    this.stage = root.querySelector(".stage");
-    this.meter = root.querySelector(".map-meter");
-    this.bypass = root.querySelector(".bypass");
-    this.batteryIcon = root.querySelector(".battery-icon");
-    this.connections = Object.fromEntries([...root.querySelectorAll("[data-connection]")].map((el) => [el.dataset.connection, el]));
+    this.attachShadow({ mode:"open" }).innerHTML = `<style>
+      :host { display:block; container-type:inline-size; }
+      .layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:start; }
+      .summary { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:6px 22px; padding:11px 15px;
+        border:1px solid #3b536b; border-radius:13px; background:#142435; color:#b8cbdc; font-size:12px; }
+      .summary strong { color:#eaf5ff; margin-left:4px; }
+      @container (max-width:620px) { .layout { grid-template-columns:minmax(0,1fr); } }
+      </style><div class="layout">
+      <smart-energy-solar></smart-energy-solar><smart-energy-vehicle></smart-energy-vehicle>
+      <section class="summary" aria-label="Bojler a spotřebiče">
+        <span>Bojler <strong data-field="boiler"></strong></span>
+        <span>Sepnuté zásuvky <strong data-field="outlets"></strong></span>
+      </section></div>`;
   }
 
-  set readings({ ev, boiler, outlets }) {
-    const { eps_w: eps, eps_limit_w: limit, battery_power_w: batteryPower } = ev ?? {};
-    const hasLoad = Number.isFinite(eps) && Number.isFinite(limit) && limit > 0;
-    const load = hasLoad ? Math.min(100, Math.max(0, eps / limit * 100)) : 0;
-    const warning = ev?.inverter_alarm === true || (hasLoad && eps >= limit - (ev.eps_reserve_w ?? 0));
+  set readings(readings) {
+    const root = this.shadowRoot;
+    root.querySelector("smart-energy-solar").readings = readings;
+    root.querySelector("smart-energy-vehicle").readings = readings;
+    const { boiler, outlets } = readings;
     const devices = Array.isArray(outlets?.outlets) ? outlets.outlets : [];
-    const bypassState = ev?.ats_confirmed && ev.actual_source === "síť" ? "grid" :
-      ev?.ats_confirmed && ev.actual_source === "FVE" ? "solar" :
-        ev?.ats_command_solar == null ? "unknown" : "command";
-    const bypassFlow = bypassState === "grid" && Number.isFinite(ev?.ev_w) && ev.ev_w > 0;
-    this.bypass.hidden = !ev?.ats_has_relay;
-    this.bypass.dataset.state = bypassState;
-    this.bypass.toggleAttribute("data-flow", bypassFlow);
-    const gridPower = ev?.grid_power_w;
-    const pvPower = ev?.pv_w;
-    const batteryLevel = Number.isFinite(ev?.battery_soc) ? Math.min(100, Math.max(0, Math.round(ev.battery_soc / 10) * 10)) : null;
-    const batteryGlyph = batteryLevel == null ? "battery-unknown" : batteryPower > 0
-      ? batteryLevel === 0 ? "battery-charging-outline" : batteryLevel === 100 ? "battery-charging" : "battery-charging-" + batteryLevel
-      : batteryLevel === 100 ? "battery" : batteryLevel === 0 ? "battery-outline" : "battery-" + batteryLevel;
-    this.batteryIcon.setAttribute("icon", "mdi:" + batteryGlyph);
-    const directions = {
-      pv: pvPower > 0 ? "↓" : "",
-      grid: gridPower > 0 ? "→" : gridPower < 0 ? "←" : "",
-      eps: eps > 0 ? "→" : "",
-      battery: batteryPower > 0 ? "↓" : batteryPower < 0 ? "↑" : "",
-    };
-    for (const [key, arrow] of Object.entries(directions)) {
-      this.connections[key].toggleAttribute("data-moving", Boolean(arrow));
-      this.connections[key].firstElementChild.textContent = arrow;
-    }
-    const values = {
-      mode: ev?.interventions_active === true ? "Aktivní" : ev?.interventions_active === false ? "Pasivní" : "Čekám na data",
-      battery: display(ev?.battery_soc, "%"),
-      "battery-status": !Number.isFinite(batteryPower) ? "" :
-        (batteryPower > 0 ? "Nabíjí " : batteryPower < 0 ? "Vybíjí " : "") + power(Math.abs(batteryPower)),
-      grid: Number.isFinite(gridPower) ? power(Math.abs(gridPower)) : "—",
-      "grid-status": gridPower > 0 ? "Odběr" : gridPower < 0 ? "Dodávka" : "",
-      "vehicle-soc": display(ev?.vehicle_soc, "%"),
-      cable: ev?.vehicle_connected == null ? "Kabel · —" : ev.vehicle_connected ? "Kabel připojen" : "Kabel odpojen",
-      eps: power(eps),
-      "limit-state": ev?.inverter_alarm === true ? "Alarm měniče" : !hasLoad ? "Měření nedostupné" : eps > limit ? "Překročen limit" : warning ? "Blízko limitu" : "V limitu",
-      source: ev?.actual_source ? (ev.ats_has_relay && !ev.ats_confirmed ? "Povel ATS · " : "Zdroj · ") + ev.actual_source : "Zdroj neznámý",
-      wallbox: power(ev?.ev_w),
-      "ev-today": "Dnes · " + energy(ev?.statistics?.today_kwh, ev?.statistics?.estimated),
-      "ev-last": "Poslední relace · " + energy(ev?.statistics?.last?.kwh, true) + " · " + duration(ev?.statistics?.last?.seconds),
-      "pv-today": "Dnes · " + energy(ev?.pv_statistics?.today_kwh, ev?.pv_statistics?.estimated),
-      "boiler-today": "Dnes · " + energy(boiler?.statistics?.today_kwh, boiler?.statistics?.estimated),
-      "ev-current": Number.isFinite(ev?.current_setpoint_a) ? "Nastaveno · " + display(ev.current_setpoint_a, "A") : "",
-      "water-temperature": display(boiler?.water_temperature, boiler?.temperature_unit ?? "°C"),
-      "boiler-status": boiler?.heating == null ? "Měření nedostupné" : boiler.heating ? "Ohřívá vodu" : "Čeká",
-      "outlet-count": outlets ? `${devices.filter((device) => device.on).length} / ${devices.length}` : "—",
-      "bypass-status": bypassState === "grid" ? "Síť potvrzena" : bypassState === "solar" ? "ATS na FVE" :
-        bypassState === "command" ? (ev.ats_command_solar ? "Povel FVE" : "Povel síť") + " · poloha neověřena" :
-          ev?.ats_relay_online === false ? "ATS nedostupné · poloha neověřena" : "Poloha neověřena",
-      "bypass-power": bypassState === "grid" ? power(ev?.ev_w) : "",
-      pv: power(pvPower),
-      reserve: hasLoad ? "Rezerva " + power(Math.max(0, limit - eps)) + " / " + power(limit) : "",
-    };
-    for (const [key, value] of Object.entries(values)) {
-      if (this.fields[key].textContent !== value) this.fields[key].textContent = value;
-    }
-    this.stage.toggleAttribute("data-warning", warning);
-    this.stage.toggleAttribute("data-active", ev?.interventions_active === true);
-    this.stage.style.setProperty("--eps-load", load + "%");
-    this.meter.hidden = !hasLoad;
-    this.meter.setAttribute("aria-valuenow", Math.round(load));
-    this.meter.setAttribute("aria-valuetext", hasLoad ? `${power(eps)} z ${power(limit)}` : "");
+    updateFields(root, {
+      boiler: display(boiler?.water_temperature, boiler?.temperature_unit ?? "°C"),
+      outlets: outlets ? `${devices.filter((device) => device.on).length} / ${devices.length}` : "—",
+    });
   }
 }
+
 
 function diagnosticsReadings(hass, config) {
   const states = hass?.states ?? {};
@@ -260,9 +380,9 @@ class SmartEnergyCard extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>:host {display:block} ha-card {overflow:hidden}</style>
-      <ha-card><smart-energy-cockpit></smart-energy-cockpit></ha-card>`;
-    this.view = root.querySelector("smart-energy-cockpit");
+    root.innerHTML = `<style>:host {display:block} ha-card {background:transparent; border:none; box-shadow:none}</style><ha-card></ha-card>`;
+    this.view = document.createElement(this.constructor.viewTag);
+    root.querySelector("ha-card").append(this.view);
   }
 
   setConfig(config) {
@@ -285,9 +405,33 @@ class SmartEnergyCard extends HTMLElement {
     this.view.readings = diagnosticsReadings(this.currentHass, this.config);
   }
 
+  static viewTag = "smart-energy-cockpit";
   getCardSize() { return 7; }
   getGridOptions() { return { columns: 12, rows: "auto", min_columns: 6 }; }
   static getStubConfig() { return { entity: "sensor.smart_energy_ev" }; }
+}
+
+class SmartEnergySolarCard extends SmartEnergyCard {
+  static viewTag = "smart-energy-solar";
+}
+
+class SmartEnergyVehicleCard extends SmartEnergyCard {
+  static viewTag = "smart-energy-vehicle";
+  getCardSize() { return 5; }
+}
+
+for (const [view, viewClass, type, cardClass, name, description] of [
+  ["smart-energy-solar", SmartEnergySolar, "smart-energy-solar-card", SmartEnergySolarCard,
+    "HEM · Solár, měnič a ATS", "Toky FVE, baterie, sítě a bypassu celého domu."],
+  ["smart-energy-vehicle", SmartEnergyVehicle, "smart-energy-vehicle-card", SmartEnergyVehicleCard,
+    "HEM · Auto a wallbox", "Stav baterie auta, kabel, tok energie a údaje wallboxu."],
+]) {
+  if (!customElements.get(view)) customElements.define(view, viewClass);
+  if (!customElements.get(type)) {
+    customElements.define(type, cardClass);
+    window.customCards = window.customCards ?? [];
+    window.customCards.push({ type, name, description });
+  }
 }
 
 if (!customElements.get("smart-energy-cockpit")) customElements.define("smart-energy-cockpit", SmartEnergyCockpit);
@@ -557,12 +701,7 @@ class SmartEnergyAppliances extends HTMLElement {
 }
 
 class SmartEnergyAppliancesCard extends SmartEnergyCard {
-  constructor() {
-    super();
-    this.view = document.createElement("smart-energy-appliances");
-    this.shadowRoot.querySelector("ha-card").replaceChildren(this.view);
-  }
-
+  static viewTag = "smart-energy-appliances";
   getCardSize() { return 4; }
 }
 

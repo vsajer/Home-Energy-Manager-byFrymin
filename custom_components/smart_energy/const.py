@@ -1,13 +1,13 @@
 """Supported entity domains and defaults."""
 
 DOMAIN = "smart_energy"
-VERSION = "1.1.2"
+VERSION = "1.1.3"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
 PRIORITY_RANGE = (-3, 3)
 OUTLET_DEFAULTS = {"enabled": False, "priority": -1, "watts": 500, "min_on_s": 120, "min_off_s": 60,
-                   "restart_after_overload": False, "indicator_w": 10, "indicator_hold_s": 30}
+                   "restart_after_overload": False, "protection_only": False, "indicator_w": 10, "indicator_hold_s": 30}
 INDICATOR_W_RANGE = (0, 50000)
 INDICATOR_HOLD_RANGE = (0, 3600)
 INDICATOR_OUTLET_RANGES = {"indicator_w": INDICATOR_W_RANGE, "indicator_hold_s": INDICATOR_HOLD_RANGE}
@@ -45,6 +45,8 @@ ENTITY_DOMAINS = {
     "ev_energy_today": "sensor",
     "boiler_energy_today": "sensor",
     "grid_power": "sensor",
+    "house_bypass_power": "sensor",
+    "inverter_bypass": "binary_sensor",
 }
 OPTIONAL_ENTITIES = frozenset(ENTITY_DOMAINS) - {"pv", "eps"}
 
@@ -64,6 +66,7 @@ CONTROL_DEFAULTS = {
     "solar_max_a": 16,
     "night_a": 6,
     "pv_reserve_w": 3000,
+    "pv_capacity_w": 0,
     "inverter_limit_w": 5500,
     "power_max_age_s": 180,
     "grid_limit_a": 0,
@@ -103,7 +106,7 @@ CONTROL_DEFAULTS = {
 }
 
 CONTROL_RANGES = {
-    "solar_max_a": (6, 32), "night_a": (6, 32), "pv_reserve_w": (0, 20000),
+    "solar_max_a": (6, 32), "night_a": (6, 32), "pv_reserve_w": (0, 20000), "pv_capacity_w": (0, 100000),
     "inverter_limit_w": (1000, 50000), "power_max_age_s": (15, 600),
     "boiler_w": (1, 10000),
     "grid_limit_a": (0, 250), "eps_reserve_w": (0, 10000), "eps_recovery_s": (0, 1800),

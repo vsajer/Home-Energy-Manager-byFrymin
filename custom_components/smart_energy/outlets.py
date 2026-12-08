@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from .entity_roles import unit_factor
 
 START_MARGIN_W = 200
-NON_OUTLET_METERS = ("pv", "eps", "overload", "ev_power", "boiler_power", "battery_power", "grid_power")
+NON_OUTLET_METERS = ("pv", "eps", "overload", "ev_power", "boiler_power", "battery_power", "grid_power", "house_bypass_power")
 
 
 def valid_outlet_meter(states, entities, other_outlets, meter, previous=None):
@@ -38,6 +38,7 @@ class Outlet:
     last_measured_w: float | None = None
     power_age_s: float | None = None
     meter_status: str = "unassigned"
+    protection_only: bool = False
 
     @property
     def draw_w(self):
@@ -52,9 +53,10 @@ class OutletPlan:
     reason: str = ""
 
 
-def ranked_outlets(outlets):
+def ranked_outlets(outlets, *, include_protection=False):
     return sorted(
-        (item for item in outlets if item.enabled and item.priority != 3 and item.on is not None),
+        (item for item in outlets if item.enabled and item.priority != 3 and item.on is not None
+         and (include_protection or not item.protection_only)),
         key=lambda item: (-item.priority, item.entity),
     )
 

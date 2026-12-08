@@ -33,7 +33,9 @@
           "pv_energy_today": "Dnešní výroba FVE",
           "ev_energy_today": "Dnešní energie wallboxu",
           "boiler_energy_today": "Dnešní energie bojleru",
-          "grid_power": "Příkon sítě (+ odběr)",
+          "grid_power": "Výkon na síťovém vstupu měniče (+ odběr)",
+          "house_bypass_power": "Příkon celého domu na síťovém bypassu",
+          "inverter_bypass": "Vnitřní bypass měniče aktivní",
           "grid_current_l2": "Proud druhé fáze",
           "grid_current_l3": "Proud třetí fáze"
         }
@@ -68,7 +70,9 @@
           "pv_energy_today": "Dnešní výroba FVE",
           "ev_energy_today": "Dnešní energie wallboxu",
           "boiler_energy_today": "Dnešní energie bojleru",
-          "grid_power": "Příkon sítě (+ odběr)",
+          "grid_power": "Výkon na síťovém vstupu měniče (+ odběr)",
+          "house_bypass_power": "Příkon celého domu na síťovém bypassu",
+          "inverter_bypass": "Vnitřní bypass měniče aktivní",
           "grid_current_l2": "Proud druhé fáze",
           "grid_current_l3": "Proud třetí fáze"
         }
@@ -98,6 +102,7 @@
           "night_a": "Proud v nízkém tarifu (A)",
           "pv_reserve_w": "Rezerva FV výkonu (W)",
           "inverter_limit_w": "Limit EPS (W)",
+          "pv_capacity_w": "Rozsah budíku FVE ve W (0 = bez stupnice)",
           "power_max_age_s": "Maximální stáří měření výkonu (s)",
           "control_outlets": "Řídit solární zásuvky",
           "ev_priority": "Nabíječka EV",
@@ -170,6 +175,7 @@
           "min_on_s": "Minimální doba zapnutí (s)",
           "min_off_s": "Minimální doba vypnutí (s)",
           "restart_after_overload": "Automatický návrat po odstavení přetížením",
+          "protection_only": "Pouze ochrana EPS, bez automatického zapnutí",
           "indicator_w": "Příkon pro rozsvícení (W)",
           "indicator_hold_s": "Dosvit ikony (s)"
         }

@@ -21,6 +21,7 @@ from .outlets import NON_OUTLET_METERS, valid_outlet_meter
 OUTLET_SCHEMA = vol.Schema({
     vol.Required("enabled"): bool,
     vol.Optional("restart_after_overload", default=False): bool,
+    vol.Optional("protection_only", default=False): bool,
     vol.Optional("power_sensor"): str,
     **{(vol.Optional(key, default=0 if key == "indicator_w" else OUTLET_DEFAULTS[key]) if key in INDICATOR_OUTLET_RANGES else vol.Required(key)):
        vol.All(int, vol.Range(min=minimum, max=maximum))
@@ -361,6 +362,8 @@ def write_outlet(hass, connection, msg):
             return
         try:
             settings = OUTLET_SCHEMA(settings)
+            if settings["protection_only"]:
+                settings["restart_after_overload"] = False
             if any(type(settings[key]) is not int for key in OUTLET_RANGES):
                 raise ValueError
         except (vol.Invalid, ValueError):

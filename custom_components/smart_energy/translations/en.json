@@ -33,7 +33,9 @@
           "pv_energy_today": "PV energy today",
           "ev_energy_today": "Wallbox energy today",
           "boiler_energy_today": "Water heater energy today",
-          "grid_power": "Grid power (+ import)",
+          "grid_power": "Inverter grid input power (+ import)",
+          "house_bypass_power": "Whole-home grid bypass power",
+          "inverter_bypass": "Inverter internal bypass is active",
           "grid_current_l2": "Second phase current",
           "grid_current_l3": "Third phase current"
         }
@@ -68,7 +70,9 @@
           "pv_energy_today": "PV energy today",
           "ev_energy_today": "Wallbox energy today",
           "boiler_energy_today": "Water heater energy today",
-          "grid_power": "Grid power (+ import)",
+          "grid_power": "Inverter grid input power (+ import)",
+          "house_bypass_power": "Whole-home grid bypass power",
+          "inverter_bypass": "Inverter internal bypass is active",
           "grid_current_l2": "Second phase current",
           "grid_current_l3": "Third phase current"
         }
@@ -98,6 +102,7 @@
           "night_a": "Low tariff charging current (A)",
           "pv_reserve_w": "PV power reserve (W)",
           "inverter_limit_w": "EPS power limit (W)",
+          "pv_capacity_w": "PV gauge scale in W (0 = no scale)",
           "power_max_age_s": "Maximum age of power telemetry (s)",
           "control_outlets": "Control solar outlets",
           "ev_priority": "Solar EV priority",
@@ -170,6 +175,7 @@
           "min_on_s": "Minimum on time (s)",
           "min_off_s": "Minimum off time (s)",
           "restart_after_overload": "Automatic restart after overload shedding",
+          "protection_only": "EPS protection only, no automatic start",
           "indicator_w": "Indicator power threshold (W)",
           "indicator_hold_s": "Indicator afterglow (s)"
         }
