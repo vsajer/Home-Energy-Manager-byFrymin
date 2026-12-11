@@ -33,8 +33,6 @@ const cardSurface = `
     box-shadow:inset 0 1px 0 #b5d7ff32, 0 8px 18px #07131d60; }
   header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px 12px; }
   h2 { margin:0; font-size:17px; }
-  .energy-link { color:#b5e5ff; font-size:11px; text-underline-offset:2px; margin-left:6px; }
-  .energy-link:focus-visible { outline:2px solid #b5e5ff; outline-offset:3px; }
   small, .secondary { color:#b8cbdc; font-size:11px; }
   strong { font-variant-numeric:tabular-nums; }
   ha-icon { color:var(--tone,#a5d6ff); --mdc-icon-size:24px; }
@@ -72,7 +70,7 @@ class SmartEnergySolar extends HTMLElement {
     const root = this.attachShadow({ mode:"open" });
     root.innerHTML = `<style>
       ${cardSurface}
-      .diagram { position:relative; margin:9px 0 0; height:clamp(300px,82cqi,385px); border-radius:14px;
+      .diagram { position:relative; margin:9px 0 0; height:clamp(346px,88cqi,396px); border-radius:14px;
         background:radial-gradient(ellipse,#203c51,#0e2031 74%); border:1px solid #4d6985;
         box-shadow:inset 0 0 24px #060e18a8; }
       .circuit { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
@@ -90,23 +88,28 @@ class SmartEnergySolar extends HTMLElement {
       g[data-wire^="bypass"] .track, g[data-wire="internal"] .track { stroke-dasharray:4 4; }
       @keyframes flow { to { stroke-dashoffset:-26; } }
       .node { position:absolute; left:var(--x); top:var(--y); transform:translate(-50%,-50%);
-        width:var(--width,29%); min-height:53px; padding:4px 2px; display:grid; justify-items:center; align-content:center;
+        width:28%; height:96px; padding:5px 4px; display:grid; justify-items:center; align-content:center;
         text-align:center; gap:2px; border-radius:11px; background:linear-gradient(145deg,#24435c,#142638);
         border:1px solid #6287a355; box-shadow:inset 0 1px 1px #acd8ff35,0 4px 10px #06111eb3;
         font-size:11px; line-height:1.13; }
       [hidden] { display:none !important; }
       .node strong { font-size:clamp(12px,3.8cqi,18px); white-space:nowrap; }
-      .node small { line-height:1.12; font-size:10px; }
-      .pv { --x:19%; --y:15%; --tone:#c6f497; }
-      .grid { --x:81%; --y:15%; }
-      .battery { --x:19%; --y:80%; --tone:#aff1ad; }
-      .inverter { --x:48%; --y:48%; --width:29%; --tone:#94dbff; }
-      .inverter ha-icon { --mdc-icon-size:29px; }
-      .ats { --x:81%; --y:48%; --tone:#ffd38b; }
-      .house { --x:81%; --y:80%; --tone:#9edbff; }
+      .node small { line-height:1.14; font-size:10px; max-width:100%; overflow-wrap:anywhere; }
+      .node .dial { width:42px; height:28px; }
+      .node .dial ha-icon { --mdc-icon-size:16px; }
+      .node > ha-icon { --mdc-icon-size:21px; }
+      .inverter .inverter-status, .inverter .inverter-alarm { display:-webkit-box; -webkit-box-orient:vertical;
+        -webkit-line-clamp:2; overflow:hidden; }
+      .inverter .inverter-status:empty, .inverter .inverter-alarm:empty { display:none; }
+      .pv { --x:19%; --y:16%; --tone:#c6f497; }
+      .grid { --x:81%; --y:16%; }
+      .battery { --x:19%; --y:84%; --tone:#aff1ad; }
+      .inverter { --x:50%; --y:50%; --tone:#94dbff; }
+      .ats { --x:81%; --y:50%; --tone:#ffd38b; }
+      .house { --x:81%; --y:84%; --tone:#9edbff; }
       .house[data-grid] { --tone:#ffd38b; }
       .now { margin:8px 0 0; color:#d5e7f8; font-size:12px; line-height:1.35; }
-      .bypass-label { position:absolute; left:83%; width:15%; top:30%; color:#ffdaa4;
+      .bypass-label { position:absolute; left:83%; width:15%; top:29%; color:#ffdaa4;
         background:#1b2c3b; border-radius:4px; padding:2px 3px; font-size:9px; }
       .inverter[data-internal] { border-color:#c7a5ff; }
       .inverter[data-internal] small { color:#e1cfff; }
@@ -118,18 +121,18 @@ class SmartEnergySolar extends HTMLElement {
       .card[data-warning] .house .eps-detail { color:#ffc084; }
       @media (prefers-reduced-motion: reduce) { g[data-direction] .pulse { animation:none; } }
       </style><section class="card" aria-label="Solár, měnič a ATS">
-      <header><h2>Solár, měnič a ATS</h2><div><span class="secondary" data-field="mode"></span><a class="energy-link" href="/energy">Energie HA</a></div></header>
+      <header><h2>Solár, měnič a ATS</h2><span class="secondary" data-field="mode"></span></header>
       <p class="now" data-field="now"></p>
       <div class="diagram" role="group" aria-label="Toky energie v domě">
         <svg class="circuit" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          ${wire("pv","M19 22 V39 Q19 48 27 48 H38")}
-          ${wire("grid","M70 18 H53 Q48 18 48 24 V40")}
-          ${wire("battery","M48 54 V63 Q48 68 42 68 H25 Q19 68 19 73 V77")}
-          ${wire("eps","M59 48 H74")}
-          ${wire("eps-direct","M59 48 H74 Q81 48 81 56 V74")}
-          ${wire("house","M81 53 V74")}
+          ${wire("pv","M19 22 V41 Q19 50 27 50 H38")}
+          ${wire("grid","M70 18 H55 Q50 18 50 24 V40")}
+          ${wire("battery","M50 54 V63 Q50 70 43 70 H25 Q19 70 19 75 V83")}
+          ${wire("eps","M59 50 H74")}
+          ${wire("eps-direct","M59 50 H74 Q81 50 81 58 V80")}
+          ${wire("house","M81 54 V81")}
           ${wire("bypass-in","M81 22 V43")}
-          ${wire("bypass-out","M81 53 V74")}
+          ${wire("bypass-out","M81 54 V81")}
           ${wire("internal","M77 21 H57 Q53 21 53 27 V40")}
         </svg>
         <div class="node pv">${gauge("pv", "mdi:solar-power-variant")}
@@ -203,6 +206,8 @@ class SmartEnergySolar extends HTMLElement {
     updateGauge(root, "battery", data.battery_soc, 100);
     updateGauge(root, "house", fromGrid ? null : eps, limit);
     root.querySelector(".card").toggleAttribute("data-warning", warning);
+    inverter.querySelector(".inverter-status").title = data.inverter_status || alarmLabel;
+    inverter.querySelector(".inverter-alarm").title = alarmInfo;
     updateFields(root, {
       now: fromGrid ? "Dům napájí síť přes ATS." : fromInverter
         ? (internal === true ? "Dům napájí síť přes vnitřní bypass měniče." : "Dům napájí výstup EPS měniče.")
@@ -235,6 +240,7 @@ class SmartEnergyVehicle extends HTMLElement {
       .garage { margin-top:10px; border-radius:14px; padding:9px 10px 0;
         background:radial-gradient(ellipse at 60% 60%,#243f56, #121f30 76%);
         border:1px solid #456581; box-shadow:inset 0 0 22px #09131fb0; }
+      .vehicle-card { min-height:365px; }
       .car-art { display:block; width:100%; min-height:115px; max-height:185px; }
       .cable { fill:none; stroke:#78d5ff; stroke-width:4; stroke-linecap:round;
         stroke-dasharray:1; stroke-dashoffset:1; opacity:0;
@@ -260,26 +266,26 @@ class SmartEnergyVehicle extends HTMLElement {
       dt { font-size:11px; color:#b8cbdc; }
       dd { font-size:13px; margin-top:3px; font-weight:650; }
       @media (prefers-reduced-motion: reduce) { .cable,.plug { transition:none; } .garage[data-drawing] .charge { animation:none; } }
-      </style><section class="card" aria-label="Auto a wallbox">
-      <header><h2>Auto a wallbox</h2><div><span class="secondary" data-field="status"></span><a class="energy-link" href="/energy">Energie HA</a></div></header>
+      </style><section class="card vehicle-card" aria-label="Auto a wallbox">
+      <header><h2>Auto a wallbox</h2><span class="secondary" data-field="status"></span></header>
       <div class="garage">
         <svg class="car-art" viewBox="0 0 360 150" aria-hidden="true">
           <defs>
             <linearGradient id="wallbox" x2="1" y2="1"><stop stop-color="#99b8ce"/><stop offset=".23" stop-color="#4f6b85"/><stop offset="1" stop-color="#1e2d40"/></linearGradient>
           </defs>
-          <ellipse cx="215" cy="135" rx="136" ry="10" fill="#060d19" opacity=".69"/>
-          <path d="M37 134 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.1.4" x="77" y="4" width="270" height="138"/>
+          <ellipse cx="215" cy="129" rx="136" ry="10" fill="#060d19" opacity=".69"/>
+          <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.1.5" x="77" y="24" width="270" height="106"/>
           <rect x="17" y="24" width="38" height="59" rx="9" fill="#111e2c" opacity=".8"/>
           <rect x="14" y="21" width="38" height="59" rx="9" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".6"/>
           <rect x="21" y="29" width="24" height="22" rx="5" fill="#101c2a"/>
           <path d="m34 32-6 10h5l-1 6 6-10h-5z" fill="#a5e5ff"/>
           <circle cx="33" cy="68" r="3" fill="#82d8ff"/>
-          <path class="cable" pathLength="1" d="M33 76 C33 125 71 125 76 101 S75 53 99 53"/>
-          <path class="charge" d="M33 76 C33 125 71 125 76 101 S75 53 99 53"/>
+          <path class="cable" pathLength="1" d="M33 76 C33 127 85 126 86 103 S87 68 117 68"/>
+          <path class="charge" d="M33 76 C33 127 85 126 86 103 S87 68 117 68"/>
           <g class="plug">
-            <circle class="port" cx="101" cy="53" r="4" fill="#17344b" stroke="#abdafa"/>
-            <path d="M92 50h10v6H92z" fill="#d2f3ff" stroke="#2f789c"/>
+            <circle class="port" cx="119" cy="68" r="4" fill="#17344b" stroke="#abdafa"/>
+            <path d="M111 65h9v6h-9z" fill="#d2f3ff" stroke="#2f789c"/>
           </g>
         </svg>
         <div class="soc">${gauge("car", "mdi:battery-unknown")}
@@ -328,12 +334,26 @@ class SmartEnergyBoiler extends HTMLElement {
     super();
     this.attachShadow({ mode:"open" }).innerHTML = `<style>
       ${cardSurface}
-      :host([embedded]) .card { padding:0; border:0; border-radius:0; background:none; box-shadow:none; }
-      :host([embedded]) header { display:none; }
+      .boiler-card { min-height:365px; }
+      details { min-width:0; }
+      summary { display:block; list-style:none; cursor:pointer; border-radius:14px; }
+      summary::-webkit-details-marker { display:none; }
+      summary:focus-visible { outline:2px solid #a5e5ff; outline-offset:3px; }
+      .stats { margin:11px 0 0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+      .stats > :is(div,span) { min-width:0; padding:8px; border-radius:8px; background:#0b1b2b75; }
+      .stats strong { display:block; font-size:13px; margin-top:3px; }
+      dt,dd { margin:0; overflow-wrap:anywhere; }
+      dt { font-size:11px; color:#b8cbdc; }
+      dd { font-size:13px; margin-top:3px; font-weight:650; }
+      .expand { display:flex; justify-content:space-between; align-items:center; gap:5px; padding:11px 2px 2px;
+        color:#c8e8ff; font-size:12px; }
+      .arrow { transition:transform .2s ease; }
+      details[open] .arrow { transform:rotate(180deg); }
+      .more { margin-top:12px; }
       .tank-view { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); align-items:center;
-        padding:9px; gap:7px; margin-top:9px; border-radius:14px; border:1px solid #456581;
+        padding:12px; gap:7px; margin-top:10px; min-height:188px; border-radius:14px; border:1px solid #456581;
         background:radial-gradient(ellipse at 32% 36%,#2b485b,#101f31 75%); }
-      .tank-view svg { width:100%; max-height:155px; }
+      .tank-view svg { width:100%; max-height:164px; }
       .temp { display:grid; gap:4px; min-width:0; }
       .temp strong { font-size:clamp(16px,5.6cqi,30px); color:#f4faff; }
       .temp small { overflow-wrap:anywhere; }
@@ -346,9 +366,11 @@ class SmartEnergyBoiler extends HTMLElement {
       @keyframes rise { from { transform:translateY(10px); opacity:.1; } 30% { opacity:1; } to { transform:translateY(-21px); opacity:0; } }
       @keyframes steam { 50% { opacity:.45; } }
       @media (prefers-reduced-motion: reduce) { .tank-view[data-heat] .steam, .tank-view[data-heat] .bubbles { animation:none; } }
-      </style><section class="card" aria-label="Přehled bojleru">
-      <header><h2>Bojler</h2><a class="energy-link" href="/energy">Energie HA</a></header>
-      <div class="tank-view">
+      </style><section class="card boiler-card" aria-label="Přehled bojleru">
+      <header><h2>Bojler</h2></header>
+      <details>
+      <summary>
+      <span class="tank-view">
         <svg viewBox="0 0 170 150" aria-hidden="true">
           <defs>
             <linearGradient id="tank-shell"><stop stop-color="#7993ac"/><stop offset=".28" stop-color="#e0e9ef"/><stop offset=".73" stop-color="#b1c7d7"/><stop offset="1" stop-color="#4f6880"/></linearGradient>
@@ -367,9 +389,23 @@ class SmartEnergyBoiler extends HTMLElement {
           <path class="element" d="M74 100q3-5 6 0t6 0t6 0t6 0" fill="none" stroke-width="2.5" stroke-linecap="round"/>
           <path class="steam" d="M77 20c-5-7 6-7 0-15m15 15c-5-7 6-7 0-15" fill="none" stroke="#ffce96" stroke-width="2" stroke-linecap="round"/>
         </svg>
-        <div class="temp"><small>Teplota vody</small><strong data-field="water"></strong>
-          <span class="state" data-field="state"></span><small data-field="target"></small><small data-field="power"></small></div>
-      </div></section>`;
+        <span class="temp"><small>Teplota vody</small><strong data-field="water"></strong>
+          <span class="state" data-field="state"></span></span>
+      </span>
+      <span class="stats">
+        <span><small>Dnes</small><strong data-field="today"></strong></span>
+        <span><small>Doba ohřevu dnes</small><strong data-field="today-duration"></strong></span>
+      </span>
+      <span class="expand">Podrobnosti <ha-icon class="arrow" icon="mdi:chevron-down" aria-hidden="true"></ha-icon></span>
+      </summary>
+      <div class="more">
+        <dl class="stats">
+          <div><dt>Cílová teplota</dt><dd data-field="target"></dd></div>
+          <div><dt>Aktuální příkon</dt><dd data-field="power"></dd></div>
+        </dl>
+        <slot><p class="secondary" data-field="reason"></p></slot>
+      </div>
+      </details></section>`;
   }
 
   set readings({ boiler, states = {}, powerEntities = {} }) {
@@ -382,8 +418,11 @@ class SmartEnergyBoiler extends HTMLElement {
       water: display(data.water_temperature, unit),
       state: heating ? "Ohřívá vodu" : data.state === "off" ? "Vypnutý" :
         data.heating === false ? "Čeká" : "Stav neznámý",
-      target: Number.isFinite(thermostat?.attributes?.temperature) ? "Cíl " + display(thermostat.attributes.temperature, unit) : "",
-      power: Number.isFinite(data.boiler_w) ? display(data.boiler_w, "W") : "",
+      today: energy(data.statistics?.today_kwh, data.statistics?.estimated),
+      "today-duration": duration(data.statistics?.today_s),
+      target: display(thermostat?.attributes?.temperature, unit),
+      power: display(data.boiler_w, "W"),
+      reason: data.reason ?? "",
     });
   }
 }
@@ -394,7 +433,7 @@ class SmartEnergyCockpit extends HTMLElement {
     super();
     this.attachShadow({ mode:"open" }).innerHTML = `<style>
       :host { display:block; container-type:inline-size; }
-      .layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:start; }
+      .layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; }
       @container (max-width:620px) { .layout { grid-template-columns:minmax(0,1fr); } }
       </style><div class="layout">
       <smart-energy-solar></smart-energy-solar><smart-energy-vehicle></smart-energy-vehicle>
@@ -748,7 +787,7 @@ class SmartEnergyAppliances extends HTMLElement {
       const [status, motion] = appliancePhase(entry);
       if (motion) button.dataset.motion = motion;
       else button.removeAttribute("data-motion");
-      phase.textContent = status;
+      phase.textContent = status === "Měření chybí" ? "---" : status;
       const stale = entry.meterStatus === "stale" || entry.meterStatus === "waiting";
       const watts = display(entry.watts, "W");
       button.title = [entry.name, status, (stale ? "Naposledy " : "") + watts].join(" · ");

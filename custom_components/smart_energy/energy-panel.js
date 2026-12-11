@@ -1,6 +1,6 @@
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import "./energy-cockpit.js?v=1.1.4";
+import "./energy-cockpit.js?v=1.1.5";
 
 const layout = `
   <style>
@@ -95,6 +95,7 @@ const layout = `
     .mode-buttons .action { min-height:40px; }
     .mode-buttons .action[aria-pressed=true], .action[aria-pressed=true] { background:var(--energy-accent); color:var(--text-primary-color,#fff); }
     .appliances { margin-top:14px; }
+    .overview-page { container-type:inline-size; }
     .overview-status { margin-bottom:10px; }
     .message { color: var(--secondary-text-color); }
     .message:empty { display: none; }
@@ -138,6 +139,8 @@ const layout = `
       .picker { grid-template-columns: minmax(0, 1fr); }
       main { padding: 14px 10px 24px; }
     }
+    @container (width > 620px) { .overview-page .detail { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+    @container (max-width:620px) { .overview-page .detail { grid-template-columns:minmax(0,1fr); } }
   </style>
   <header>
     <div class="heading">
@@ -246,14 +249,11 @@ const layout = `
         </div>
         </div></div>
       </section>
-      <section class="card" id="boiler">
-        <div class="panel-heading"><ha-icon icon="mdi:water-boiler"></ha-icon><h2>Bojler</h2></div>
-        <smart-energy-boiler embedded></smart-energy-boiler>
+      <smart-energy-boiler id="boiler">
         <dl>
           <div><dt>Preset termostatu</dt><dd data-field="boiler_preset"></dd></div>
           <div><dt>Cílový preset regulátoru</dt><dd data-field="target_preset"></dd></div>
           <div><dt>Základní → aktuální priorita</dt><dd data-field="boiler_priority"></dd></div>
-          <div><dt>Dnes</dt><dd data-field="boiler_today"></dd></div>
           <div><dt>Poslední ohřev</dt><dd data-field="boiler_last"></dd></div>
         </dl>
         <p class="hint" data-field="boiler_reason"></p><p class="error" data-field="boiler_error" hidden></p>
@@ -278,7 +278,7 @@ const layout = `
           <p class="hint" data-field="boiler_manual"></p>
           <p class="message boiler-message" role="status"></p>
         </div>
-      </section>
+      </smart-energy-boiler>
     </div>
   </main>
   <main class="settings-page" hidden>
@@ -1403,7 +1403,6 @@ class SmartEnergyPanel extends HTMLElement {
         : "Pro přepnutí přiřaď snímač polohy a ověř hardwarové blokování ATS v nastavení.",
       ev_today: energy(ev.statistics?.today_kwh, ev.statistics?.estimated) + " · " + duration(ev.statistics?.today_s),
       ev_last: energy(ev.statistics?.last?.kwh, true) + " · " + duration(ev.statistics?.last?.seconds),
-      boiler_today: energy(boiler.statistics?.today_kwh, boiler.statistics?.estimated) + " · " + duration(boiler.statistics?.today_s),
       boiler_last: energy(boiler.statistics?.last?.kwh, true) + " · " + duration(boiler.statistics?.last?.seconds),
       ats_state: !entities.source ? "Pevný zdroj · " + (ev.actual_source ?? "—")
         : ev.ats_confirmed ? ev.actual_source : ev.ats_command_solar == null ? "Neznámá"

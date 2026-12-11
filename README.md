@@ -2,9 +2,9 @@
 
 HEM je integrace pro Home Assistant pro řízení nabíjení elektromobilu, bojleru a zásuvek podle naměřeného přebytku z fotovoltaiky a odběru EPS. Pracuje s přiřazenými entitami Home Assistantu. Podpora zařízení závisí na dostupných měřeních a ovládání jeho integrace.
 
-## Aktualizace na 1.1.4
+## Aktualizace na 1.1.5
 
-Přehled má vlastní karty pro solár a ATS, auto s wallboxem a spotřebiče. Teplotu a probíhající ohřev vody ukazuje animovaná karta bojleru. Nové měřicí role jsou volitelné. Nové karty zobrazují živá data a odkazují na standardní panel Energie Home Assistantu. Denní součet zobrazí při volitelném přiřazení denního měřidla, které lze sdílet s panelem Energie. Pro aktualizaci karet uprav verzi zdroje podle postupu níže.
+Solární schéma má sjednocené buňky. Karta vozidla používá boční pohled. Karta bojleru ukazuje teplotu vody, stav, dnešní spotřebu a dobu ohřevu. Další údaje a ovládání v postranním panelu jsou po rozbalení karty. Pro aktualizaci dashboardových karet uprav verzi zdroje podle postupu níže.
 
 ## Přechod z 0.7.x
 
@@ -19,7 +19,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.1.4` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.1.5` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card

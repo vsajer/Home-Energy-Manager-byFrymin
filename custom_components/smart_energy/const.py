@@ -1,7 +1,7 @@
 """Supported entity domains and defaults."""
 
 DOMAIN = "smart_energy"
-VERSION = "1.1.4"
+VERSION = "1.1.5"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
