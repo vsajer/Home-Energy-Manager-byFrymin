@@ -2,7 +2,11 @@
 
 HEM je integrace pro Home Assistant pro řízení nabíjení elektromobilu, bojleru a zásuvek podle naměřeného přebytku z fotovoltaiky a odběru EPS. Pracuje s přiřazenými entitami Home Assistantu. Podpora zařízení závisí na dostupných měřeních a ovládání jeho integrace.
 
-## Aktualizace na 1.2.0
+## Aktualizace na 1.2.1
+
+Balíček obsahuje ikonu HEM pro Marketplace a nabídku integrací Home Assistantu.
+
+## Změny ve verzi 1.2.0
 
 Dvoupolohové volby v HEM používají přepínače se zelenou polohou ON a černou OFF. V **Nastavení → Priority a reakce** lze zvolit **Pevné pořadí**. V tomto režimu rozhoduje základní priorita a dostupný výkon. Při vypnuté volbě se k základu dál přičítají body. Nastavení ochrany EPS, ATS a minimální časy zařízení platí v obou režimech. Při aktualizaci se ponechá dosavadní bodové řízení. Pro samostatné karty aktualizuj verzi zdroje podle postupu níže.
 
