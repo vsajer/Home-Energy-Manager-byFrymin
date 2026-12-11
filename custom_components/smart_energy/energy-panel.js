@@ -1,16 +1,18 @@
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import "./energy-cockpit.js?v=1.1.5";
+import { setSwitchState, switchFace, switchStyles } from "./energy-cockpit.js?v=1.2.0";
 
 const layout = `
   <style>
+    ${switchStyles}
     :host {
       display: block;
       min-height: 100%;
       color: var(--primary-text-color, #142820);
       background: var(--primary-background-color, #eef4f0);
       font-family: var(--paper-font-body1_-_font-family, system-ui, sans-serif);
-      --energy-accent: #007ca6;
+      --energy-accent: #16794c;
+      --energy-tint: color-mix(in srgb, var(--energy-accent) 15%, transparent);
       --energy-surface: var(--card-background-color, white);
       --energy-line: var(--divider-color, #d7e3db);
     }
@@ -39,7 +41,7 @@ const layout = `
     :host([narrow]) .menu { display: inline-flex; }
     .page-nav { display: flex; align-items: center; gap: 5px; }
     .settings { text-decoration: none; padding: 7px 10px; border-radius: 8px; white-space: nowrap; }
-    .settings[aria-current="page"] { background: var(--energy-surface); box-shadow: inset 0 -2px var(--energy-accent); }
+    .settings[aria-current="page"] { background: var(--energy-surface); box-shadow: inset 0 -2px var(--energy-accent); color:var(--primary-text-color); background:var(--energy-tint); }
     .settings:focus-visible, .menu:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
     main { max-width: 1180px; margin: auto; padding: 20px 18px 34px; }
     .overview { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
@@ -68,7 +70,7 @@ const layout = `
     th:first-child { min-width: 115px; }
     .outlet-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
     .action { padding: 8px 12px; border-radius: 9px; background: transparent; border: 1px solid var(--energy-line); }
-    .action.primary { background: var(--energy-accent); color: var(--text-primary-color, white); border-color: transparent; }
+    .action.primary { background: var(--energy-accent); color:#fff; border-color:transparent; }
     .action.remove { color: var(--error-color, #b62222); }
     .action:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--energy-accent); outline-offset: 2px; }
     .action:disabled { opacity: .6; cursor: wait; }
@@ -93,10 +95,23 @@ const layout = `
     [id] { scroll-margin-top:70px; }
     .mode-buttons { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
     .mode-buttons .action { min-height:40px; }
-    .mode-buttons .action[aria-pressed=true], .action[aria-pressed=true] { background:var(--energy-accent); color:var(--text-primary-color,#fff); }
+    .mode-buttons .action[aria-pressed=true], .action[aria-pressed=true] { background:var(--energy-accent); color:#fff; }
     .appliances { margin-top:14px; }
     .overview-page { container-type:inline-size; }
     .overview-status { margin-bottom:10px; }
+    .overview .regulation-state { padding:5px 10px; border-radius:999px; background:var(--energy-tint);
+      color:var(--primary-text-color); font-size:12px; }
+    .priority-strategy { display:grid; gap:5px; background:var(--energy-tint); padding:12px; border-radius:10px; }
+    .priority-strategy h3, .priority-strategy .hint { margin:0; }
+    .rule-switches > .hem-switch-row { justify-content:space-between; flex:1 1 190px; padding:4px 8px; }
+
+    .overview-details { margin-top:14px; }
+    .detail-dialog { box-sizing:border-box; width:min(calc(100vw - 28px),760px); max-height:calc(100dvh - 28px);
+      padding:0; border:1px solid var(--energy-line); border-radius:15px; color:inherit;
+      background:var(--energy-surface); overflow:auto; }
+    .detail-dialog::backdrop { background:#060b14bd; }
+    .detail-dialog > .card { border:0; border-radius:0; }
+    .dialog-close { margin-inline-start:auto; }
     .message { color: var(--secondary-text-color); }
     .message:empty { display: none; }
     .message[data-error] { color: var(--error-color, #b62222); }
@@ -119,9 +134,25 @@ const layout = `
     .group-title { font-weight: 650; font-size: 15px; }
     .priority-explanation { font-size: 13px; white-space: pre-line; }
     .priority-list td:last-child { min-width: 180px; }
-    .rule-editor { margin-top: 16px; }
-    .rule-editor tbody th { min-width: 150px; }
-    .rule-editor .form-grid { grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); min-width: 250px; }
+    .priority-overview { margin:12px 0; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; }
+    .priority-overview ul { margin:10px 0 0; padding-inline-start:20px; }
+    .priority-overview li + li { margin-top:5px; }
+    .rule-editor { display:grid; gap:8px; margin-top:16px; }
+    .priority-rule-list.rule-editor { margin-top:0; }
+    .rule-card { border:1px solid var(--energy-line); border-radius:10px; padding:11px 12px; }
+    .rule-card summary { list-style:none; }
+    .rule-card summary::-webkit-details-marker { display:none; }
+    .rule-card summary:focus-visible { outline:2px solid var(--energy-accent); outline-offset:3px; }
+    .rule-title { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
+    .rule-title strong { flex:1 1 155px; }
+    .rule-points { font-size:12px; font-variant-numeric:tabular-nums; }
+    .rule-chevron { --mdc-icon-size:18px; }
+    .rule-card[open] .rule-chevron { transform:rotate(180deg); }
+    .rule-condition, .rule-scope { display:block; font-size:12px; font-weight:400; margin-top:4px; color:var(--secondary-text-color); }
+    .rule-card .form-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));
+      border-top:1px solid var(--energy-line); padding-top:10px; }
+    .rule-switches { display:flex; flex-wrap:wrap; gap:5px; align-self:start; grid-column:1/-1; }
+    .rule-switches .action { padding:5px 8px; font-size:13px; }
 
     .tuning { scroll-margin-top: 72px; }
     .settings-page .tuning { grid-row: 1; }
@@ -154,21 +185,14 @@ const layout = `
     </nav>
   </header>
   <main class="overview-page">
-    <div class="overview"><h2>Přehled výkonu</h2>
+    <div class="overview"><h2>Energie domácnosti</h2><span class="regulation-state" data-field="control_state"></span>
     </div>
     <p class="message mode-message overview-status" role="status"></p>
     <smart-energy-cockpit></smart-energy-cockpit>
     <smart-energy-appliances id="outlets" class="appliances"></smart-energy-appliances>
-    <nav class="section-links" aria-label="Sekce regulátoru">
-      <a class="action" href="#solar" data-section="solar">Solár a ATS</a>
-      <a class="action" href="/smart-energy/nastaveni/priority">Priority</a>
-      <a class="action" href="#vehicle" data-section="vehicle">Auto a wallbox</a>
-      <a class="action" href="#boiler" data-section="boiler">Bojler</a>
-      <a class="action" href="#outlets" data-section="outlets">Zásuvky</a>
-    </nav>
-    <div class="detail">
+    <dialog class="detail-dialog" data-detail="solar" aria-labelledby="solar-detail-title">
       <section class="card" id="solar">
-        <div class="panel-heading"><ha-icon icon="mdi:solar-power"></ha-icon><h2>Solár a ATS</h2></div>
+        <div class="panel-heading"><ha-icon icon="mdi:solar-power"></ha-icon><h2 id="solar-detail-title">Solár a ATS</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
         <dl>
           <div><dt>Odhad do nabití baterie</dt><dd data-field="eta"></dd></div>
           <div><dt>Poloha ATS</dt><dd data-field="ats_state"></dd></div>
@@ -177,25 +201,28 @@ const layout = `
           <div><dt>Nízký tarif</dt><dd data-field="tariff"></dd></div>
         </dl>
         <div class="device-controls mode-buttons" role="group" aria-label="Režim ATS">
-          <button type="button" class="action" data-mode="control_source" data-enabled="true">Auto</button>
-          <button type="button" class="action" data-mode="control_source" data-enabled="false">Ručně</button>
+          <span class="hem-switch-row"><span>Automatické přepínání ATS</span>
+            <button type="button" class="hem-switch" role="switch" aria-label="Automatické přepínání ATS" aria-checked="false" data-mode="control_source">${switchFace}</button></span>
         </div>
         <div class="buttons mode-buttons" role="group" aria-label="Ruční volba zdroje">
-          <button type="button" class="action" data-command="ats_solar">FVE</button>
-          <button type="button" class="action" data-command="ats_grid">Síť</button>
+          <span class="hem-switch-row"><span>Napájení ze sítě</span>
+            <button type="button" class="hem-switch" role="switch" aria-label="Napájení ze sítě přes ATS"
+              aria-checked="false" data-command="ats_select">${switchFace}</button></span>
         </div>
         <p class="hint" data-field="ats_hint"></p>
         <p class="message ats-message" role="status"></p>
       </section>
+    </dialog>
+    <dialog class="detail-dialog" data-detail="vehicle" aria-labelledby="vehicle-detail-title">
       <section class="card vehicle-detail" id="vehicle">
-        <div class="panel-heading"><ha-icon icon="mdi:car-electric-outline"></ha-icon><h2>Auto a wallbox</h2></div>
+        <div class="panel-heading"><ha-icon icon="mdi:car-electric-outline"></ha-icon><h2 id="vehicle-detail-title">Auto a wallbox</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
         <div class="vehicle-columns"><div>
         <dl><div><dt>Kabel</dt><dd data-field="vehicle_connected"></dd></div>
           <div><dt>Nabití auta</dt><dd data-field="vehicle_soc"></dd></div>
           <div><dt>Klimatizace auta</dt><dd data-field="vehicle_climate"></dd></div></dl>
         <div class="device-controls mode-buttons" role="group" aria-label="Režim auta">
-          <button type="button" class="action" data-mode="control_vehicle" data-enabled="true">Auto</button>
-          <button type="button" class="action" data-mode="control_vehicle" data-enabled="false">Ručně</button>
+          <span class="hem-switch-row"><span>Pravidla vozidla</span>
+            <button type="button" class="hem-switch" role="switch" aria-label="Pravidla vozidla" aria-checked="false" data-mode="control_vehicle">${switchFace}</button></span>
         </div>
         <div class="device-controls">
           <h3>Příprava vozidla před jízdou</h3>
@@ -228,12 +255,8 @@ const layout = `
         <div class="device-controls">
           <h3>Ovládání nabíječky</h3>
           <div class="mode-buttons" role="group" aria-label="Režim wallboxu">
-            <button type="button" class="action" data-mode="control_ev" data-enabled="true">Auto</button>
-            <button type="button" class="action" data-mode="control_ev" data-enabled="false">Ručně</button>
-          </div>
-          <div class="buttons">
-            <button type="button" class="action" data-command="solar_mode">Solární nabíjení</button>
-            <button type="button" class="action" data-command="night_mode">Nízký tarif</button>
+            <span class="hem-switch-row"><span>Automatika wallboxu</span>
+            <button type="button" class="hem-switch" role="switch" aria-label="Automatika wallboxu" aria-checked="false" data-mode="control_ev">${switchFace}</button></span>
           </div>
           <div class="buttons">
             <label>Ruční proud (A) <input class="charge-amps" type="number" step="1" min="6" required></label>
@@ -249,6 +272,8 @@ const layout = `
         </div>
         </div></div>
       </section>
+    </dialog>
+    <div class="detail overview-details">
       <smart-energy-boiler id="boiler">
         <dl>
           <div><dt>Preset termostatu</dt><dd data-field="boiler_preset"></dd></div>
@@ -260,8 +285,8 @@ const layout = `
         <div class="device-controls">
           <h3>Ovládání bojleru</h3>
           <div class="mode-buttons" role="group" aria-label="Režim bojleru">
-            <button type="button" class="action" data-mode="control_boiler" data-enabled="true">Auto</button>
-            <button type="button" class="action" data-mode="control_boiler" data-enabled="false">Ručně</button>
+            <span class="hem-switch-row"><span>Automatika bojleru</span>
+            <button type="button" class="hem-switch" role="switch" aria-label="Automatika bojleru" aria-checked="false" data-mode="control_boiler">${switchFace}</button></span>
           </div>
           <div class="buttons">
             <label>Preset bojleru <select class="boiler-choice" required></select></label>
@@ -289,8 +314,8 @@ const layout = `
           <p class="hint">Pasivní režim sleduje a počítá. Aktivní režim povolí ovládání podle nastavení spotřebičů.</p>
         </div>
         <div class="mode-buttons" role="group" aria-label="Zásahy integrace">
-          <button type="button" class="action" data-mode="interventions_active" data-enabled="false">Pasivní</button>
-          <button type="button" class="action" data-mode="interventions_active" data-enabled="true">Aktivní</button>
+          <span class="hem-switch-row"><span>Aktivní řízení HEM</span>
+            <button type="button" class="hem-switch" role="switch" aria-label="Aktivní řízení HEM" aria-checked="false" data-mode="interventions_active">${switchFace}</button></span>
         </div>
       </div>
       <p class="message global-mode-message" role="status"></p>
@@ -350,20 +375,22 @@ const layout = `
       <section class="card full tuning" data-settings-view="priority limity spotrebice">
         <h2 class="settings-title">Priority a reakce</h2>
         <div data-settings-view="priority">
-          <p class="hint">Aktuální priorita je základ + body za platná pravidla v rozsahu −3 až +3. Vyšší číslo má přednost. Při shodě rozhodne běžící zátěž, základní priorita a doba čekání.</p>
-          <div class="table-wrap priority-list">
-            <table><thead><tr><th>Spotřebič</th><th>Základ</th><th>Aktuální</th><th>Platná pravidla a stav</th></tr></thead>
-              <tbody class="priority-rows"></tbody></table>
-          </div>
-          <div class="table-wrap">
-            <table><thead><tr><th>Situace</th><th>Reakce regulátoru</th></tr></thead><tbody>
-              <tr><td>Překročený limit nebo porucha měniče</td><td>Omezení odběru a odstavení dostupných zátěží na EPS. Opětovný start po stabilním poklesu pod limit minus rezerva.</td></tr>
-              <tr><td>Neznámý alarm nebo chybějící EPS</td><td>Čeká s novým startem a zvyšováním odběru na EPS.</td></tr>
-              <tr><td>Přepínání nebo neznámá poloha ATS</td><td>Wallbox čeká na potvrzený a ustálený zdroj.</td></tr>
-              <tr><td>Nedostatek solárního přebytku</td><td>Uvolní výkon od nižší aktuální priority mezi spotřebiči se zápornou základní prioritou.</td></tr>
-              <tr><td>Ochrana domácí baterie</td><td>Řídí ji měnič. HEM zobrazuje stav nabití a tok energie.</td></tr>
-            </tbody></table>
-          </div>
+          <p class="hint"><strong>Vyšší číslo má přednost.</strong> Při shodě má přednost běžící zátěž, potom vyšší základní priorita a delší čekání.</p>
+          <details class="priority-overview">
+            <summary>Co má přednost před body</summary>
+            <ul>
+              <li><strong>Přetížení EPS nebo porucha měniče.</strong> HEM může omezit řízené zátěže. Obnova čeká, až odběr stabilně klesne pod limit s rezervou.</li>
+              <li><strong>Chybějící údaje.</strong> Neznámý alarm nebo chybějící měření EPS pozdrží start. Wallbox čeká také na potvrzený a ustálený zdroj.</li>
+              <li><strong>Málo solární energie.</strong> Při běžném nedostatku se výkon uvolňuje od nižší aktuální priority mezi zařízeními se zápornou základní prioritou.</li>
+            </ul>
+          </details>
+          <details class="priority-overview">
+            <summary>Pořadí spotřebičů a důvody</summary>
+            <div class="table-wrap priority-list">
+              <table><thead><tr><th>Spotřebič</th><th>Základ</th><th>Aktuální</th><th>Platná pravidla a stav</th></tr></thead>
+                <tbody class="priority-rows"></tbody></table>
+            </div>
+          </details>
         </div>
         <form class="tuning-form" hidden>
           <div class="tuning-fields"></div>
@@ -453,6 +480,7 @@ const settingGroups = [
     solar_max_a: "Maximální proud z FVE (A)",
     night_a: "Proud v nízkém tarifu (A)",
     vehicle_target_soc: "Cílový stav nabití vozidla (%)",
+    vehicle_battery_capacity_kwh: "Využitelná kapacita baterie auta (kWh, 0 = bez odhadu)",
     ev_indicator_w: "Rozsvícení od (W)",
     ev_indicator_hold_s: "Dosvit (s)",
   }, "spotrebice"],
@@ -471,13 +499,12 @@ const settingGroups = [
     priority_solar_enabled: "Započítat pravidlo",
     priority_solar_ev: "Wallbox", priority_solar_boiler: "Bojler", priority_solar_outlets: "Zásuvky a spínače",
     priority_solar_points: "Změna priority",
-    priority_solar_delay_s: "Potvrzení přebytku pro start (s)",
   }, "priority"],
   ["Malá rezerva EPS · zátěže na EPS", {
     priority_eps_enabled: "Započítat pravidlo",
     priority_eps_ev: "Wallbox", priority_eps_boiler: "Bojler", priority_eps_outlets: "Zásuvky a spínače",
     priority_eps_points: "Změna priority",
-    priority_eps_band_w: "Pásmo před provozním limitem (W)",
+    priority_eps_band_w: "Předstih před limitem EPS s rezervou (W)",
   }, "priority"],
   ["Nízký tarif · wallbox na síti", {
     priority_tariff_enabled: "Započítat pravidlo", priority_tariff_points: "Změna priority",
@@ -490,6 +517,14 @@ const settingGroups = [
     priority_departure_enabled: "Započítat pravidlo", priority_departure_points: "Změna priority",
   }, "priority"],
 ];
+const priorityConditions = {
+  solar: { describe: (value) => "Když dostupný výkon stačí spotřebiči alespoň " + value.priority_solar_delay_s + " s. U wallboxu musí být povolené nabíjení z FVE a potvrzený zdroj EPS." },
+  eps: { describe: (value) => "Když odběr EPS dosáhne " + quantity(value.inverter_limit_w - value.eps_reserve_w - value.priority_eps_band_w, "W") + ". U wallboxu platí při napájení z měniče." },
+  tariff: { describe: () => "Když je povolené nabíjení v nízkém tarifu, tarif je potvrzený a wallbox je na síti.", scope: "Wallbox" },
+  heat: { describe: (value) => "Když je voda pod " + quantity(value.priority_heat_below_c, "°C") + ".", scope: "Bojler" },
+  departure: { describe: () => "Když je nastavená příprava vozidla před odjezdem.", scope: "Wallbox" },
+};
+
 const inputRoles = {
   pv: "Výroba FVE",
   eps: "Odběr EPS",
@@ -520,7 +555,9 @@ const inputRoles = {
   boiler_energy_today: "Dnešní energie bojleru",
   grid_power: "Výkon na síťovém vstupu měniče (+ odběr, − dodávka)",
   house_bypass_power: "Příkon celého domu na síťovém bypassu",
-  inverter_bypass: "Vnitřní bypass měniče aktivní",
+  eps_voltage: "Výstupní napětí EPS měniče",
+  battery_charge_today: "Dnes nabito do domácí baterie",
+  battery_discharge_today: "Dnes vybito z domácí baterie",
   inverter_status: "Provozní stav měniče",
   grid_current_l2: "Proud sítě na druhé fázi wallboxu",
   grid_current_l3: "Proud sítě na třetí fázi wallboxu",
@@ -539,6 +576,7 @@ const auditActions = {
 };
 const auditOrigins = { automatic: "Automatika", manual: "Ruční povel", settings: "Nastavení" };
 const auditKeys = {
+  priority_solar_delay_s: "Doba stabilního přebytku (s)",
   ...Object.assign({}, ...settingGroups.map(([, fields]) => fields)),
   previous: "Původní entita", role: "Role", value: "Hodnota", preset_mode: "Preset",
   hvac_mode: "Režim", temperature: "Teplota", enabled: "Automatické řízení", priority: "Priorita",
@@ -597,7 +635,27 @@ function prioritySummary(details, fallback) {
   return details ? priorityLabel(details.base) + " → " + priorityLabel(details.score) : priorityLabel(fallback);
 }
 
-function toggleButtons(container, caption, input, labels = ["Vypnuto", "Zapnuto"], values = [false, true], onChange) {
+function toggleButtons(container, caption, input, labels, values, onChange) {
+  if (!labels) {
+    const title = document.createElement("span");
+    title.textContent = caption;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "hem-switch";
+    button.setAttribute("role", "switch");
+    button.setAttribute("aria-label", caption);
+    button.innerHTML = switchFace;
+    input.type = "hidden";
+    const select = (value) => {
+      input.value = String(value);
+      setSwitchState(button, value);
+    };
+    button.addEventListener("click", () => { select(input.value !== "true"); onChange?.(); });
+    container.classList.add("hem-switch-row");
+    container.append(title, input, button);
+    select(false);
+    return { input, select };
+  }
   const title = document.createElement("span");
   title.className = "group-title";
   title.textContent = caption;
@@ -632,6 +690,20 @@ class SmartEnergyPanel extends HTMLElement {
       Array.from(root.querySelectorAll("[data-field]"), (el) => [el.dataset.field, el])
     );
     this.cockpit = root.querySelector("smart-energy-cockpit");
+    for (const card of this.cockpit.shadowRoot.querySelectorAll("smart-energy-solar, smart-energy-vehicle")) {
+      card.setAttribute("panel-controls", "");
+    }
+    const detailDialogs = new Map([...root.querySelectorAll(".detail-dialog")].map((dialog) => [dialog.dataset.detail, dialog]));
+    for (const dialog of detailDialogs.values()) {
+      dialog.querySelector(".dialog-close").addEventListener("click", () => dialog.close());
+    }
+    this.cockpit.addEventListener("hem-open-detail", (event) => {
+      const dialog = detailDialogs.get(event.detail);
+      if (dialog && !dialog.open) dialog.showModal();
+    });
+    this.cockpit.addEventListener("hem-charge-profile", (event) => {
+      this.sendDeviceCommand("charge_profile_" + event.detail);
+    });
     this.appliances = root.querySelector("smart-energy-appliances");
     this.appliances.changeOutletMode = (entity, mode) => this.setOutletMode(entity, mode, true);
     this.boilerCard = root.querySelector("smart-energy-boiler");
@@ -649,10 +721,6 @@ class SmartEnergyPanel extends HTMLElement {
     this.modeButtons.forEach((button) => button.addEventListener("click", () => this.setMode(button)));
     this.departureStart.addEventListener("click", () => this.setDeparture(Number(this.departureMinutes.value)));
     this.departureStop.addEventListener("click", () => this.setDeparture(0));
-    root.querySelectorAll("[data-section]").forEach((link) => link.addEventListener("click", (event) => {
-      event.preventDefault();
-      root.getElementById(link.dataset.section).scrollIntoView({ block: "start" });
-    }));
     this.outletTables = [root.querySelector(".settings-outlets")];
     this.sorts = this.outletTables.map(() => ({ key: "priority", direction: -1 }));
     const keys = ["name", "priority", "watts", "measured_w", "on", "target", "mode"];
@@ -949,9 +1017,24 @@ class SmartEnergyPanel extends HTMLElement {
     this.controlSnapshot = values;
     const previouslyOpen = new Set([...this.tuningFields.querySelectorAll("details[open]")].map((item) => item.dataset.title));
     const rules = document.createElement("div");
-    rules.className = "table-wrap rule-editor";
+    rules.className = "rule-editor";
     rules.dataset.settingsView = "priority";
-    rules.innerHTML = "<table><thead><tr><th>Podmínka a zařízení</th><th>Body a nastavení</th></tr></thead><tbody></tbody></table>";
+    rules.innerHTML = '<div class="priority-strategy"><h3>Způsob přidělování přebytků</h3><div class="priority-strategy-toggle"></div><p class="hint strategy-description"></p><div class="form-grid"><label>Doba stabilního přebytku pro start zásuvky (s)<input name="priority_solar_delay_s" type="number" step="1" required></label></div></div><div class="priority-rule-list rule-editor"><h3>Pravidla pro změnu priority</h3></div>';
+    const ruleList = rules.querySelector(".priority-rule-list");
+    const delayInput = rules.querySelector('[name="priority_solar_delay_s"]');
+    [delayInput.min, delayInput.max] = ranges.priority_solar_delay_s;
+    delayInput.value = values.priority_solar_delay_s;
+    const strategyInput = Object.assign(document.createElement("input"), { name: "priority_fixed_order" });
+    const describeStrategy = () => {
+      const fixed = strategyInput.value === "true";
+      ruleList.hidden = fixed;
+      rules.querySelector(".strategy-description").textContent = fixed
+        ? "Přebytky dostane přednostně spotřebič s vyšší základní prioritou, pokud je dost výkonu na jeho spuštění."
+        : "Platná pravidla přičítají nebo odečítají body. Aktuální priorita zůstává mezi −3 a +3.";
+    };
+    toggleButtons(rules.querySelector(".priority-strategy-toggle"), "Pevné pořadí", strategyInput,
+      null, null, describeStrategy).select(values.priority_fixed_order ?? false);
+    describeStrategy();
     const sections = settingGroups.flatMap(([title, entries, view]) => {
       const group = document.createElement(view === "spotrebice" ? "details" : "div");
       group.className = "settings-group rule-group";
@@ -962,13 +1045,17 @@ class SmartEnergyPanel extends HTMLElement {
       heading.textContent = title;
       const fields = document.createElement("div");
       fields.className = "form-grid";
+      const ruleToggles = document.createElement("div");
+      ruleToggles.className = "rule-switches";
+      if (view === "priority") fields.append(ruleToggles);
       for (const [key, title] of Object.entries(entries)) {
         const value = values[key];
         if (typeof value === "boolean") {
           const container = document.createElement("div");
           const input = Object.assign(document.createElement("input"), { name: key });
-          toggleButtons(container, title, input).select(value);
-          fields.append(container);
+          const caption = view === "priority" && key.endsWith("_enabled") ? "Použít pravidlo" : title;
+          toggleButtons(container, caption, input, null, null, () => fields.dispatchEvent(new Event("input"))).select(value);
+          (view === "priority" ? ruleToggles : fields).append(container);
           continue;
         }
         const label = document.createElement("label");
@@ -999,12 +1086,33 @@ class SmartEnergyPanel extends HTMLElement {
         fields.append(label);
       }
       if (view === "priority") {
-        const row = rules.querySelector("tbody").insertRow();
-        const header = document.createElement("th");
-        header.scope = "row";
-        header.textContent = title;
-        row.append(header);
-        row.insertCell().append(fields);
+        const prefix = Object.keys(entries)[0].replace(/_enabled$/, "");
+        const info = priorityConditions[prefix.slice("priority_".length)];
+        const rule = document.createElement("details");
+        rule.className = "rule-card";
+        rule.dataset.title = title;
+        rule.open = previouslyOpen.has(title);
+        const summary = document.createElement("summary");
+        summary.innerHTML = '<span class="rule-title"><strong></strong><span class="rule-points"></span><ha-icon class="rule-chevron" icon="mdi:chevron-down" aria-hidden="true"></ha-icon></span><span class="rule-condition"></span><span class="rule-scope"></span>';
+        summary.querySelector("strong").textContent = title.split(" · ")[0];
+        const renderSummary = () => {
+          const draft = { ...values, priority_solar_delay_s: delayInput.valueAsNumber };
+          for (const input of fields.querySelectorAll("input")) {
+            draft[input.name] = input.type === "hidden" ? input.value === "true" : input.valueAsNumber;
+          }
+          const points = draft[prefix + "_points"];
+          const scope = info.scope ?? Object.entries(entries).filter(([key]) =>
+            !key.endsWith("_enabled") && draft[key] === true).map(([, label]) => label).join(", ");
+          summary.querySelector(".rule-points").textContent = draft[prefix + "_enabled"]
+            ? priorityLabel(points) + " b." : "Vypnuto";
+          summary.querySelector(".rule-condition").textContent = info.describe(draft);
+          summary.querySelector(".rule-scope").textContent = scope || "Žádné vybrané zařízení";
+        };
+        fields.addEventListener("input", renderSummary);
+        if (prefix === "priority_solar") delayInput.addEventListener("input", renderSummary);
+        renderSummary();
+        rule.append(summary, fields);
+        ruleList.append(rule);
         return [];
       }
       group.append(heading, fields);
@@ -1042,14 +1150,15 @@ class SmartEnergyPanel extends HTMLElement {
 
   async sendDeviceCommand(command) {
     if (this.commandPending) return;
+    const profile = command.startsWith("charge_profile_");
     const message = command.startsWith("ats_") ? this.atsMessage :
       command.startsWith("boiler_") ? this.boilerMessage : this.evMessage;
     const entities = this.entities;
-    const states = this.currentHass.states;
     let value;
-    if (command === "ats_solar" || command === "ats_grid") {
-      value = command === "ats_solar";
-      command = "ats_select";
+    if (command === "ats_select") {
+      const ats = this.deviceButtons.find((button) => button.dataset.command === "ats_select");
+      if (ats.disabled) return;
+      value = ats.getAttribute("aria-checked") === "true";
     } else if (command === "boiler_temperature") {
       if (!this.boilerTemperature.reportValidity()) return;
       value = this.boilerTemperature.valueAsNumber;
@@ -1062,19 +1171,20 @@ class SmartEnergyPanel extends HTMLElement {
     } else if (command === "boiler_preset") {
       if (!this.boilerChoice.reportValidity()) return;
       value = this.boilerChoice.value;
-    } else if (command === "solar_mode" || command === "night_mode") {
-      const id = command === "solar_mode" ? entities.solar_enabled : entities.night_enabled;
-      value = states[id]?.state === "off";
     }
     this.commandPending = true;
     this.queueUpdate();
-    this.report(message, "Odesílám povel…");
+    if (profile) this.chargeProfileMessage = "Přepínám režim…";
+    else this.report(message, "Odesílám povel…");
     try {
       const data = value === undefined ? { command, mapping: entities } : { command, value, mapping: entities };
       await this.callSettings("smart_energy/device/command", data);
-      this.report(message, "Povel byl odeslán.");
+      if (profile) this.chargeProfileMessage = "";
+      else this.report(message, "Povel byl odeslán.");
     } catch (err) {
-      this.report(message, err.message || "Povel se nepodařilo odeslat.", true);
+      const reason = err.message || "Povel se nepodařilo odeslat.";
+      if (profile) this.chargeProfileMessage = reason;
+      else this.report(message, reason, true);
     } finally {
       this.commandPending = false;
       this.queueUpdate();
@@ -1082,12 +1192,12 @@ class SmartEnergyPanel extends HTMLElement {
   }
 
   async setMode(button) {
-    if (this.modeBusy || button.getAttribute("aria-pressed") === "true") return;
+    if (this.modeBusy || button.disabled) return;
     const message = button.dataset.mode === "interventions_active" ? this.globalModeMessage : this.modeMessage;
     this.modeBusy = true;
     this.queueUpdate();
     try {
-      await this.callSettings("smart_energy/mode/set", { key: button.dataset.mode, enabled: button.dataset.enabled === "true" });
+      await this.callSettings("smart_energy/mode/set", { key: button.dataset.mode, enabled: button.getAttribute("aria-checked") !== "true" });
       this.controlSnapshot = null;
       this.report(message, "");
     } catch (err) {
@@ -1158,21 +1268,15 @@ class SmartEnergyPanel extends HTMLElement {
     }
     const active = ev.interventions_active === true;
     const preparing = ev.departure_until != null;
-    const solar = states[entities.solar_enabled]?.state;
-    const night = states[entities.night_enabled]?.state;
     for (const button of this.deviceButtons) {
       const command = button.dataset.command;
-      const evCommand = command.startsWith("ev_") || command.endsWith("_mode");
+      const evCommand = command.startsWith("ev_");
       const disabled = !active || !this.entitySettings || this.commandPending || (preparing && evCommand);
-      const helper = command === "solar_mode" ? solar : command === "night_mode" ? night : null;
       if (command.startsWith("ats_")) {
-        const selected = ev.ats_confirmed && ev.actual_source === (command === "ats_solar" ? "FVE" : "síť");
+        const confirmed = ev.ats_confirmed && ["FVE", "síť"].includes(ev.actual_source);
         button.disabled = disabled || preparing || !ev.ats_manual_available || ev.modes?.control_ev
-          || ev.modes?.control_source || selected;
-        button.setAttribute("aria-pressed", String(selected));
-      } else if (command.endsWith("_mode")) {
-        button.setAttribute("aria-pressed", String(helper === "on"));
-        button.disabled = disabled || (helper !== "on" && helper !== "off");
+          || ev.modes?.control_source || !confirmed;
+        setSwitchState(button, confirmed && ev.actual_source === "síť");
       } else if (command.startsWith("ev_")) {
         button.disabled = disabled || ev.control_enabled === true;
       } else {
@@ -1187,7 +1291,7 @@ class SmartEnergyPanel extends HTMLElement {
     for (const button of this.modeButtons) {
       const current = button.dataset.mode === "interventions_active" ? ev.interventions_active : ev.modes?.[button.dataset.mode];
       button.disabled = this.modeBusy || current == null;
-      button.setAttribute("aria-pressed", String(current === (button.dataset.enabled === "true")));
+      setSwitchState(button, current);
     }
     this.departureStart.hidden = preparing;
     this.departureStop.hidden = !preparing;
@@ -1373,11 +1477,16 @@ class SmartEnergyPanel extends HTMLElement {
     const boiler = states[diagnostics.boiler]?.attributes ?? {};
     const outlets = states[diagnostics.outlets]?.attributes ?? {};
     const currentAndTarget = [ev.current_setpoint_a, ev.target_current_a].map((value) => quantity(value));
-    this.cockpit.readings = { ev, boiler, outlets };
+    this.cockpit.readings = { ev, chargeProfiles: {
+      available: Boolean(this.entitySettings), pending: this.commandPending,
+      solar: states[entities.solar_enabled]?.state, night: states[entities.night_enabled]?.state,
+      message: this.chargeProfileMessage,
+    } };
     this.appliances.hass = this.currentHass;
-    const outletDecision = ev.inverter_alarm_status === "unknown" && (ev.inverter_alarm_code != null || ev.inverter_alarm_text != null)
-      ? "Nepotvrzený stav měniče · " + [...new Set([ev.inverter_alarm_code, ev.inverter_alarm_text].filter(Boolean))].join(" · ")
-      : outlets.reason ?? "";
+    const outletDecision = ev.inverter_alarm_status === "fault"
+      ? "Porucha měniče omezuje automatické řízení."
+      : ev.inverter_alarm_status === "unknown"
+        ? "Dokud HEM neověří stav měniče, nové spotřebiče z FVE nespustí." : "";
     this.appliances.readings = { ev, boiler, outlets, states, outletDecision, powerEntities: { ev: entities.ev_power, boiler: entities.boiler_power } };
     this.boilerCard.readings = { boiler, states, powerEntities: { thermostat: entities.boiler } };
     const until = ev.departure_until;
@@ -1387,6 +1496,8 @@ class SmartEnergyPanel extends HTMLElement {
       : ev.vehicle_connected !== true ? "Připoj auto k wallboxu." : !ev.actual_source ? "Zdroj napájení není potvrzený." : "";
 
     const values = {
+      control_state: ev.interventions_active === true ? "Řízení aktivní" :
+        ev.interventions_active === false ? "Pasivní dohled" : "Čeká na data",
       eta: quantity(ev.battery_eta_min, "min"),
       ev_mode: stateLabel(states[diagnostics.ev]?.state, evModes),
       actual_source: ev.actual_source ?? "—",
@@ -1584,7 +1695,7 @@ class SmartEnergyPanel extends HTMLElement {
       ["Wallbox", ev.priority, ev.reason],
       ["Bojler", boiler.priority, boiler.reason],
       ...(outlets.outlets ?? []).map((item) => [this.outletLabel(item.entity), item.current_priority,
-        item.always_on ? "Vždy zapnuto" : !item.enabled ? "Ručně" : item.target_on ? "Cíl zapnout" : "Cíl vypnout"]),
+        item.always_on ? "Vždy zapnuto" : !item.enabled ? "Ručně" : item.protection_only ? "Jen ochrana EPS" : item.target_on ? "Cíl zapnout" : "Cíl vypnout"]),
     ].sort((a, b) => (b[1]?.score ?? -4) - (a[1]?.score ?? -4) || a[0].localeCompare(b[0], "cs"));
     const signature = JSON.stringify(entries);
     if (this.prioritySignature === signature) return;

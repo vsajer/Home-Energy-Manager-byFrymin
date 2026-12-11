@@ -398,14 +398,36 @@ class EnergyController:
                 raise ValueError("Pasivní režim pouze sleduje. Pro povely zapni aktivní režim.")
             if mapping is not None and mapping != self.entities:
                 raise ValueError("Přiřazení entit se změnilo. Zkontroluj aktuální zařízení a povel zopakuj.")
-            if self.departure and (command.startswith("ev_") or command in {"solar_mode", "night_mode", "ats_select"}):
+            if self.departure and (command.startswith(("ev_", "charge_profile_"))
+                                   or command in {"solar_mode", "night_mode", "ats_select"}):
                 raise ValueError("Povely wallboxu jsou během přípravy vozidla vyhrazené časovému oknu.")
+            if command in {"charge_profile_manual", "charge_profile_solar", "charge_profile_night"}:
+                await self._set_charge_profile(command, context)
+                return
             key, service, data = manual_service(self, command, value)
             if key == "source":
                 self._source_pending_until = monotonic() + SOURCE_SETTLE_SECONDS
                 self._idle_since = None
             if not await self._call(key, service, context=context, **data):
                 raise ValueError(self._errors.get(key, "Povel už byl odeslán. Zkontroluj stav zařízení."))
+
+    async def _set_charge_profile(self, command, context):
+        if command == "charge_profile_manual":
+            changes = {"control_ev": False, "control_source": False}
+        else:
+            helper = "solar_enabled" if command == "charge_profile_solar" else "night_enabled"
+            previous = self._flag(helper)
+            if previous is None:
+                raise ValueError("Přepínač tohoto režimu není dostupný.")
+            automatic = self.config["control_ev"] and self.config["control_vehicle"]
+            enabled = not previous if automatic else True
+            if previous != enabled and not await self._call(helper, "turn_on" if enabled else "turn_off", context=context):
+                raise ValueError(self._errors.get(helper, "Režim se nepodařilo přepnout."))
+            changes = {"control_ev": True, "control_vehicle": True}
+        options = {**self.entry.options, **changes}
+        if self.hass.config_entries.async_update_entry(self.entry, options=options):
+            self.apply_controls({**self.config, **changes})
+            self.audit.record("settings", "mode_change", details=changes)
 
     async def _evaluate(self):
         outlet_generation = self._outlet_generation
@@ -572,7 +594,10 @@ class EnergyController:
             "departure_session": data.session if window else None,
             "vehicle_connected": data.connected,
             "vehicle_charging": (data.status == "charging") if data.status is not None else None,
+            "vehicle_fault": data.status == "fault",
             "vehicle_soc": vehicle_soc,
+            "vehicle_target_soc": self.config["vehicle_target_soc"],
+            "vehicle_battery_capacity_kwh": self.config["vehicle_battery_capacity_kwh"],
             "inverter_alarm": inverter_alarm,
             "inverter_alarm_status": alarm,
             "inverter_alarm_code": self._value("inverter_alarm_code"),
@@ -586,7 +611,9 @@ class EnergyController:
             "ats_house_source": None if ats_house_position is None else (
                 "FVE" if ats_house_position == self.config["ats_feedback_on_is_solar"] else "síť"),
             "house_bypass_w": self._watts(self._state("house_bypass_power")),
-            "inverter_bypass_active": self._flag("inverter_bypass"),
+            "eps_voltage_v": self._measurement("eps_voltage", "voltage", fresh=True),
+            "battery_charge_today_kwh": self._energy_today("battery_charge_today"),
+            "battery_discharge_today_kwh": self._energy_today("battery_discharge_today"),
             "inverter_status": self._value("inverter_status"),
             "ats_command_solar": (self._flag("source") == self.config["ats_on_is_solar"]
                                   if self._flag("source") is not None else None),

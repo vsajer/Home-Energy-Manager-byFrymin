@@ -7,6 +7,7 @@ POWER_UNITS = {"W": 1, "kW": 1000, "MW": 1000000}
 QUANTITIES = {
     "power": {"label": "W, kW, MW", "classes": ("power",), "factors": POWER_UNITS},
     "current": {"label": "A, mA", "classes": ("current",), "factors": {"A": 1, "mA": .001}},
+    "voltage": {"label": "V, mV", "classes": ("voltage",), "factors": {"V": 1, "mV": .001}},
     "setpoint": {"label": "A", "classes": ("current",), "factors": {"A": 1}},
     "energy": {"label": "Wh, kWh, MWh", "classes": ("energy",), "factors": {"Wh": .001, "kWh": 1, "MWh": 1000}},
     "percent": {"label": "%", "classes": ("battery",), "factors": {"%": 1}},
@@ -16,7 +17,9 @@ ROLE_QUANTITIES = {
     **dict.fromkeys(("pv", "eps", "overload", "ev_power", "boiler_power", "battery_power", "grid_power",
                      "house_bypass_power"), "power"),
     **dict.fromkeys(("grid_current", "grid_current_l2", "grid_current_l3"), "current"),
-    **dict.fromkeys(("pv_energy_today", "ev_energy_today", "boiler_energy_today"), "energy"),
+    **dict.fromkeys(("pv_energy_today", "ev_energy_today", "boiler_energy_today",
+                     "battery_charge_today", "battery_discharge_today"), "energy"),
+    "eps_voltage": "voltage",
     "current": "setpoint", "eta": "duration", "soc": "percent", "ev_soc": "percent",
 }
 

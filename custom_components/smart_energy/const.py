@@ -1,7 +1,7 @@
 """Supported entity domains and defaults."""
 
 DOMAIN = "smart_energy"
-VERSION = "1.1.5"
+VERSION = "1.2.0"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
@@ -46,7 +46,9 @@ ENTITY_DOMAINS = {
     "boiler_energy_today": "sensor",
     "grid_power": "sensor",
     "house_bypass_power": "sensor",
-    "inverter_bypass": "binary_sensor",
+    "eps_voltage": "sensor",
+    "battery_charge_today": "sensor",
+    "battery_discharge_today": "sensor",
     "inverter_status": "sensor",
 }
 OPTIONAL_ENTITIES = frozenset(ENTITY_DOMAINS) - {"pv", "eps"}
@@ -60,6 +62,7 @@ CONTROL_DEFAULTS = {
     "has_battery": True,
     "control_boiler": False,
     "control_outlets": False,
+    "priority_fixed_order": False,
     "ev_priority": -1,
     "boiler_priority": -2,
     "boiler_w": 2000,
@@ -77,6 +80,7 @@ CONTROL_DEFAULTS = {
     "boiler_resume_w": 1500,
     "boiler_resume_s": 300,
     "vehicle_target_soc": 100,
+    "vehicle_battery_capacity_kwh": 0,
     "ev_indicator_w": 50,
     "ev_indicator_hold_s": 30,
     "boiler_indicator_w": 0,
@@ -113,6 +117,7 @@ CONTROL_RANGES = {
     "grid_limit_a": (0, 250), "eps_reserve_w": (0, 10000), "eps_recovery_s": (0, 1800),
     "boiler_limit_w": (500, 50000), "boiler_resume_w": (0, 50000), "boiler_resume_s": (10, 3600),
     "vehicle_target_soc": (1, 100),
+    "vehicle_battery_capacity_kwh": (0, 300),
     "ev_indicator_w": INDICATOR_W_RANGE, "boiler_indicator_w": INDICATOR_W_RANGE,
     "ev_indicator_hold_s": INDICATOR_HOLD_RANGE, "boiler_indicator_hold_s": INDICATOR_HOLD_RANGE,
     "priority_solar_delay_s": (0, 900),

@@ -2,9 +2,9 @@
 
 HEM je integrace pro Home Assistant pro řízení nabíjení elektromobilu, bojleru a zásuvek podle naměřeného přebytku z fotovoltaiky a odběru EPS. Pracuje s přiřazenými entitami Home Assistantu. Podpora zařízení závisí na dostupných měřeních a ovládání jeho integrace.
 
-## Aktualizace na 1.1.5
+## Aktualizace na 1.2.0
 
-Solární schéma má sjednocené buňky. Karta vozidla používá boční pohled. Karta bojleru ukazuje teplotu vody, stav, dnešní spotřebu a dobu ohřevu. Další údaje a ovládání v postranním panelu jsou po rozbalení karty. Pro aktualizaci dashboardových karet uprav verzi zdroje podle postupu níže.
+Dvoupolohové volby v HEM používají přepínače se zelenou polohou ON a černou OFF. V **Nastavení → Priority a reakce** lze zvolit **Pevné pořadí**. V tomto režimu rozhoduje základní priorita a dostupný výkon. Při vypnuté volbě se k základu dál přičítají body. Nastavení ochrany EPS, ATS a minimální časy zařízení platí v obou režimech. Při aktualizaci se ponechá dosavadní bodové řízení. Pro samostatné karty aktualizuj verzi zdroje podle postupu níže.
 
 ## Přechod z 0.7.x
 
@@ -19,7 +19,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.1.5` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.2.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card
@@ -50,14 +50,15 @@ type: custom:smart-energy-boiler-card
 
 ## Provoz
 
-- Schéma kreslí přímou větev **Síť → ATS → Dům** vedle trasy **Výstup EPS měniče → ATS → Dům**. Výkon síťové větve pochází z volitelného senzoru **Příkon celého domu na síťovém bypassu**. Pro zdroj domu se používá nezávislý snímač polohy ATS. Pro provozní informaci přiřaď senzor **Provozní stav měniče**. Vedle stavu karta zobrazuje dostupné hlášení měniče. Pro vnitřní bypass měniče přiřaď volitelný binární senzor **Vnitřní bypass měniče aktivní**. Pokud hodnota chybí, zobrazí se jako neověřená.
+- Schéma kreslí přímou větev **Síť → ATS → Dům** vedle trasy **Výstup EPS měniče → ATS → Dům**. Pokud chybí potvrzená poloha ATS, čerstvé **Výstupní napětí EPS měniče** pod 10 V označí síťovou větev jako odhad. Animace toku vyžaduje kladnou hodnotu ze senzoru **Příkon celého domu na síťovém bypassu**. Při řízení se používá nezávislý snímač polohy ATS. Pro provozní informaci přiřaď senzor **Provozní stav měniče**.
+- Schéma zobrazuje dnešní výrobu FVE a samostatné hodnoty nabití a vybití domácí baterie. Pro baterii přiřaď senzory **Dnes nabito do domácí baterie** a **Dnes vybito z domácí baterie**.
 - Budík EPS používá limit měniče a budík baterie měřené procento. Pro stupnici budíku FVE nastav rozsah ve W v nastavení Soláru a ATS. Karta vozidla vykreslí kabel podle senzoru připojení. Tok energie použije měřený příkon nebo stav nabíjení, pokud je příkon nedostupný.
 - Každá zásuvka má režimy **Ručně**, **Auto z FVE** a **Jen ochrana EPS**. V posledním režimu smí HEM zásuvku odstavit při překročení limitu EPS nebo poruše měniče, pokud je dům prokazatelně napájený z EPS a řízení zásuvek je aktivní. Zásuvku pak zapne uživatel. U priority +3 zůstávají volby řízení skryté.
 - Přepínač **Pasivní / Aktivní** je nahoře v Nastavení. Přehled dál ukazuje aktuální režim. U zásuvky s prioritou +3 jsou volby automatiky v editoru skryté.
 - Klimatizaci auta lze přiřadit jako entitu `climate` nebo `binary_sensor`. HEM zobrazuje stav. Měřicí role v panelu filtrují odpovídající veličinu podle jednotky a dostupné třídy zařízení.
 - U staršího měření zásuvky Přehled zobrazuje poslední hodnotu a její stáří. Pro automatické rozhodování dál platí kontrola čerstvosti.
 
-- V **Přehledu** najdeš kokpit, společnou kartu auta a wallboxu, solár s ATS, bojler a zásuvky. V **Nastavení → Spotřebiče** jsou samostatné skupiny pro wallbox, bojler a zásuvky. **Solár a ATS** obsahuje společné limity, ochranu EPS, přepínání a interpretaci alarmu. **Entity** slouží k přiřazení snímačů.
+- V **Přehledu** otevřeš podrobnosti kliknutím na horní kartu Soláru nebo wallboxu. V **Nastavení → Spotřebiče** jsou samostatné skupiny pro wallbox, bojler a zásuvky. **Solár a ATS** obsahuje společné limity, ochranu EPS, přepínání a interpretaci alarmu. **Entity** slouží k přiřazení snímačů.
 - **Priority a reakce** ukazují základní a aktuální prioritu, použité úpravy a důvod rozhodnutí. Stabilní přebytek, blízký limit EPS, nízký tarif, potřeba dohřevu a příprava před odjezdem mají nastavitelné body a vlastní spínače. Záporná základní priorita umožňuje odlehčení při běžném nedostatku přebytku. Ochrana EPS má přednost před pořadím. Zásuvka v režimu **Vždy zapnuto** je mimo řízení HEM, její skutečný stav a příkon se dál zobrazují.
 - Pro ochranu EPS nastav limit, rezervu a dobu stabilního návratu. Volitelně přiřaď číselný a textový senzor alarmu. Každý seznam kódů nebo přesných textů odděluj středníkem. Namapovaná porucha vyvolá ochranu, neznámý stav blokuje přidání zátěže na EPS. Ochranu domácí baterie zajišťuje měnič. K zobrazení směru toku baterie použij W nebo kW s kladnou hodnotou pro nabíjení. Kladný výkon sítě znamená odběr.
 - ATS vyžaduje nezávislý snímač skutečné polohy, ověřený význam obou poloh a ověřené hardwarové blokování zdrojů. Přepnutí čeká na klid wallboxu a potvrzení polohy. Pro ruční volbu zdroje nastav ATS i wallbox na **Ručně** a ukonči relaci. U systému bez ATS nastav pevný zdroj.

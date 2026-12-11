@@ -79,10 +79,12 @@ class PriorityScores:
                 self.waiting.setdefault(key, now)
             else:
                 self.waiting.pop(key, None)
-            changes = [{"rule": name, "label": RULE_NAMES[name], "points": config[f"priority_{name}_points"]}
-                       for name, applies in matches.items()
-                       if eligible and applies and config[f"priority_{name}_enabled"]
-                       and config[f"priority_{name}_points"]]
+            changes = []
+            if not config.get("priority_fixed_order"):
+                changes = [{"rule": name, "label": RULE_NAMES[name], "points": config[f"priority_{name}_points"]}
+                           for name, applies in matches.items()
+                           if eligible and applies and config[f"priority_{name}_enabled"]
+                           and config[f"priority_{name}_points"]]
             score = max(-3, min(3, base + sum(change["points"] for change in changes)))
             results[key] = {"base": base, "score": score if eligible else None, "changes": changes,
                             "waiting_s": int(now - self.waiting.get(key, now))}

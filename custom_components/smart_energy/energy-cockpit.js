@@ -25,14 +25,55 @@ function updateGauge(root, id, value, max) {
   arc.style.setProperty("--filled", ratio);
 }
 
+export const switchStyles = `
+  button.hem-switch { position:relative; isolation:isolate; display:inline-block; box-sizing:border-box; flex:none;
+    width:92px; height:40px; padding:0; border:1px solid #536173; border-bottom-color:#778597;
+    border-radius:24px; color:#f3f5f8; background:linear-gradient(180deg,#050708,#111518 58%,#20262b);
+    box-shadow:inset 0 4px 8px #000b,inset 0 -1px 0 #c1e0f433,0 3px 7px #04080f70;
+    font:700 11px system-ui,sans-serif; letter-spacing:.075em; cursor:pointer; }
+  button.hem-switch[aria-checked="true"] { border-color:#57b584; border-bottom-color:#8adcaa;
+    background:linear-gradient(180deg,#075431,#147747 56%,#208657);
+    box-shadow:inset 0 4px 8px #022617a6,inset 0 -1px 0 #d3ffe667,0 3px 9px #04080f70,0 0 13px #40dc8a35; }
+  button.hem-switch::before { content:""; position:absolute; inset-block-start:5px; inset-inline-start:5px;
+    width:28px; height:28px; border-radius:50%;
+    background:radial-gradient(circle at 34% 23%,#fff,#eff6fb 26%,#c6d3e1 69%,#91a7bc);
+    box-shadow:inset 0 1px 1px #fff,inset 0 -2px 3px #34485c66,0 3px 6px #000b; transition:transform 190ms ease; }
+  button.hem-switch[aria-checked="true"]::before { transform:translateX(52px); }
+  button.hem-switch:dir(rtl)[aria-checked="true"]::before { transform:translateX(-52px); }
+  .hem-switch-state { position:absolute; inset-block:0; inset-inline-end:11px; display:grid; align-items:center;
+    text-shadow:0 1px 2px #0008; }
+  button.hem-switch[aria-checked="true"] .hem-switch-state { inset-inline:12px auto; }
+  button.hem-switch:focus-visible { outline:2px solid #6acfa5; outline-offset:3px; }
+  button.hem-switch:disabled { opacity:.5; cursor:default; }
+  .hem-switch-row { display:flex; flex-wrap:wrap; align-items:center; gap:7px 10px; }
+  .hem-switch-row > span { min-width:0; }
+  @media (prefers-reduced-motion: reduce) { button.hem-switch::before { transition:none; } }
+`;
+
+export function setSwitchState(button, enabled) {
+  button.setAttribute("aria-checked", String(enabled === true));
+  button.querySelector(".hem-switch-state").textContent = enabled === true ? "ON" : "OFF";
+}
+
+export const switchFace = '<span class="hem-switch-state" aria-hidden="true">OFF</span>';
+
 const cardSurface = `
+  ${switchStyles}
   :host { display:block; min-width:0; color:#eaf5ff; container-type:inline-size; }
   *, *::before { box-sizing:border-box; }
-  .card { padding:clamp(12px,3cqi,23px); border:1px solid #3b536b; border-radius:20px; overflow:hidden;
-    background:radial-gradient(ellipse at 42% 0%, #243e54, #142435 48%, #101a28);
+  .card { padding:clamp(12px,3cqi,23px); border:1px solid #395c58; border-radius:16px; overflow:hidden;
+    background:radial-gradient(ellipse at 42% 0%, #223d3c, #172c31 48%, #13242b);
     box-shadow:inset 0 1px 0 #b5d7ff32, 0 8px 18px #07131d60; }
   header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px 12px; }
   h2 { margin:0; font-size:17px; }
+  .card-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .card-button { font:inherit; font-size:12px; color:#e7f2ff; background:#1b344c; border:1px solid #55748d;
+    border-radius:8px; padding:5px 8px; cursor:pointer; }
+  .card-button:disabled { opacity:.55; cursor:default; }
+  .card-button[aria-pressed="true"] { background:#16794c; font-weight:650; }
+  .card-button:focus-visible { outline:2px solid #a9e3ff; outline-offset:2px; }
+  :host(:not([panel-controls])) .open-detail, :host(:not([panel-controls])) .charge-profiles { display:none; }
+  :host([panel-controls]) .card { cursor:pointer; }
   small, .secondary { color:#b8cbdc; font-size:11px; }
   strong { font-variant-numeric:tabular-nums; }
   ha-icon { color:var(--tone,#a5d6ff); --mdc-icon-size:24px; }
@@ -46,6 +87,16 @@ const cardSurface = `
   .dial ha-icon { --mdc-icon-size:19px; margin-top:5px; }
   @media (prefers-reduced-motion: reduce) { .dial .needle { transition:none; } }
 `;
+
+function bindCardDetail(element, name) {
+  const card = element.shadowRoot.querySelector(".card");
+  card.addEventListener("click", (event) => {
+    if (!element.hasAttribute("panel-controls")) return;
+    const button = event.composedPath().find((node) => node instanceof HTMLButtonElement);
+    if (button && !button.classList.contains("open-detail")) return;
+    element.dispatchEvent(new CustomEvent("hem-open-detail", { detail:name, bubbles:true, composed:true }));
+  });
+}
 
 function updateFields(root, values) {
   for (const field of root.querySelectorAll("[data-field]")) {
@@ -79,13 +130,12 @@ class SmartEnergySolar extends HTMLElement {
       .circuit g { --flow:#85deff; }
       .circuit g[data-wire="pv"], .circuit g[data-wire="battery"] { --flow:#bcf08b; }
       .circuit g[data-wire^="bypass"] { --flow:#ffd38b; }
-      .circuit g[data-wire="internal"] { --flow:#c7a5ff; }
       .pulse { visibility:hidden; stroke:var(--flow); stroke-width:3; stroke-dasharray:3 10; }
       g[data-direction] .track { stroke:var(--flow); opacity:.58; }
       g[data-direction] .pulse { visibility:visible; animation:flow .95s linear infinite; }
       g[data-direction="reverse"] .pulse { animation-direction:reverse; }
       g[data-selected]:not([data-direction]) .track { stroke:#dbc08e; }
-      g[data-wire^="bypass"] .track, g[data-wire="internal"] .track { stroke-dasharray:4 4; }
+      g[data-wire^="bypass"] .track { stroke-dasharray:4 4; }
       @keyframes flow { to { stroke-dashoffset:-26; } }
       .node { position:absolute; left:var(--x); top:var(--y); transform:translate(-50%,-50%);
         width:28%; height:96px; padding:5px 4px; display:grid; justify-items:center; align-content:center;
@@ -108,21 +158,20 @@ class SmartEnergySolar extends HTMLElement {
       .ats { --x:81%; --y:50%; --tone:#ffd38b; }
       .house { --x:81%; --y:84%; --tone:#9edbff; }
       .house[data-grid] { --tone:#ffd38b; }
-      .now { margin:8px 0 0; color:#d5e7f8; font-size:12px; line-height:1.35; }
       .bypass-label { position:absolute; left:83%; width:15%; top:29%; color:#ffdaa4;
         background:#1b2c3b; border-radius:4px; padding:2px 3px; font-size:9px; }
-      .inverter[data-internal] { border-color:#c7a5ff; }
-      .inverter[data-internal] small { color:#e1cfff; }
       .inverter-status { color:#d5ecff; font-weight:650; overflow-wrap:anywhere; }
       .inverter-alarm { color:#ffd59e; overflow-wrap:anywhere; }
-      .inverter[data-alarm="fault"] { border-color:#ffae84; }
+      .inverter[data-alarm="fault"] .inverter-status, .inverter[data-alarm="fault"] .inverter-alarm { color:#ffb194; }
+      .battery-daily { display:flex; flex-wrap:wrap; justify-content:center; gap:0 4px; }
+      .battery-daily small { color:#c6e8cb; }
       .house .eps-detail { color:#baddf3; font-variant-numeric:tabular-nums; }
       .house .eps-detail:empty { display:none; }
       .card[data-warning] .house .eps-detail { color:#ffc084; }
       @media (prefers-reduced-motion: reduce) { g[data-direction] .pulse { animation:none; } }
       </style><section class="card" aria-label="Solár, měnič a ATS">
-      <header><h2>Solár, měnič a ATS</h2><span class="secondary" data-field="mode"></span></header>
-      <p class="now" data-field="now"></p>
+      <header><h2>Solár, měnič a ATS</h2><div class="card-actions"><span class="secondary" data-field="mode"></span>
+        <button type="button" class="card-button open-detail" aria-haspopup="dialog">Detail</button></div></header>
       <div class="diagram" role="group" aria-label="Toky energie v domě">
         <svg class="circuit" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           ${wire("pv","M19 22 V41 Q19 50 27 50 H38")}
@@ -133,7 +182,6 @@ class SmartEnergySolar extends HTMLElement {
           ${wire("house","M81 54 V81")}
           ${wire("bypass-in","M81 22 V43")}
           ${wire("bypass-out","M81 54 V81")}
-          ${wire("internal","M77 21 H57 Q53 21 53 27 V40")}
         </svg>
         <div class="node pv">${gauge("pv", "mdi:solar-power-variant")}
           <span>FVE</span><strong data-field="pv"></strong><small data-field="pv-today"></small></div>
@@ -141,18 +189,21 @@ class SmartEnergySolar extends HTMLElement {
           <span>Síť</span><strong data-field="grid"></strong><small data-field="grid-detail"></small></div>
         <div class="node inverter"><ha-icon icon="mdi:solar-power" aria-hidden="true"></ha-icon>
           <span>Měnič</span><small class="inverter-status" data-field="inverter-status"></small>
-          <small class="inverter-alarm" data-field="inverter-alarm"></small><small data-field="internal"></small></div>
+          <small class="inverter-alarm" data-field="inverter-alarm"></small></div>
         <div class="node ats"><ha-icon icon="mdi:electric-switch" aria-hidden="true"></ha-icon>
           <span>ATS</span><small data-field="ats"></small></div>
         <span class="bypass-label">Bypass domu</span>
         <div class="node battery">${gauge("battery", "mdi:battery-unknown")}
-          <span>Baterie</span><strong data-field="soc"></strong><small data-field="battery"></small></div>
+          <span>Baterie</span><strong data-field="soc"></strong><small data-field="battery"></small>
+          <div class="battery-daily"><small title="Dnes do baterie" data-field="battery-plus"></small>
+          <small title="Dnes z baterie" data-field="battery-minus"></small></div></div>
         <div class="node house">${gauge("house", "mdi:home-lightning-bolt-outline")}
           <span>Dům</span><strong data-field="house"></strong><small data-field="house-source"></small>
           <small class="eps-detail" data-field="eps"></small>
           <small class="eps-detail" data-field="limit"></small></div>
       </div>
       </section>`;
+    bindCardDetail(this, "solar");
     this.wires = Object.fromEntries([...root.querySelectorAll("[data-wire]")].map((item) => [item.dataset.wire, item]));
   }
 
@@ -160,23 +211,23 @@ class SmartEnergySolar extends HTMLElement {
     const data = ev ?? {};
     const root = this.shadowRoot;
     const { eps_w: eps, eps_limit_w: limit, pv_w: pv, battery_power_w: battery, grid_power_w: grid,
-      house_bypass_w: bypass, inverter_bypass_active: internal } = data;
+      house_bypass_w: bypass, eps_voltage_v: voltage } = data;
     const position = data.ats_house_source ?? (data.ats_confirmed ? data.actual_source : null);
-    const fromGrid = position === "síť";
+    const inferredGrid = !position && data.ats_has_relay === true && Number.isFinite(voltage) && voltage >= 0 && voltage < 10;
+    const fromGrid = position === "síť" || inferredGrid;
     const fromInverter = position === "FVE" || (!data.ats_has_relay && data.actual_source === "FVE" && !position);
     const houseWatts = fromGrid ? bypass : fromInverter ? eps : null;
     const hasLoad = Number.isFinite(eps) && Number.isFinite(limit) && limit > 0;
     const warning = data.inverter_alarm === true || (hasLoad && eps >= limit - (data.eps_reserve_w ?? 0));
     const directions = {
       pv: pv > 0 && "forward",
-      grid: internal !== true && (grid > 0 ? "forward" : grid < 0 && "reverse"),
+      grid: grid > 0 ? "forward" : grid < 0 && "reverse",
       battery: battery > 0 ? "forward" : battery < 0 && "reverse",
       eps: fromInverter && eps > 0 && "forward",
       "eps-direct": fromInverter && eps > 0 && "forward",
       house: fromInverter && eps > 0 && "forward",
       "bypass-in": fromGrid && bypass > 0 && "forward",
       "bypass-out": fromGrid && bypass > 0 && "forward",
-      internal: internal === true && grid > 0 && eps > 0 && "forward",
     };
     for (const [id, direction] of Object.entries(directions)) {
       if (direction) this.wires[id].dataset.direction = direction;
@@ -188,14 +239,12 @@ class SmartEnergySolar extends HTMLElement {
       this.wires[id].style.display = showAts ? "" : "none";
       this.wires[id].toggleAttribute("data-selected", fromGrid);
     }
-    this.wires["internal"].toggleAttribute("data-selected", internal === true);
     this.wires.house.style.display = showAts && !fromGrid ? "" : "none";
     this.wires.eps.style.display = showAts ? "" : "none";
     this.wires["eps-direct"].style.display = showAts ? "none" : "";
     this.wires["bypass-out"].style.display = showAts && fromGrid ? "" : "none";
     root.querySelector(".house").toggleAttribute("data-grid", fromGrid);
     const inverter = root.querySelector(".inverter");
-    inverter.toggleAttribute("data-internal", internal === true);
     inverter.dataset.alarm = data.inverter_alarm_status ?? "";
     const alarmLabel = { fault:"Porucha", warning:"Varování", normal:"Bez alarmu",
       unknown:"Alarm neověřený" }[data.inverter_alarm_status] ?? "";
@@ -209,24 +258,23 @@ class SmartEnergySolar extends HTMLElement {
     inverter.querySelector(".inverter-status").title = data.inverter_status || alarmLabel;
     inverter.querySelector(".inverter-alarm").title = alarmInfo;
     updateFields(root, {
-      now: fromGrid ? "Dům napájí síť přes ATS." : fromInverter
-        ? (internal === true ? "Dům napájí síť přes vnitřní bypass měniče." : "Dům napájí výstup EPS měniče.")
-        : "Zdroj napájení domu se nepodařilo ověřit.",
       mode: data.interventions_active === true ? "Aktivní" : data.interventions_active === false ? "Pasivní" : "",
-      pv: power(pv), "pv-today": meterEnergy(data.pv_statistics) ? "Dnes · " + meterEnergy(data.pv_statistics) : "",
+      pv: power(pv),
+      "pv-today": Number.isFinite(data.pv_statistics?.today_kwh)
+        ? energy(data.pv_statistics.today_kwh, data.pv_statistics.estimated) : "",
       grid: power(Number.isFinite(grid) ? Math.abs(grid) : null),
       "grid-detail": grid < 0 ? "Dodávka z měniče" : "Vstup měniče",
       "inverter-status": data.inverter_status || alarmLabel || "Stav neznámý",
       "inverter-alarm": alarmInfo || (data.inverter_status && data.inverter_alarm_status !== "normal" ? alarmLabel : ""),
-      internal: "Vnitřní bypass: " + (internal === true ? "aktivní" : internal === false ? "vypnutý" : "neověřený"),
       soc: display(data.battery_soc, "%"),
       battery: Number.isFinite(battery) ? (battery > 0 ? "Nabíjí " : battery < 0 ? "Vybíjí " : "") + power(Math.abs(battery)) : "Výkon neznámý",
-      ats: fromGrid ? "Síť" : position === "FVE" ? "Měnič / EPS" :
-        data.ats_relay_online === false ? "Relé nedostupné · poloha neověřena" : "Poloha neověřena",
+      "battery-plus": Number.isFinite(data.battery_charge_today_kwh) ? "+" + energy(data.battery_charge_today_kwh, false) : "",
+      "battery-minus": Number.isFinite(data.battery_discharge_today_kwh) ? "−" + energy(data.battery_discharge_today_kwh, false) : "",
+      ats: inferredGrid ? "Bypass · odhad" : fromGrid ? "Bypass · síť" : position === "FVE" ? "Měnič / EPS" : "—",
       house: power(houseWatts),
-      "house-source": fromGrid ? (Number.isFinite(bypass) ? "Ze sítě" : "Ze sítě · bez měření") : fromInverter ? "Z výstupu EPS" : "Zdroj neověřený",
+      "house-source": inferredGrid ? "Ze sítě · odhad" : fromGrid ? "Ze sítě" : fromInverter ? "Z výstupu EPS" : "—",
       eps: Number.isFinite(eps) ? "EPS " + power(eps) + (hasLoad ? " / " + power(limit) : "") : "",
-      limit: data.inverter_alarm === true ? "Alarm měniče" : hasLoad && !fromGrid
+      limit: hasLoad && !fromGrid
         ? (eps > limit ? "Překročen limit EPS" : "Rezerva " + power(limit - eps)) : "",
     });
   }
@@ -253,21 +301,37 @@ class SmartEnergyVehicle extends HTMLElement {
       .garage[data-drawing] .charge { opacity:1; animation:current .8s linear infinite; }
       .garage[data-drawing] .port { fill:#c6ff8c; }
       @keyframes current { to { stroke-dashoffset:-24; } }
-      .soc { display:flex; align-items:center; justify-content:center; gap:5px 8px; flex-wrap:wrap;
-        font-size:12px; color:#c1d9e8; padding:0 6px 10px; }
-      .soc .dial { --tone:#c6f497; }
+      .soc { display:grid; gap:8px; font-size:12px; color:#c1d9e8; padding:0 5px 10px; }
+      .soc-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
       .soc strong { color:#f0ffe7; }
-      .decision:empty { display:none; }
-      .decision { margin:10px 0 0; color:#cee4f7; font-size:12px; line-height:1.35; }
+      .battery-track { position:relative; height:15px; margin-right:4px; padding:2px; border:1px solid #7594a2;
+        border-radius:4px; background:#0b1c2a; }
+      .battery-track::after { content:""; position:absolute; left:100%; top:3px; width:4px; height:7px;
+        background:#7594a2; border-radius:0 2px 2px 0; }
+      .battery-fill { display:block; height:100%; width:var(--soc,0%); border-radius:2px;
+        background:linear-gradient(90deg,#60c679,#c4f68e); transition:width .25s ease; }
+      .battery-limit { position:absolute; left:clamp(2px,var(--soc-limit,0%),calc(100% - 2px));
+        inset-block:-2px; width:2px; border-radius:2px; background:#f3faff; box-shadow:0 0 0 1px #172e41; }
+      .charge-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin:0; }
+      .charge-stats dd { color:#f0ffe7; }
+      .charge-profiles { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:10px; }
+      .profile-status { flex-basis:100%; margin:0; color:#c1d9e8; font-size:11px; }
+      .profile-status:empty { display:none; }
+      .station-screen { fill:#d8f6ff; font-size:8px; font-weight:700; font-variant-numeric:tabular-nums; }
+      .station-led { fill:#9aaebd; }
+      .garage[data-station="connected"] .station-led { fill:#76dbfc; }
+      .garage[data-station="charging"] .station-led { fill:#c4fa8c; filter:drop-shadow(0 0 2px #c4fa8c); }
+      .garage[data-station="fault"] .station-led { fill:#ff735f; }
       .stats { margin:12px 0 0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
       .stats div[hidden] { display:none; }
       .stats div { padding:7px 9px; border-radius:8px; background:#0b1b2b75; min-width:0; }
       dt,dd { margin:0; overflow-wrap:anywhere; }
       dt { font-size:11px; color:#b8cbdc; }
       dd { font-size:13px; margin-top:3px; font-weight:650; }
-      @media (prefers-reduced-motion: reduce) { .cable,.plug { transition:none; } .garage[data-drawing] .charge { animation:none; } }
+      @media (prefers-reduced-motion: reduce) { .cable,.plug,.battery-fill { transition:none; } .garage[data-drawing] .charge { animation:none; } }
       </style><section class="card vehicle-card" aria-label="Auto a wallbox">
-      <header><h2>Auto a wallbox</h2><span class="secondary" data-field="status"></span></header>
+      <header><h2>Auto a wallbox</h2><div class="card-actions"><span class="secondary" data-field="status"></span>
+        <button type="button" class="card-button open-detail" aria-haspopup="dialog">Detail</button></div></header>
       <div class="garage">
         <svg class="car-art" viewBox="0 0 360 150" aria-hidden="true">
           <defs>
@@ -275,11 +339,12 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="215" cy="129" rx="136" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.1.5" x="77" y="24" width="270" height="106"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.2.0" x="77" y="24" width="270" height="106"/>
           <rect x="17" y="24" width="38" height="59" rx="9" fill="#111e2c" opacity=".8"/>
           <rect x="14" y="21" width="38" height="59" rx="9" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".6"/>
-          <rect x="21" y="29" width="24" height="22" rx="5" fill="#101c2a"/>
-          <path d="m34 32-6 10h5l-1 6 6-10h-5z" fill="#a5e5ff"/>
+          <rect x="17" y="29" width="32" height="26" rx="4" fill="#101c2a"/>
+          <text class="station-screen" x="33" y="46" text-anchor="middle" data-field="station-power"></text>
+          <circle class="station-led" cx="33" cy="33" r="1.7"/>
           <circle cx="33" cy="68" r="3" fill="#82d8ff"/>
           <path class="cable" pathLength="1" d="M33 76 C33 127 85 126 86 103 S87 68 117 68"/>
           <path class="charge" d="M33 76 C33 127 85 126 86 103 S87 68 117 68"/>
@@ -288,22 +353,39 @@ class SmartEnergyVehicle extends HTMLElement {
             <path d="M111 65h9v6h-9z" fill="#d2f3ff" stroke="#2f789c"/>
           </g>
         </svg>
-        <div class="soc">${gauge("car", "mdi:battery-unknown")}
-          <span>Nabití auta</span>
-          <strong data-field="soc"></strong></div>
+        <div class="soc">
+          <div class="soc-heading"><span>Nabití auta</span><strong data-field="soc"></strong></div>
+          <div class="battery-track" role="progressbar" aria-label="Nabití auta" aria-valuemin="0" aria-valuemax="100">
+            <span class="battery-fill"></span><span class="battery-limit" aria-hidden="true" hidden></span>
+          </div>
+          <dl class="charge-stats">
+            <div><dt data-field="rate-label"></dt><dd data-field="power"></dd></div>
+            <div><dt>Nabíjení do</dt><dd data-field="target"></dd></div>
+            <div><dt>Zbývá do cíle</dt><dd data-field="eta"></dd></div>
+          </dl>
+        </div>
       </div>
       <dl class="stats">
-        <div><dt>Příkon wallboxu</dt><dd data-field="power"></dd></div>
         <div><dt>Nastavený proud</dt><dd data-field="amps"></dd></div>
         <div><dt>Zdroj wallboxu</dt><dd data-field="source"></dd></div>
         <div class="daily"><dt>Dnes podle měřidla</dt><dd data-field="today"></dd></div>
         <div><dt>Klimatizace auta</dt><dd data-field="climate"></dd></div>
       </dl>
-      <p class="decision" data-field="decision"></p>
+      <div class="charge-profiles" role="group" aria-label="Režimy nabíjení">
+        <button type="button" class="card-button" data-charge-profile="manual" title="Vypne automatické řízení wallboxu v HEM">Manuál</button>
+        <span class="hem-switch-row"><span>Solár</span><button type="button" class="hem-switch" role="switch" aria-label="Solární nabíjení" aria-checked="false" data-charge-profile="solar">${switchFace}</button></span>
+        <span class="hem-switch-row"><span>NT</span><button type="button" class="hem-switch" role="switch" aria-label="Nabíjení při nízkém tarifu" aria-checked="false" data-charge-profile="night">${switchFace}</button></span>
+        <p class="profile-status" role="status"></p>
+      </div>
       </section>`;
+    bindCardDetail(this, "vehicle");
+    for (const button of this.shadowRoot.querySelectorAll("[data-charge-profile]")) {
+      button.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hem-charge-profile",
+        { detail:button.dataset.chargeProfile, bubbles:true, composed:true })));
+    }
   }
 
-  set readings({ ev }) {
+  set readings({ ev, chargeProfiles }) {
     const data = ev ?? {};
     const root = this.shadowRoot;
     const connected = data.vehicle_connected === true;
@@ -313,15 +395,47 @@ class SmartEnergyVehicle extends HTMLElement {
     const garage = root.querySelector(".garage");
     garage.toggleAttribute("data-connected", connected);
     garage.toggleAttribute("data-drawing", drawing);
-    updateGauge(root, "car", data.vehicle_soc, 100);
-    root.querySelector('[data-dial="car"] ha-icon').setAttribute("icon", batteryGlyph(data.vehicle_soc, charging));
+    garage.dataset.station = data.vehicle_fault ? "fault" : charging ? "charging" : connected ? "connected" : "idle";
+    const auto = data.modes?.control_ev === true && data.modes?.control_vehicle === true;
+    const canSwitch = chargeProfiles?.available && data.interventions_active === true && data.departure_until == null;
+    for (const button of root.querySelectorAll("[data-charge-profile]")) {
+      const mode = button.dataset.chargeProfile;
+      const manual = mode === "manual";
+      const helper = chargeProfiles?.[mode];
+      button.disabled = !canSwitch || chargeProfiles.pending || (manual ? data.modes?.control_ev == null : helper !== "on" && helper !== "off");
+      if (manual) button.setAttribute("aria-pressed", String(data.modes?.control_ev === false));
+      else setSwitchState(button, auto && helper === "on");
+    }
+    root.querySelector(".profile-status").textContent = chargeProfiles?.message || (
+      data.interventions_active === false ? "Pasivní režim" : data.departure_until != null ? "Probíhá příprava vozidla" : "");
+    const soc = Number.isFinite(data.vehicle_soc) ? data.vehicle_soc : null;
+    const target = Number.isFinite(data.vehicle_target_soc) ? data.vehicle_target_soc : null;
+    const capacity = data.vehicle_battery_capacity_kwh;
+    const battery = root.querySelector(".battery-track");
+    battery.style.setProperty("--soc", (soc ?? 0) + "%");
+    battery.style.setProperty("--soc-limit", (target ?? 0) + "%");
+    if (soc === null) battery.removeAttribute("aria-valuenow");
+    else battery.setAttribute("aria-valuenow", soc);
+    const marker = root.querySelector(".battery-limit");
+    marker.hidden = target === null;
+    marker.title = target === null ? "" : "Limit HEM " + display(target, "%");
+    const reached = soc !== null && target !== null && soc >= target;
+    const eta = charging && data.ev_w > 0 && capacity > 0 && soc !== null && target !== null && !reached
+      ? Math.ceil((target - soc) / 100 * capacity * 60000 / (data.ev_w * 0.9)) : null;
+    root.querySelector('[data-field="eta"]').title = eta === null ? "" :
+      "Odhad při aktuálním příkonu a předpokládané účinnosti 90 %.";
     const today = meterEnergy(data.statistics);
     root.querySelector(".daily").hidden = !today;
     updateFields(root, {
-      decision: data.reason ?? "",
+      "station-power": power(data.ev_w),
       status: charging ? "Nabíjí" : drawing ? "Odebírá energii" : connected ? "Kabel připojen" :
         data.vehicle_connected === false ? "Kabel odpojen" : "Stav kabelu neznámý",
-      soc: display(data.vehicle_soc, "%"), power: power(data.ev_w), amps: display(data.current_setpoint_a, "A"),
+      soc: display(soc, "%"),
+      "rate-label": charging ? "Rychlost nabíjení" : "Příkon wallboxu",
+      power: power(data.ev_w),
+      target: display(target, "%"),
+      eta: reached ? "Cíl dosažen" : eta === null ? "—" : "≈ " + display(eta, "min"),
+      amps: display(data.current_setpoint_a, "A"),
       source: source === "FVE" ? "Měnič / EPS" : source === "síť" ? "Síť" : "Neověřený",
       today,
       climate: data.vehicle_climate === true ? "Aktivní" : data.vehicle_climate === false ? "Vypnutá" : "—",
@@ -547,7 +661,11 @@ function applianceLook(name, attributes) {
   return matched?.slice(1) ?? [icon || "mdi:power-socket-eu", "#a1c8f4"];
 }
 
-const outletModes = ["Ručně", "Auto z FVE", "Jen ochrana EPS"];
+const outletModes = {
+  "Ručně": ["Ručně", "Zásuvku zapínáš a vypínáš sám."],
+  "Auto z FVE": ["Podle přebytků FVE", "HEM zapíná zásuvku při dostatku solární energie a vypíná ji podle priority a limitů."],
+  "Jen ochrana EPS": ["Jen ochrana měniče", "Zásuvku zapínáš sám. Při přetížení nebo poruše ji HEM může odstavit, pokud dům napájí měnič."],
+};
 
 function appliancePhase(entry) {
   if (entry.device?.on === false) return ["Vypnuto"];
@@ -613,20 +731,26 @@ function drawPower(canvas, points, start, end) {
   const bottom = height - 31;
   const right = width - 18;
   const maximum = points.reduce((max, [, watts]) => Math.max(max, watts ?? 0), 0);
-  const ceiling = Math.max(10, Math.ceil(maximum / 10) * 10);
+  const targetStep = (maximum > 0 ? Math.max(maximum, 0.001) : 1) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(targetStep));
+  const step = ([1, 2, 2.5, 5].find((factor) => factor * magnitude >= targetStep) ?? 10) * magnitude;
+  const tickCount = Math.ceil(maximum / step) || 4;
+  const ceiling = tickCount * step;
+  const axisFormat = new Intl.NumberFormat("cs-CZ", { maximumSignificantDigits: 4 });
   const x = (time) => left + Math.max(0, Math.min(1, (time - start) / (end - start))) * (right - left);
   const y = (watts) => bottom - watts / ceiling * (bottom - 19);
   ctx.clearRect(0, 0, width, height);
   ctx.font = "16px system-ui";
   ctx.fillStyle = "#b9cadb";
   ctx.strokeStyle = "#344b60";
-  for (const watts of [0, ceiling / 2, ceiling]) {
+  for (let tick = 0; tick <= tickCount; tick += 1) {
+    const watts = tick * step;
     const row = y(watts);
     ctx.beginPath();
     ctx.moveTo(left, row);
     ctx.lineTo(right, row);
     ctx.stroke();
-    ctx.fillText(format.format(watts), 3, row + 4, left - 11);
+    ctx.fillText(axisFormat.format(watts), 3, row + 4, left - 11);
   }
   const clock = new Intl.DateTimeFormat("cs-CZ", { hour: "2-digit", minute: "2-digit" });
   for (const ratio of [0, .25, .5, .75, 1]) {
@@ -648,7 +772,6 @@ function drawPower(canvas, points, start, end) {
   }
   if (previous != null) ctx.lineTo(right, y(previous));
   ctx.stroke();
-  return maximum;
 }
 
 class SmartEnergyAppliances extends HTMLElement {
@@ -659,8 +782,8 @@ class SmartEnergyAppliances extends HTMLElement {
       <style>
         :host { display:block; min-width:0; color:#f1f7fd; font:inherit; }
         *, *::before, *::after { box-sizing:border-box; }
-        .card { padding:clamp(14px,3vw,24px); border:1px solid #40556c; border-radius:20px;
-          background:radial-gradient(ellipse at 38% 0%,#23384a,#142132 58%,#0d1624);
+        .card { padding:clamp(14px,3vw,24px); border:1px solid #395c58; border-radius:16px;
+          background:radial-gradient(ellipse at 38% 0%,#233c3a,#172b30 58%,#112227);
           box-shadow:inset 0 1px 0 #b0dbff29,0 12px 24px #070d1840; }
         header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:13px; flex-wrap:wrap; }
         h2 { font-size:16px; margin:0; }
@@ -696,13 +819,14 @@ class SmartEnergyAppliances extends HTMLElement {
         @keyframes warm { to { transform:translateY(-3px); opacity:.45; } }
         @keyframes pulse { from { transform:scale(.75); opacity:1; } to { transform:scale(1.35); opacity:.15; } }
         @media (prefers-reduced-motion: reduce) { .emblem::after { animation:none !important; } }
-        .mode-panel { padding:9px 10px; border:1px solid #405873; border-radius:10px; }
+        .mode-panel h4, .history-title { margin:0 0 8px; font-size:13px; }
+        .mode-panel { margin:0 0 14px; padding:9px 10px; border:1px solid #405873; border-radius:10px; }
         .buttons { display:flex; flex-wrap:wrap; gap:5px; }
         .mode-button { padding:6px 9px; border:1px solid #567995; border-radius:7px; color:inherit; background:#1b344c; cursor:pointer; font:inherit; }
-        .mode-button[aria-pressed="true"] { background:#08799d; font-weight:650; }
+        .mode-button[aria-pressed="true"] { background:#16794c; font-weight:650; }
         .mode-button:disabled { cursor:wait; }
         .mode-note { margin:5px 0 0; font-size:12px; color:#c1d9e8; }
-        .mode-note:empty { display:none; }
+        .mode-note:empty, .history-note:empty { display:none; }
         .demand { font-size:11px; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap; }
         .demand[data-stale] { color:#b9cadb; }
         dialog { width:min(calc(100vw - 28px),620px); max-height:calc(100dvh - 28px); overflow:auto;
@@ -712,10 +836,10 @@ class SmartEnergyAppliances extends HTMLElement {
         dialog h3 { margin:0; font-size:19px; overflow-wrap:anywhere; }
         .close { background:#263b50; color:inherit; border:1px solid #557490; border-radius:8px;
           cursor:pointer; padding:6px 10px; font:inherit; }
-        .details { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr)); gap:8px; margin:14px 0; }
-        .details div { padding:8px; border:1px solid #405873; border-radius:8px; }
-        dt { font-size:12px; color:#b9cadb; }
-        dd { margin:4px 0 0; font-weight:600; }
+        .appliance-summary { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin:0 0 13px;
+          color:#c1d9e8; font-size:13px; }
+        .live-power { color:#f1f7fd; font-weight:650; }
+        .decision { color:#ffd69b; }
         canvas { display:block; width:100%; height:auto; }
         [hidden] { display:none !important; }
       </style>
@@ -725,33 +849,35 @@ class SmartEnergyAppliances extends HTMLElement {
       </section>
       <dialog aria-labelledby="appliance-title">
         <header><h3 id="appliance-title"></h3><button class="close" type="button">Zavřít</button></header>
-        <p class="note live-phase"></p>
+        <p class="appliance-summary"><strong class="live-power"></strong><span class="live-phase"></span></p>
         <section class="mode-panel" aria-label="Řízení zásuvky" hidden>
+          <h4>Jak se má zásuvka řídit?</h4>
           <div class="buttons" role="group" aria-label="Režim zásuvky">
-            ${outletModes.map((label) => `<button class="mode-button" type="button">${label}</button>`).join("")}
+            ${Object.entries(outletModes).map(([mode, [label, explanation]]) =>
+              `<button class="mode-button" type="button" data-mode="${mode}" title="${explanation}">${label}</button>`).join("")}
           </div>
           <p class="mode-note current-mode"></p><p class="mode-note decision"></p><p class="mode-note save-status" role="status"></p>
         </section>
-        <dl class="details"></dl>
-        <h4>Příkon za posledních 24 hodin</h4>
-        <p class="note" role="status"></p>
+        <h4 class="history-title">Příkon za posledních 24 hodin</h4>
+        <p class="note history-note" role="status"></p>
         <canvas width="720" height="250" role="img" aria-label="Historie příkonu ve wattech" hidden></canvas>
       </dialog>`;
     this.list = root.querySelector("ul");
     this.count = root.querySelector(".count");
     this.dialog = root.querySelector("dialog");
     this.canvas = root.querySelector("canvas");
-    this.note = root.querySelector(".note");
+    this.note = root.querySelector(".history-note");
     this.tiles = new Map();
     this.request = 0;
     this.modeButtons = [...root.querySelectorAll(".mode-button")];
-    this.modeButtons.forEach((button) => button.addEventListener("click", () => this.saveMode(button.textContent)));
+    this.modeButtons.forEach((button) => button.addEventListener("click", () => this.saveMode(button.dataset.mode)));
     this.dialog.addEventListener("close", () => { if (!this.dialog.open) this.openId = null; });
     root.querySelector(".close").addEventListener("click", () => this.dialog.close());
   }
 
   set readings({ ev, boiler, outlets, states = {}, powerEntities = {}, outletDecision = "" }) {
     this.outletDecision = outletDecision;
+    this.outletAutomationPaused = ev?.interventions_active === false || ev?.modes?.control_outlets === false;
     const entries = [];
     if (ev?.indicator) entries.push({
       id: "ev", name: "Wallbox", look: ["mdi:ev-station", "#91e9a1"],
@@ -825,27 +951,39 @@ class SmartEnergyAppliances extends HTMLElement {
 
   updateDetailState(entry) {
     const [phase] = entry ? appliancePhase(entry) : ["Spotřebič už není dostupný"];
-    this.dialog.querySelector(".live-phase").textContent = phase.startsWith("≈")
-      ? phase + " · odhad podle aktuálního příkonu" : phase;
+    const watts = entry?.watts;
+    const last = ["stale", "waiting"].includes(entry?.meterStatus);
+    const powerLabel = Number.isFinite(watts) ? (last ? "Naposledy " : "Příkon ") + display(watts, "W") : "";
+    const power = this.dialog.querySelector(".live-power");
+    power.textContent = powerLabel;
+    power.title = last && Number.isFinite(entry?.age) ? "Stáří měření " + duration(entry.age) : "";
+    this.dialog.querySelector(".live-phase").textContent = phase;
+
     const device = entry?.device;
     this.dialog.querySelector(".mode-panel").hidden = !device;
     if (!device) return;
-    const current = device.always_on ? "Vždy zapnuto" : device.protection_only ? outletModes[2] :
-      device.enabled ? outletModes[1] : outletModes[0];
-    this.dialog.querySelector(".current-mode").textContent = "Režim · " + current;
-    this.dialog.querySelector(".decision").textContent = device.error ?? device.decision ??
-      (device.restart_blocked && !device.on ? "Čeká na ruční zapnutí" : device.enabled ? this.outletDecision : "");
+    const current = device.protection_only ? "Jen ochrana EPS" : device.enabled ? "Auto z FVE" : "Ručně";
+    const [label, explanation] = outletModes[current];
+    const canChange = !device.always_on && Boolean(this.changeOutletMode);
+    this.dialog.querySelector(".mode-panel h4").textContent = canChange ? "Jak se má zásuvka řídit?" : "Řízení zásuvky";
+    this.dialog.querySelector(".current-mode").textContent = device.always_on
+      ? "Vždy zapnuto (priorita +3)." : canChange ? explanation : label + " · " + explanation;
+    const blocked = device.restart_blocked && device.on === false;
+    this.dialog.querySelector(".decision").textContent = device.always_on ? "" : device.error ||
+      (blocked ? "Po odstavení čeká na ruční zapnutí." :
+        device.enabled ? device.decision || this.outletDecision ||
+          (this.outletAutomationPaused ? "Automatické řízení je teď vypnuté." : "") : "");
     this.modeButtons.forEach((button) => {
-      button.hidden = device.always_on || !this.changeOutletMode;
+      button.hidden = !canChange;
       button.disabled = this.savingMode === true;
-      button.setAttribute("aria-pressed", String(button.textContent === current));
+      button.setAttribute("aria-pressed", String(canChange && button.dataset.mode === current));
     });
   }
 
   async saveMode(mode) {
     const id = this.openId;
     if (this.savingMode || !this.changeOutletMode || !this.entries.get(id)?.device) return;
-    if (this.modeButtons.some((button) => button.textContent === mode && button.getAttribute("aria-pressed") === "true")) return;
+    if (this.modeButtons.some((button) => button.dataset.mode === mode && button.getAttribute("aria-pressed") === "true")) return;
     this.savingMode = true;
     const status = this.dialog.querySelector(".save-status");
     status.textContent = "Ukládám režim…";
@@ -869,28 +1007,10 @@ class SmartEnergyAppliances extends HTMLElement {
     this.updateDetailState(entry);
     this.dialog.querySelector("h3").textContent = entry.name;
     const meter = this.states[entry.sensor];
-    const fields = [
-      ["Příkon", display(entry.watts, "W")],
-      ["Stav měření", { stale: "Poslední měření · " + duration(entry.age), waiting: "Čeká po zapnutí",
-        unavailable: "Nedostupné", unassigned: "Bez měřidla" }[entry.meterStatus] ?? (Number.isFinite(entry.watts) ? "Aktuální" : "Nedostupné")],
-      ["Energie dnes", energy(entry.stats?.today_kwh, entry.stats?.estimated)],
-      ["Aktuální odběr trvá", duration(entry.stats?.current_s)],
-      ["Poslední relace", duration(entry.stats?.last?.seconds)],
-      ["Energie poslední relace", energy(entry.stats?.last?.kwh, true)],
-    ];
-    this.dialog.querySelector("dl").replaceChildren(...fields.map(([title, value]) => {
-      const group = document.createElement("div");
-      const term = document.createElement("dt");
-      const detail = document.createElement("dd");
-      term.textContent = title;
-      detail.textContent = value;
-      group.append(term, detail);
-      return group;
-    }));
     this.canvas.hidden = true;
     const unit = meter?.attributes?.unit_of_measurement;
     const supported = ["W", "kW", "MW"].includes(unit);
-    this.note.textContent = entry.sensor && supported ? "Načítám historii…" : "Graf vyžaduje přiřazený senzor příkonu s jednotkou W, kW nebo MW.";
+    this.note.textContent = entry.sensor && supported ? "Načítám historii…" : "Graf nemá přiřazený senzor příkonu.";
     this.dialog.showModal();
     if (!entry.sensor || !supported) return;
 
@@ -908,9 +1028,9 @@ class SmartEnergyAppliances extends HTMLElement {
         this.note.textContent = "Za posledních 24 hodin nejsou v historii platná měření příkonu.";
         return;
       }
-      const peak = drawPower(this.canvas, points, start, end);
+      drawPower(this.canvas, points, start, end);
       this.canvas.hidden = false;
-      this.note.textContent = "Špička v historii · " + display(peak, "W");
+      this.note.textContent = "";
     } catch {
       if (token === this.request && this.dialog.open) this.note.textContent = "Historii příkonu se nepodařilo načíst.";
     }
