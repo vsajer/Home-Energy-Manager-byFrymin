@@ -140,7 +140,6 @@
           "alarm_text_fault": "Texty poruchy",
           "priority_solar_delay_s": "Potvrzení přebytku v sekundách",
           "priority_eps_band_w": "Pásmo před provozním limitem EPS (W)",
-          "priority_heat_below_c": "Bojler pod teplotou (°C)",
           "priority_solar_enabled": "Přebytek FVE · započítat",
           "priority_solar_points": "Přebytek FVE · body",
           "priority_eps_enabled": "Rezerva EPS · započítat",

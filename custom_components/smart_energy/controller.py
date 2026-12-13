@@ -22,7 +22,7 @@ from .outlets import Outlet, OutletPlan, ranked_outlets
 from .priority import PriorityScores, ranking_key
 from .policy import (
     EVInput, EVPlan, IDLE_STATUSES, MIN_A, NIGHT_TARIFF_DELAY, SOLAR_INCREASE_SECONDS,
-    SOURCE_IDLE_SECONDS, SOURCE_SETTLE_SECONDS, boiler_preset, plan_ev,
+    SOURCE_IDLE_SECONDS, SOURCE_SETTLE_SECONDS, plan_ev,
 )
 
 
@@ -63,6 +63,7 @@ class EnergyController:
         self._outlet_ready_since = 0
         self._outlet_last_command = float("-inf")
         self._last_power_command = float("-inf")
+        self._last_vehicle_soc = None
         self.action_lock = asyncio.Lock()
 
     @callback
@@ -185,6 +186,8 @@ class EnergyController:
     @callback
     def apply_entities(self, data, role):
         """Rebind state listeners while holding the actuator lock."""
+        if self.entities["ev_soc"] != data.get("ev_soc"):
+            self._last_vehicle_soc = None
         self.entities = {key: data.get(key) for key in ENTITY_DOMAINS}
         self._outlet_ready = None
         if role != "boiler":
@@ -295,6 +298,15 @@ class EnergyController:
         if fresh and (state is None or not self._fresh(state)):
             return None
         return quantity_value(state, kind)
+
+    def _read_vehicle_soc(self):
+        state = self._state("ev_soc")
+        value = quantity_value(state, "percent")
+        if value is not None:
+            self._last_vehicle_soc = value
+            if self._fresh(state):
+                return value
+        return None
 
     def _watts(self, state):
         return quantity_value(state, "power") if state is not None and self._fresh(state) else None
@@ -445,18 +457,11 @@ class EnergyController:
         )
         outlets = self._outlets()
         thermostat = self._state("boiler")
-        preset = boiler_preset(dt_util.now().hour, self._measurement("eta", "duration"))
-        heating = bool(thermostat and self._value("boiler") not in {None, "off"}
-                       and thermostat.attributes.get("hvac_action") == "heating")
-        if preset is None and thermostat:
-            requested_preset = thermostat.attributes.get("preset_mode")
-        else:
-            requested_preset = preset
-        boiler_demand = (requested_preset in {"activity", "eco"}
-                         and (self._value("boiler") not in {None, "off"}
-                              or self._restore_mode is not None or self._boiler_pending is not None))
+        boiler_mode = self._value("boiler")
+        heating = (boiler_mode not in {None, "off"} and thermostat.attributes.get("hvac_action") == "heating")
+        boiler_demand = heating or self._restore_mode is not None or self._boiler_pending is not None
         now = dt_util.utcnow().timestamp()
-        vehicle_soc = self._measurement("ev_soc", "percent", fresh=True)
+        vehicle_soc = self._read_vehicle_soc()
         target_reached = (self.config["control_vehicle"] and data.status in IDLE_STATUSES | {"charging"}
                           and vehicle_soc is not None and vehicle_soc >= self.config["vehicle_target_soc"])
         window = self.departure
@@ -494,19 +499,16 @@ class EnergyController:
         loads.update({item.entity: (item.priority, item.watts, item.on, item.measured_w or 0,
                                     item.enabled and not item.protection_only and item.priority != 3 and item.on is not None and not item.restart_blocked)
                       for item in outlets})
-        water = thermostat.attributes.get("current_temperature") if thermostat else None
-        if isinstance(water, (int, float)) and self.hass.config.units.temperature_unit == "°F":
-            water = (water - 32) * 5 / 9
         self._scores = self._priorities.evaluate(
             self.config, loads, headroom=headroom, eps=data.eps_w, source_ready=self.source_ready(),
             solar_source=data.source_solar, solar_requested=budget_data.solar is True,
             tariff=(data.night is True and data.tariff is True and data.tariff_age >= NIGHT_TARIFF_DELAY),
-            departure=window is not None, temperature=water if isinstance(water, (int, float)) else None,
+            departure=window is not None, boiler_heating=heating,
             now=monotonic(),
         )
         plan, boiler_allowed, outlet_plan = allocate(
-            budget_data, budget_config, outlets, boiler_demand, heating and boiler_demand,
-            self._value("boiler") not in {None, "off"}, scores=self._scores,
+            budget_data, budget_config, outlets, boiler_demand, heating,
+            boiler_mode not in {None, "off"}, scores=self._scores,
             boiler_measured_w=self._power("boiler_power"),
         )
         if window:
@@ -596,6 +598,7 @@ class EnergyController:
             "vehicle_charging": (data.status == "charging") if data.status is not None else None,
             "vehicle_fault": data.status == "fault",
             "vehicle_soc": vehicle_soc,
+            "vehicle_soc_last": self._last_vehicle_soc,
             "vehicle_target_soc": self.config["vehicle_target_soc"],
             "vehicle_battery_capacity_kwh": self.config["vehicle_battery_capacity_kwh"],
             "inverter_alarm": inverter_alarm,
@@ -647,7 +650,7 @@ class EnergyController:
             "last_error": next((self._errors[k] for k in ("session", "current", "source")
                                 if k in self._errors), None),
         })
-        await self._evaluate_boiler(boiler_demand, boiler_allowed, preset, inverter_alarm, eps_hold and not hard_overload)
+        await self._evaluate_boiler(boiler_demand, boiler_allowed, inverter_alarm, eps_hold and not hard_overload)
         if outlet_generation == self._outlet_generation:
             await self._evaluate_outlets(outlets, outlet_plan)
         self._schedule_indicator_expiry()
@@ -834,16 +837,17 @@ class EnergyController:
         value = round(low + steps * step, 6)
         return value if value >= MIN_A else None
 
-    async def _evaluate_boiler(self, demand, allowed, preset, alarm=False, eps_hold=False):
+    async def _evaluate_boiler(self, demand, allowed, alarm=False, eps_hold=False):
         mode = self._value("boiler")
         overload_w = self._eps()
         pv = self._power("pv")
-        overload = alarm or (overload_w is not None and overload_w > min(self.config["boiler_limit_w"], self.config["inverter_limit_w"]))
+        limit = min(self.config["boiler_limit_w"], self.config["inverter_limit_w"])
+        overload = alarm or (overload_w is not None and overload_w > limit)
         blocked = overload or demand and not allowed and not eps_hold
         actual_headroom = (min(pv - overload_w - self.config["pv_reserve_w"],
                                self.config["inverter_limit_w"] - self.config["eps_reserve_w"] - overload_w)
                            if None not in (pv, overload_w) else None)
-        reason = "Časový režim podle ETA baterie"
+        reason = "Ohřev řídí termostat"
         now = monotonic()
         if self._boiler_pending:
             previous_mode, cause, expiry = self._boiler_pending
@@ -857,10 +861,11 @@ class EnergyController:
             self._restore_mode = None
             self._restore_cause = None
         ready_to_recover = (overload_w is not None and not overload
+                            and overload_w + self.config["boiler_w"] <= limit
                             and (self._restore_cause != "overload" or overload_w <= self.config["boiler_resume_w"])
                             and (not demand or (actual_headroom is not None
                                                 and actual_headroom >= self.config["boiler_w"])))
-        if blocked or not ready_to_recover or not self._restore_mode:
+        if blocked or eps_hold or not ready_to_recover or not self._restore_mode:
             self._boiler_recovery_since = None
         else:
             self._boiler_recovery_since = self._boiler_recovery_since or now
@@ -873,7 +878,7 @@ class EnergyController:
         elif blocked:
             reason = "Přetížení EPS" if overload else "Výkon je vyhrazen vyšší prioritě"
             if control and mode != "off" and self._boiler_pending is None:
-                if await self._call("boiler", "turn_off"):
+                if await self._call("boiler", "set_hvac_mode", hvac_mode="off"):
                     self._boiler_pending = (mode, "overload" if overload else "priority", now + 30)
         elif eps_hold and not heating_now:
             reason = "Čekám na potvrzenou rezervu EPS pro bojler"
@@ -886,31 +891,19 @@ class EnergyController:
                     state = self._state("boiler")
                     if self._restore_mode in state.attributes.get("hvac_modes", []):
                         await self._call("boiler", "set_hvac_mode", hvac_mode=self._restore_mode)
-        elif preset:
-            state = self._state("boiler")
-            if preset not in state.attributes.get("preset_modes", []):
-                reason = "Termostat nenabízí požadovaný preset"
-            elif (preset in {"activity", "eco"} and preset != state.attributes.get("preset_mode")
-                  and state.attributes.get("hvac_action") != "heating"
-                  and (actual_headroom is None or actual_headroom < self.config["boiler_w"]
-                       or now - self._last_power_command < 15)):
-                reason = "Čekám na potvrzenou rezervu pro bojler"
-            elif control and preset != state.attributes.get("preset_mode"):
-                await self._call("boiler", "set_preset_mode", preset_mode=preset)
-        else:
-            reason = "ETA baterie není dostupné"
-
         thermostat = self._state("boiler")
+        mode = self._value("boiler")
+        action = thermostat.attributes.get("hvac_action") if mode is not None else None
         power = self._power("boiler_power")
-        heating = thermostat.attributes.get("hvac_action") == "heating" if mode is not None else None
+        heating = False if mode == "off" else action == "heating" if action is not None else None
         self._publish("boiler", {
             "state": "blocked" if blocked else mode or "unknown",
             "reason": reason,
             "control_enabled": control,
             "eps_active_w": overload_w,
-            "target_preset": preset,
-            "water_temperature": thermostat.attributes.get("current_temperature") if mode is not None else None,
-            "temperature_unit": self.hass.config.units.temperature_unit,
+            "hvac_mode": mode,
+            "hvac_action": action,
+            "preset_mode": thermostat.attributes.get("preset_mode") if mode is not None else None,
             "boiler_w": power,
             "power_sensor": self.entities["boiler_power"],
             "heating": heating,

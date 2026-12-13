@@ -1,7 +1,7 @@
 """Supported entity domains and defaults."""
 
 DOMAIN = "smart_energy"
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
@@ -105,7 +105,6 @@ CONTROL_DEFAULTS = {
     "priority_tariff_points": 2,
     "priority_heat_enabled": True,
     "priority_heat_points": 1,
-    "priority_heat_below_c": 45,
     "priority_departure_enabled": True,
     "priority_departure_points": 2,
 }
@@ -122,7 +121,6 @@ CONTROL_RANGES = {
     "ev_indicator_hold_s": INDICATOR_HOLD_RANGE, "boiler_indicator_hold_s": INDICATOR_HOLD_RANGE,
     "priority_solar_delay_s": (0, 900),
     "priority_eps_band_w": (0, 10000),
-    "priority_heat_below_c": (0, 90),
     **dict.fromkeys(("ev_priority", "boiler_priority", "priority_solar_points", "priority_eps_points",
                      "priority_tariff_points", "priority_heat_points", "priority_departure_points"), PRIORITY_RANGE),
 }

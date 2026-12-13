@@ -11,6 +11,9 @@ const meterEnergy = (statistics) => statistics?.estimated === false && Number.is
   ? energy(statistics.today_kwh, false) : "";
 const power = (watts) => Number.isFinite(watts) ? display(watts / 1000, "kW") : "—";
 
+export const boilerPresetLabels = { none: "Bez presetu", activity: "Aktivní", eco: "Úsporný", sleep: "Útlum" };
+export const boilerActionLabels = { off: "Vypnutý", heating: "Ohřívá vodu", idle: "Čeká" };
+
 function gauge(id, icon) {
   return `<span class="dial" data-dial="${id}" aria-hidden="true">
     <svg viewBox="0 0 56 40"><path d="M6 35a24 24 0 1 1 44 0" pathLength="100"/>
@@ -27,26 +30,26 @@ function updateGauge(root, id, value, max) {
 
 export const switchStyles = `
   button.hem-switch { position:relative; isolation:isolate; display:inline-block; box-sizing:border-box; flex:none;
-    width:92px; height:40px; padding:0; border:1px solid #536173; border-bottom-color:#778597;
+    width:68px; height:32px; padding:0; border:1px solid #536173; border-bottom-color:#778597;
     border-radius:24px; color:#f3f5f8; background:linear-gradient(180deg,#050708,#111518 58%,#20262b);
     box-shadow:inset 0 4px 8px #000b,inset 0 -1px 0 #c1e0f433,0 3px 7px #04080f70;
     font:700 11px system-ui,sans-serif; letter-spacing:.075em; cursor:pointer; }
   button.hem-switch[aria-checked="true"] { border-color:#57b584; border-bottom-color:#8adcaa;
     background:linear-gradient(180deg,#075431,#147747 56%,#208657);
     box-shadow:inset 0 4px 8px #022617a6,inset 0 -1px 0 #d3ffe667,0 3px 9px #04080f70,0 0 13px #40dc8a35; }
-  button.hem-switch::before { content:""; position:absolute; inset-block-start:5px; inset-inline-start:5px;
-    width:28px; height:28px; border-radius:50%;
+  button.hem-switch::before { content:""; position:absolute; inset-block-start:4px; inset-inline-start:4px;
+    width:22px; height:22px; border-radius:50%;
     background:radial-gradient(circle at 34% 23%,#fff,#eff6fb 26%,#c6d3e1 69%,#91a7bc);
     box-shadow:inset 0 1px 1px #fff,inset 0 -2px 3px #34485c66,0 3px 6px #000b; transition:transform 190ms ease; }
-  button.hem-switch[aria-checked="true"]::before { transform:translateX(52px); }
-  button.hem-switch:dir(rtl)[aria-checked="true"]::before { transform:translateX(-52px); }
-  .hem-switch-state { position:absolute; inset-block:0; inset-inline-end:11px; display:grid; align-items:center;
+  button.hem-switch[aria-checked="true"]::before { transform:translateX(36px); }
+  button.hem-switch:dir(rtl)[aria-checked="true"]::before { transform:translateX(-36px); }
+  .hem-switch-state { position:absolute; inset-block:0; inset-inline-end:8px; display:grid; align-items:center;
     text-shadow:0 1px 2px #0008; }
-  button.hem-switch[aria-checked="true"] .hem-switch-state { inset-inline:12px auto; }
+  button.hem-switch[aria-checked="true"] .hem-switch-state { inset-inline:8px auto; }
   button.hem-switch:focus-visible { outline:2px solid #6acfa5; outline-offset:3px; }
   button.hem-switch:disabled { opacity:.5; cursor:default; }
-  .hem-switch-row { display:flex; flex-wrap:wrap; align-items:center; gap:7px 10px; }
-  .hem-switch-row > span { min-width:0; }
+  .hem-switch-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:10px; }
+  .hem-switch-row > span { overflow-wrap:anywhere; }
   @media (prefers-reduced-motion: reduce) { button.hem-switch::before { transition:none; } }
 `;
 
@@ -304,17 +307,23 @@ class SmartEnergyVehicle extends HTMLElement {
       .soc { display:grid; gap:8px; font-size:12px; color:#c1d9e8; padding:0 5px 10px; }
       .soc-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
       .soc strong { color:#f0ffe7; }
-      .battery-track { position:relative; height:15px; margin-right:4px; padding:2px; border:1px solid #7594a2;
-        border-radius:4px; background:#0b1c2a; }
-      .battery-track::after { content:""; position:absolute; left:100%; top:3px; width:4px; height:7px;
-        background:#7594a2; border-radius:0 2px 2px 0; }
-      .battery-fill { display:block; height:100%; width:var(--soc,0%); border-radius:2px;
-        background:linear-gradient(90deg,#60c679,#c4f68e); transition:width .25s ease; }
-      .battery-limit { position:absolute; left:clamp(2px,var(--soc-limit,0%),calc(100% - 2px));
+      .battery-track { position:relative; height:24px; margin-right:6px; padding:3px 4px; border:1px solid #87a7ae;
+        border-radius:7px 5px 5px 7px; background:linear-gradient(#263b48,#0a1926 35%,#102631);
+        box-shadow:inset 0 1px 2px #cce5e544,0 2px 4px #07111b99; --battery-color:#8de474; }
+      .battery-track[data-level="low"] { --battery-color:#ff726f; }
+      .battery-track[data-level="medium"] { --battery-color:#ffc45e; }
+      .battery-track::after { content:""; position:absolute; left:100%; top:50%; translate:0 -50%;
+        width:6px; height:12px; background:linear-gradient(#b8cbd0,#5c7c8a); border-radius:0 3px 3px 0; }
+      .battery-segments { display:grid; position:relative; grid-template-columns:repeat(10,minmax(0,1fr)); gap:3px; height:100%; }
+      .battery-segment { overflow:hidden; border-radius:2px; background:#253845; }
+      .battery-segment::before { content:""; display:block; height:100%; width:var(--segment-fill,0%);
+        background:linear-gradient(#ffffff60,transparent 55%,#0003),var(--battery-color); }
+      .battery-limit { position:absolute; left:clamp(1px,var(--soc-limit,0%),calc(100% - 1px));
         inset-block:-2px; width:2px; border-radius:2px; background:#f3faff; box-shadow:0 0 0 1px #172e41; }
       .charge-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin:0; }
       .charge-stats dd { color:#f0ffe7; }
       .charge-profiles { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:10px; }
+      .charge-profiles .card-button { min-height:32px; padding-inline:11px; }
       .profile-status { flex-basis:100%; margin:0; color:#c1d9e8; font-size:11px; }
       .profile-status:empty { display:none; }
       .station-screen { fill:#d8f6ff; font-size:8px; font-weight:700; font-variant-numeric:tabular-nums; }
@@ -328,7 +337,7 @@ class SmartEnergyVehicle extends HTMLElement {
       dt,dd { margin:0; overflow-wrap:anywhere; }
       dt { font-size:11px; color:#b8cbdc; }
       dd { font-size:13px; margin-top:3px; font-weight:650; }
-      @media (prefers-reduced-motion: reduce) { .cable,.plug,.battery-fill { transition:none; } .garage[data-drawing] .charge { animation:none; } }
+      @media (prefers-reduced-motion: reduce) { .cable,.plug { transition:none; } .garage[data-drawing] .charge { animation:none; } }
       </style><section class="card vehicle-card" aria-label="Auto a wallbox">
       <header><h2>Auto a wallbox</h2><div class="card-actions"><span class="secondary" data-field="status"></span>
         <button type="button" class="card-button open-detail" aria-haspopup="dialog">Detail</button></div></header>
@@ -339,7 +348,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="215" cy="129" rx="136" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.2.0" x="77" y="24" width="270" height="106"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.2.2" x="77" y="24" width="270" height="106"/>
           <rect x="17" y="24" width="38" height="59" rx="9" fill="#111e2c" opacity=".8"/>
           <rect x="14" y="21" width="38" height="59" rx="9" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".6"/>
           <rect x="17" y="29" width="32" height="26" rx="4" fill="#101c2a"/>
@@ -356,7 +365,10 @@ class SmartEnergyVehicle extends HTMLElement {
         <div class="soc">
           <div class="soc-heading"><span>Nabití auta</span><strong data-field="soc"></strong></div>
           <div class="battery-track" role="progressbar" aria-label="Nabití auta" aria-valuemin="0" aria-valuemax="100">
-            <span class="battery-fill"></span><span class="battery-limit" aria-hidden="true" hidden></span>
+            <div class="battery-segments" aria-hidden="true">
+              ${'<span class="battery-segment"></span>'.repeat(10)}
+              <span class="battery-limit" hidden></span>
+            </div>
           </div>
           <dl class="charge-stats">
             <div><dt data-field="rate-label"></dt><dd data-field="power"></dd></div>
@@ -373,8 +385,8 @@ class SmartEnergyVehicle extends HTMLElement {
       </dl>
       <div class="charge-profiles" role="group" aria-label="Režimy nabíjení">
         <button type="button" class="card-button" data-charge-profile="manual" title="Vypne automatické řízení wallboxu v HEM">Manuál</button>
-        <span class="hem-switch-row"><span>Solár</span><button type="button" class="hem-switch" role="switch" aria-label="Solární nabíjení" aria-checked="false" data-charge-profile="solar">${switchFace}</button></span>
-        <span class="hem-switch-row"><span>NT</span><button type="button" class="hem-switch" role="switch" aria-label="Nabíjení při nízkém tarifu" aria-checked="false" data-charge-profile="night">${switchFace}</button></span>
+        <button type="button" class="card-button" aria-pressed="false" data-charge-profile="solar" title="Solární nabíjení">Solár</button>
+        <button type="button" class="card-button" aria-pressed="false" data-charge-profile="night" title="Nabíjení při nízkém tarifu">NT</button>
         <p class="profile-status" role="status"></p>
       </div>
       </section>`;
@@ -403,25 +415,32 @@ class SmartEnergyVehicle extends HTMLElement {
       const manual = mode === "manual";
       const helper = chargeProfiles?.[mode];
       button.disabled = !canSwitch || chargeProfiles.pending || (manual ? data.modes?.control_ev == null : helper !== "on" && helper !== "off");
-      if (manual) button.setAttribute("aria-pressed", String(data.modes?.control_ev === false));
-      else setSwitchState(button, auto && helper === "on");
+      button.setAttribute("aria-pressed", String(manual ? data.modes?.control_ev === false : auto && helper === "on"));
     }
     root.querySelector(".profile-status").textContent = chargeProfiles?.message || (
       data.interventions_active === false ? "Pasivní režim" : data.departure_until != null ? "Probíhá příprava vozidla" : "");
-    const soc = Number.isFinite(data.vehicle_soc) ? data.vehicle_soc : null;
+    const liveSoc = Number.isFinite(data.vehicle_soc) ? data.vehicle_soc : null;
+    const soc = liveSoc ?? (Number.isFinite(data.vehicle_soc_last) ? data.vehicle_soc_last : null);
+    const lastKnown = liveSoc === null && soc !== null;
     const target = Number.isFinite(data.vehicle_target_soc) ? data.vehicle_target_soc : null;
     const capacity = data.vehicle_battery_capacity_kwh;
     const battery = root.querySelector(".battery-track");
-    battery.style.setProperty("--soc", (soc ?? 0) + "%");
+    battery.dataset.level = soc === null || soc > 40 ? "high" : soc <= 20 ? "low" : "medium";
+    battery.querySelectorAll(".battery-segment").forEach((segment, index) => {
+      const percent = Math.max(0, Math.min(100, ((soc ?? 0) - index * 10) * 10));
+      segment.style.setProperty("--segment-fill", percent + "%");
+    });
     battery.style.setProperty("--soc-limit", (target ?? 0) + "%");
     if (soc === null) battery.removeAttribute("aria-valuenow");
     else battery.setAttribute("aria-valuenow", soc);
+    const socText = lastKnown ? "Naposledy " + display(soc, "%") : display(soc, "%");
+    battery.setAttribute("aria-valuetext", soc === null ? "Neznámý stav" : socText);
     const marker = root.querySelector(".battery-limit");
     marker.hidden = target === null;
     marker.title = target === null ? "" : "Limit HEM " + display(target, "%");
-    const reached = soc !== null && target !== null && soc >= target;
-    const eta = charging && data.ev_w > 0 && capacity > 0 && soc !== null && target !== null && !reached
-      ? Math.ceil((target - soc) / 100 * capacity * 60000 / (data.ev_w * 0.9)) : null;
+    const reached = liveSoc !== null && target !== null && liveSoc >= target;
+    const eta = charging && data.ev_w > 0 && capacity > 0 && liveSoc !== null && target !== null && !reached
+      ? Math.ceil((target - liveSoc) / 100 * capacity * 60000 / (data.ev_w * 0.9)) : null;
     root.querySelector('[data-field="eta"]').title = eta === null ? "" :
       "Odhad při aktuálním příkonu a předpokládané účinnosti 90 %.";
     const today = meterEnergy(data.statistics);
@@ -430,7 +449,7 @@ class SmartEnergyVehicle extends HTMLElement {
       "station-power": power(data.ev_w),
       status: charging ? "Nabíjí" : drawing ? "Odebírá energii" : connected ? "Kabel připojen" :
         data.vehicle_connected === false ? "Kabel odpojen" : "Stav kabelu neznámý",
-      soc: display(soc, "%"),
+      soc: socText,
       "rate-label": charging ? "Rychlost nabíjení" : "Příkon wallboxu",
       power: power(data.ev_w),
       target: display(target, "%"),
@@ -449,28 +468,17 @@ class SmartEnergyBoiler extends HTMLElement {
     this.attachShadow({ mode:"open" }).innerHTML = `<style>
       ${cardSurface}
       .boiler-card { min-height:365px; }
-      details { min-width:0; }
-      summary { display:block; list-style:none; cursor:pointer; border-radius:14px; }
-      summary::-webkit-details-marker { display:none; }
-      summary:focus-visible { outline:2px solid #a5e5ff; outline-offset:3px; }
       .stats { margin:11px 0 0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
-      .stats > :is(div,span) { min-width:0; padding:8px; border-radius:8px; background:#0b1b2b75; }
-      .stats strong { display:block; font-size:13px; margin-top:3px; }
+      .stats > div { min-width:0; padding:8px; border-radius:8px; background:#0b1b2b75; }
       dt,dd { margin:0; overflow-wrap:anywhere; }
       dt { font-size:11px; color:#b8cbdc; }
       dd { font-size:13px; margin-top:3px; font-weight:650; }
-      .expand { display:flex; justify-content:space-between; align-items:center; gap:5px; padding:11px 2px 2px;
-        color:#c8e8ff; font-size:12px; }
-      .arrow { transition:transform .2s ease; }
-      details[open] .arrow { transform:rotate(180deg); }
-      .more { margin-top:12px; }
       .tank-view { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); align-items:center;
         padding:12px; gap:7px; margin-top:10px; min-height:188px; border-radius:14px; border:1px solid #456581;
         background:radial-gradient(ellipse at 32% 36%,#2b485b,#101f31 75%); }
       .tank-view svg { width:100%; max-height:164px; }
-      .temp { display:grid; gap:4px; min-width:0; }
-      .temp strong { font-size:clamp(16px,5.6cqi,30px); color:#f4faff; }
-      .temp small { overflow-wrap:anywhere; }
+      .tank-state { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; }
+      .tank-state strong { font-size:clamp(16px,5.6cqi,26px); color:#f4faff; }
       .tank-view[data-heat] .state { color:#ffd393; }
       .element { stroke:#596477; }
       .bubbles,.steam { opacity:0; }
@@ -481,10 +489,9 @@ class SmartEnergyBoiler extends HTMLElement {
       @keyframes steam { 50% { opacity:.45; } }
       @media (prefers-reduced-motion: reduce) { .tank-view[data-heat] .steam, .tank-view[data-heat] .bubbles { animation:none; } }
       </style><section class="card boiler-card" aria-label="Přehled bojleru">
-      <header><h2>Bojler</h2></header>
-      <details>
-      <summary>
-      <span class="tank-view">
+      <header><h2>Bojler</h2><div class="card-actions"><span class="secondary" data-field="mode"></span>
+        <button type="button" class="card-button open-detail" aria-haspopup="dialog">Detail</button></div></header>
+      <div class="tank-view">
         <svg viewBox="0 0 170 150" aria-hidden="true">
           <defs>
             <linearGradient id="tank-shell"><stop stop-color="#7993ac"/><stop offset=".28" stop-color="#e0e9ef"/><stop offset=".73" stop-color="#b1c7d7"/><stop offset="1" stop-color="#4f6880"/></linearGradient>
@@ -503,40 +510,34 @@ class SmartEnergyBoiler extends HTMLElement {
           <path class="element" d="M74 100q3-5 6 0t6 0t6 0t6 0" fill="none" stroke-width="2.5" stroke-linecap="round"/>
           <path class="steam" d="M77 20c-5-7 6-7 0-15m15 15c-5-7 6-7 0-15" fill="none" stroke="#ffce96" stroke-width="2" stroke-linecap="round"/>
         </svg>
-        <span class="temp"><small>Teplota vody</small><strong data-field="water"></strong>
-          <span class="state" data-field="state"></span></span>
-      </span>
-      <span class="stats">
-        <span><small>Dnes</small><strong data-field="today"></strong></span>
-        <span><small>Doba ohřevu dnes</small><strong data-field="today-duration"></strong></span>
-      </span>
-      <span class="expand">Podrobnosti <ha-icon class="arrow" icon="mdi:chevron-down" aria-hidden="true"></ha-icon></span>
-      </summary>
-      <div class="more">
-        <dl class="stats">
-          <div><dt>Cílová teplota</dt><dd data-field="target"></dd></div>
-          <div><dt>Aktuální příkon</dt><dd data-field="power"></dd></div>
-        </dl>
-        <slot><p class="secondary" data-field="reason"></p></slot>
+        <div class="tank-state"><strong class="state" data-field="state"></strong><small data-field="preset"></small></div>
       </div>
-      </details></section>`;
+      <dl class="stats">
+        <div><dt>Dnes</dt><dd data-field="today"></dd></div>
+        <div><dt>Doba ohřevu dnes</dt><dd data-field="today-duration"></dd></div>
+        <div><dt>Aktuální příkon</dt><dd data-field="power"></dd></div>
+      </dl>
+      </section>`;
+    bindCardDetail(this, "boiler");
   }
 
   set readings({ boiler, states = {}, powerEntities = {} }) {
     const data = boiler ?? {};
     const thermostat = states[powerEntities.thermostat];
-    const heating = data.heating === true;
-    const unit = data.temperature_unit ?? "°C";
+    const mode = thermostat?.state ?? data.hvac_mode ?? data.state;
+    const available = mode && !["unknown", "unavailable", "blocked"].includes(mode);
+    const action = thermostat ? thermostat.attributes?.hvac_action :
+      data.hvac_action ?? (data.heating === true ? "heating" : null);
+    const heating = available && mode !== "off" && action === "heating";
+    const preset = available ? (thermostat ? thermostat.attributes?.preset_mode : data.preset_mode) : null;
     this.shadowRoot.querySelector(".tank-view").toggleAttribute("data-heat", heating);
     updateFields(this.shadowRoot, {
-      water: display(data.water_temperature, unit),
-      state: heating ? "Ohřívá vodu" : data.state === "off" ? "Vypnutý" :
-        data.heating === false ? "Čeká" : "Stav neznámý",
+      mode: available ? ({ heat:"Topení", auto:"Automaticky", off:"Vypnuto" }[mode] ?? mode) : "",
+      state: mode === "off" ? "Vypnutý" : available ? (boilerActionLabels[action] ?? action ?? "Stav neznámý") : "Nedostupný",
+      preset: preset == null ? "" : boilerPresetLabels[preset] ?? preset,
       today: energy(data.statistics?.today_kwh, data.statistics?.estimated),
       "today-duration": duration(data.statistics?.today_s),
-      target: display(thermostat?.attributes?.temperature, unit),
       power: display(data.boiler_w, "W"),
-      reason: data.reason ?? "",
     });
   }
 }
@@ -550,7 +551,7 @@ class SmartEnergyCockpit extends HTMLElement {
       .layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; }
       @container (max-width:620px) { .layout { grid-template-columns:minmax(0,1fr); } }
       </style><div class="layout">
-      <smart-energy-solar></smart-energy-solar><smart-energy-vehicle></smart-energy-vehicle>
+      <smart-energy-solar></smart-energy-solar><smart-energy-vehicle></smart-energy-vehicle><smart-energy-boiler></smart-energy-boiler>
 </div>`;
   }
 
@@ -558,7 +559,7 @@ class SmartEnergyCockpit extends HTMLElement {
     const root = this.shadowRoot;
     root.querySelector("smart-energy-solar").readings = readings;
     root.querySelector("smart-energy-vehicle").readings = readings;
-
+    root.querySelector("smart-energy-boiler").readings = readings;
   }
 }
 

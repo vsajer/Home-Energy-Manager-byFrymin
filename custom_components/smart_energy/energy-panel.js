@@ -1,6 +1,6 @@
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { setSwitchState, switchFace, switchStyles } from "./energy-cockpit.js?v=1.2.0";
+import { boilerActionLabels, boilerPresetLabels, setSwitchState, switchFace, switchStyles } from "./energy-cockpit.js?v=1.2.2";
 
 const layout = `
   <style>
@@ -43,13 +43,13 @@ const layout = `
     .settings { text-decoration: none; padding: 7px 10px; border-radius: 8px; white-space: nowrap; }
     .settings[aria-current="page"] { background: var(--energy-surface); box-shadow: inset 0 -2px var(--energy-accent); color:var(--primary-text-color); background:var(--energy-tint); }
     .settings:focus-visible, .menu:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-    main { max-width: 1180px; margin: auto; padding: 20px 18px 34px; }
+    main { max-width: 1180px; margin: auto; padding: 20px 18px 34px; container-type:inline-size; }
     .overview { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
     .mode { font-size: 13px; font-weight: 600; padding: 5px 10px; border-radius: 20px;
       border: 1px solid var(--energy-line); background: var(--energy-surface); white-space: nowrap; }
-    .metrics, .detail { display: grid; gap: 12px; }
-    .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 12px; }
-    .detail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metrics, .detail, .form-grid, .picker, .setting-switches, .vehicle-columns {
+      display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .metrics { margin-bottom:12px; }
     .card, .tile { min-width: 0; background: var(--energy-surface); border: 1px solid var(--energy-line); border-radius: 15px; }
     .tile { padding: 13px; display: grid; gap: 7px; align-content: start; }
     .card { padding: 16px; }
@@ -78,8 +78,8 @@ const layout = `
     .outlet-edit-row td { padding:0; }
     .outlet-edit-row .outlet-form { position:sticky; left:0; max-width:calc(100cqi - 16px); margin:0; padding:14px 0; border-top:0; }
     .outlet-form, .entity-form { margin-top: 16px; border-top: 1px solid var(--energy-line); padding-top: 14px; }
-    .form-grid { display: grid; grid-template-columns: repeat(4, minmax(90px, 1fr)); gap: 10px; margin-top: 12px; }
-    .picker { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; margin-top: 12px; }
+    .form-grid, .picker { margin-top:12px; }
+    .form-grid > label, .picker > label { grid-template-rows:1fr auto; }
     label { display: grid; gap: 5px; min-width: 0; font-size: 13px; }
     input, select { box-sizing: border-box; width: 100%; color: inherit; font: inherit;
       padding: 8px; border: 1px solid var(--energy-line); border-radius: 7px; background: var(--energy-surface); }
@@ -97,18 +97,19 @@ const layout = `
     .mode-buttons .action { min-height:40px; }
     .mode-buttons .action[aria-pressed=true], .action[aria-pressed=true] { background:var(--energy-accent); color:#fff; }
     .appliances { margin-top:14px; }
-    .overview-page { container-type:inline-size; }
     .overview-status { margin-bottom:10px; }
     .overview .regulation-state { padding:5px 10px; border-radius:999px; background:var(--energy-tint);
       color:var(--primary-text-color); font-size:12px; }
     .priority-strategy { display:grid; gap:5px; background:var(--energy-tint); padding:12px; border-radius:10px; }
     .priority-strategy h3, .priority-strategy .hint { margin:0; }
-    .rule-switches > .hem-switch-row { justify-content:space-between; flex:1 1 190px; padding:4px 8px; }
+    .setting-switches { grid-column:1/-1; }
+    .setting-switches:empty { display:none; }
+    .form-grid .hem-switch-row { min-height:44px; padding:5px 9px; font-size:13px;
+      border:1px solid var(--energy-line); border-radius:8px; }
 
-    .overview-details { margin-top:14px; }
     .detail-dialog { box-sizing:border-box; width:min(calc(100vw - 28px),760px); max-height:calc(100dvh - 28px);
       padding:0; border:1px solid var(--energy-line); border-radius:15px; color:inherit;
-      background:var(--energy-surface); overflow:auto; }
+      background:var(--energy-surface); overflow:auto; container-type:inline-size; }
     .detail-dialog::backdrop { background:#060b14bd; }
     .detail-dialog > .card { border:0; border-radius:0; }
     .dialog-close { margin-inline-start:auto; }
@@ -130,7 +131,7 @@ const layout = `
     summary { cursor: pointer; font-weight: 650; }
     details.settings-group .form-grid { margin-top: 12px; }
     .vehicle-detail { grid-column: 1 / -1; }
-    .vehicle-columns { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,235px),1fr)); gap: 16px; }
+    .vehicle-columns { gap:16px; }
     .group-title { font-weight: 650; font-size: 15px; }
     .priority-explanation { font-size: 13px; white-space: pre-line; }
     .priority-list td:last-child { min-width: 180px; }
@@ -149,10 +150,7 @@ const layout = `
     .rule-chevron { --mdc-icon-size:18px; }
     .rule-card[open] .rule-chevron { transform:rotate(180deg); }
     .rule-condition, .rule-scope { display:block; font-size:12px; font-weight:400; margin-top:4px; color:var(--secondary-text-color); }
-    .rule-card .form-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));
-      border-top:1px solid var(--energy-line); padding-top:10px; }
-    .rule-switches { display:flex; flex-wrap:wrap; gap:5px; align-self:start; grid-column:1/-1; }
-    .rule-switches .action { padding:5px 8px; font-size:13px; }
+    .rule-card .form-grid { border-top:1px solid var(--energy-line); padding-top:10px; }
 
     .tuning { scroll-margin-top: 72px; }
     .settings-page .tuning { grid-row: 1; }
@@ -164,14 +162,12 @@ const layout = `
     input[type="range"] { padding-inline: 0; accent-color: var(--energy-accent); border: 0; }
     [hidden] { display: none !important; }
     @media (max-width: 720px) {
-      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .detail { grid-template-columns: minmax(0, 1fr); }
-      .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .picker { grid-template-columns: minmax(0, 1fr); }
       main { padding: 14px 10px 24px; }
     }
-    @container (width > 620px) { .overview-page .detail { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-    @container (max-width:620px) { .overview-page .detail { grid-template-columns:minmax(0,1fr); } }
+    @container (max-width:540px) {
+      .metrics, .detail, .form-grid, .picker, .setting-switches, .vehicle-columns {
+        grid-template-columns:minmax(0,1fr); }
+    }
   </style>
   <header>
     <div class="heading">
@@ -273,11 +269,13 @@ const layout = `
         </div></div>
       </section>
     </dialog>
-    <div class="detail overview-details">
-      <smart-energy-boiler id="boiler">
+    <dialog class="detail-dialog" data-detail="boiler" aria-labelledby="boiler-detail-title">
+      <section class="card" id="boiler">
+        <div class="panel-heading"><ha-icon icon="mdi:water-boiler"></ha-icon><h2 id="boiler-detail-title">Bojler</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
         <dl>
+          <div><dt>Režim termostatu</dt><dd data-field="boiler_mode"></dd></div>
+          <div><dt>Stav ohřevu</dt><dd data-field="boiler_action"></dd></div>
           <div><dt>Preset termostatu</dt><dd data-field="boiler_preset"></dd></div>
-          <div><dt>Cílový preset regulátoru</dt><dd data-field="target_preset"></dd></div>
           <div><dt>Základní → aktuální priorita</dt><dd data-field="boiler_priority"></dd></div>
           <div><dt>Poslední ohřev</dt><dd data-field="boiler_last"></dd></div>
         </dl>
@@ -288,23 +286,16 @@ const layout = `
             <span class="hem-switch-row"><span>Automatika bojleru</span>
             <button type="button" class="hem-switch" role="switch" aria-label="Automatika bojleru" aria-checked="false" data-mode="control_boiler">${switchFace}</button></span>
           </div>
-          <div class="buttons">
-            <label>Preset bojleru <select class="boiler-choice" required></select></label>
-            <button type="button" class="action" data-command="boiler_preset">Nastavit preset</button>
+          <div class="buttons" role="group" aria-label="Režim termostatu">
+            <button type="button" class="action" data-command="boiler_on">Topení</button>
+            <button type="button" class="action" data-command="boiler_off">Vypnuto</button>
           </div>
-          <div class="buttons">
-            <label>Cílová teplota <input type="number" step="any" class="boiler-temperature" required></label>
-            <button type="button" class="action" data-command="boiler_temperature">Nastavit teplotu</button>
-          </div>
-          <div class="buttons">
-            <button type="button" class="action primary" data-command="boiler_on">Zapnout bojler</button>
-            <button type="button" class="action" data-command="boiler_off">Vypnout bojler</button>
-          </div>
+          <div class="buttons boiler-presets" role="group" aria-label="Presety termostatu"></div>
           <p class="hint" data-field="boiler_manual"></p>
           <p class="message boiler-message" role="status"></p>
         </div>
-      </smart-energy-boiler>
-    </div>
+      </section>
+    </dialog>
   </main>
   <main class="settings-page" hidden>
     <section class="card mode-setting" aria-label="Zásahy integrace">
@@ -443,7 +434,6 @@ const layout = `
 
 const evModes = { manual: "Ruční", waiting: "Čeká", solar: "FVE", night: "Nízký tarif", departure: "Příprava vozidla" };
 const boilerModes = { off: "Vypnutý", heat: "Topení", auto: "Automaticky" };
-const presets = { activity: "Aktivní", eco: "Úsporný", sleep: "Útlum" };
 const unavailable = ["unknown", "unavailable"];
 const outletNumbers = ["priority", "watts", "min_on_s", "min_off_s"];
 const settingsTitles = { priority: "Priority a reakce", limity: "Solár, ATS a EPS", spotrebice: "Spotřebiče",
@@ -509,9 +499,8 @@ const settingGroups = [
   ["Nízký tarif · wallbox na síti", {
     priority_tariff_enabled: "Započítat pravidlo", priority_tariff_points: "Změna priority",
   }, "priority"],
-  ["Potřeba dohřevu · bojler", {
+  ["Aktivní ohřev · bojler", {
     priority_heat_enabled: "Započítat pravidlo", priority_heat_points: "Změna priority",
-    priority_heat_below_c: "Teplota vody pod (°C)",
   }, "priority"],
   ["Příprava před odjezdem · wallbox", {
     priority_departure_enabled: "Započítat pravidlo", priority_departure_points: "Změna priority",
@@ -521,7 +510,7 @@ const priorityConditions = {
   solar: { describe: (value) => "Když dostupný výkon stačí spotřebiči alespoň " + value.priority_solar_delay_s + " s. U wallboxu musí být povolené nabíjení z FVE a potvrzený zdroj EPS." },
   eps: { describe: (value) => "Když odběr EPS dosáhne " + quantity(value.inverter_limit_w - value.eps_reserve_w - value.priority_eps_band_w, "W") + ". U wallboxu platí při napájení z měniče." },
   tariff: { describe: () => "Když je povolené nabíjení v nízkém tarifu, tarif je potvrzený a wallbox je na síti.", scope: "Wallbox" },
-  heat: { describe: (value) => "Když je voda pod " + quantity(value.priority_heat_below_c, "°C") + ".", scope: "Bojler" },
+  heat: { describe: () => "Když termostat hlásí aktivní ohřev.", scope: "Bojler" },
   departure: { describe: () => "Když je nastavená příprava vozidla před odjezdem.", scope: "Wallbox" },
 };
 
@@ -690,7 +679,7 @@ class SmartEnergyPanel extends HTMLElement {
       Array.from(root.querySelectorAll("[data-field]"), (el) => [el.dataset.field, el])
     );
     this.cockpit = root.querySelector("smart-energy-cockpit");
-    for (const card of this.cockpit.shadowRoot.querySelectorAll("smart-energy-solar, smart-energy-vehicle")) {
+    for (const card of this.cockpit.shadowRoot.querySelectorAll("smart-energy-solar, smart-energy-vehicle, smart-energy-boiler")) {
       card.setAttribute("panel-controls", "");
     }
     const detailDialogs = new Map([...root.querySelectorAll(".detail-dialog")].map((dialog) => [dialog.dataset.detail, dialog]));
@@ -706,7 +695,6 @@ class SmartEnergyPanel extends HTMLElement {
     });
     this.appliances = root.querySelector("smart-energy-appliances");
     this.appliances.changeOutletMode = (entity, mode) => this.setOutletMode(entity, mode, true);
-    this.boilerCard = root.querySelector("smart-energy-boiler");
     this.modeButtons = [...root.querySelectorAll("[data-mode]")];
     this.modeMessage = root.querySelector(".mode-message");
     this.globalModeMessage = root.querySelector(".global-mode-message");
@@ -787,8 +775,7 @@ class SmartEnergyPanel extends HTMLElement {
     this.evMessage = root.querySelector(".ev-message");
     this.boilerMessage = root.querySelector(".boiler-message");
     this.ampInput = root.querySelector(".charge-amps");
-    this.boilerChoice = root.querySelector(".boiler-choice");
-    this.boilerTemperature = root.querySelector(".boiler-temperature");
+    this.boilerPresets = root.querySelector(".boiler-presets");
     this.atsMessage = root.querySelector(".ats-message");
     this.deviceButtons = [...root.querySelectorAll("[data-command]")];
     this.deviceButtons.forEach((button) => {
@@ -1045,9 +1032,9 @@ class SmartEnergyPanel extends HTMLElement {
       heading.textContent = title;
       const fields = document.createElement("div");
       fields.className = "form-grid";
-      const ruleToggles = document.createElement("div");
-      ruleToggles.className = "rule-switches";
-      if (view === "priority") fields.append(ruleToggles);
+      const switches = document.createElement("div");
+      switches.className = "setting-switches";
+      fields.append(switches);
       for (const [key, title] of Object.entries(entries)) {
         const value = values[key];
         if (typeof value === "boolean") {
@@ -1055,7 +1042,7 @@ class SmartEnergyPanel extends HTMLElement {
           const input = Object.assign(document.createElement("input"), { name: key });
           const caption = view === "priority" && key.endsWith("_enabled") ? "Použít pravidlo" : title;
           toggleButtons(container, caption, input, null, null, () => fields.dispatchEvent(new Event("input"))).select(value);
-          (view === "priority" ? ruleToggles : fields).append(container);
+          switches.append(container);
           continue;
         }
         const label = document.createElement("label");
@@ -1148,29 +1135,22 @@ class SmartEnergyPanel extends HTMLElement {
     }
   }
 
-  async sendDeviceCommand(command) {
+  async sendDeviceCommand(command, value) {
     if (this.commandPending) return;
     const profile = command.startsWith("charge_profile_");
     const message = command.startsWith("ats_") ? this.atsMessage :
       command.startsWith("boiler_") ? this.boilerMessage : this.evMessage;
     const entities = this.entities;
-    let value;
     if (command === "ats_select") {
       const ats = this.deviceButtons.find((button) => button.dataset.command === "ats_select");
       if (ats.disabled) return;
       value = ats.getAttribute("aria-checked") === "true";
-    } else if (command === "boiler_temperature") {
-      if (!this.boilerTemperature.reportValidity()) return;
-      value = this.boilerTemperature.valueAsNumber;
     } else if (command === "ev_current") {
       if (!this.ampInput.reportValidity()) return;
       value = this.ampInput.valueAsNumber;
     } else if (command === "ev_limit") {
       command = "ev_current";
       value = 6;
-    } else if (command === "boiler_preset") {
-      if (!this.boilerChoice.reportValidity()) return;
-      value = this.boilerChoice.value;
     }
     this.commandPending = true;
     this.queueUpdate();
@@ -1241,32 +1221,32 @@ class SmartEnergyPanel extends HTMLElement {
         this.ampInput.value = unavailable.includes(charger.state) ? "" : charger.state;
       }
     }
-    const temp = thermostat?.attributes;
-    const supportsTemperature = Number.isFinite(temp?.temperature) && Number.isFinite(temp?.min_temp)
-      && Number.isFinite(temp?.max_temp);
-    this.boilerTemperature.min = temp?.min_temp ?? "";
-    this.boilerTemperature.max = temp?.max_temp ?? "";
-    this.boilerTemperature.step = temp?.target_temp_step || "any";
-    if (this.shadowRoot.activeElement !== this.boilerTemperature
-      && this.boilerTemperature.dataset.observed !== String(temp?.temperature)) {
-      this.boilerTemperature.dataset.observed = String(temp?.temperature);
-      this.boilerTemperature.value = supportsTemperature ? temp.temperature : "";
-    }
-    const choices = (thermostat?.attributes.preset_modes ?? []).filter((value) => Object.hasOwn(presets, value));
-    const signature = choices.join(",");
+    const thermostatAvailable = Boolean(thermostat && !unavailable.includes(thermostat.state));
+    const boilerMode = thermostatAvailable ? thermostat.state : null;
+    const modes = thermostat?.attributes?.hvac_modes ?? [];
+    const heatMode = ["heat", "auto", "heat_cool"].find((mode) => modes.includes(mode));
+    const choices = thermostat?.attributes?.preset_modes ?? [];
+    const signature = JSON.stringify(choices);
     if (this.presetSignature !== signature) {
       this.presetSignature = signature;
-      this.boilerChoice.replaceChildren(...choices.map((choice) => {
-        const option = document.createElement("option");
-        option.value = choice;
-        option.textContent = presets[choice];
-        return option;
+      this.boilerPresets.replaceChildren(...choices.map((choice) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "action";
+        button.value = choice;
+        button.textContent = boilerPresetLabels[choice] ?? choice;
+        button.addEventListener("click", () => this.sendDeviceCommand("boiler_preset", choice));
+        return button;
       }));
-      if (choices.includes(thermostat?.attributes.preset_mode)) {
-        this.boilerChoice.value = thermostat.attributes.preset_mode;
-      }
     }
     const active = ev.interventions_active === true;
+    const boilerDisabled = !active || !this.entitySettings || this.commandPending
+      || !thermostatAvailable || ev.modes?.control_boiler === true || boiler.control_enabled === true;
+    for (const button of this.boilerPresets.children) {
+      const selected = button.value === thermostat?.attributes?.preset_mode;
+      button.setAttribute("aria-pressed", String(selected));
+      button.disabled = boilerDisabled || selected;
+    }
     const preparing = ev.departure_until != null;
     for (const button of this.deviceButtons) {
       const command = button.dataset.command;
@@ -1280,14 +1260,13 @@ class SmartEnergyPanel extends HTMLElement {
       } else if (command.startsWith("ev_")) {
         button.disabled = disabled || ev.control_enabled === true;
       } else {
-        button.disabled = disabled || boiler.control_enabled === true
-          || (command === "boiler_preset" && !choices.length)
-          || (command === "boiler_temperature" && !supportsTemperature);
+        const mode = command === "boiler_off" ? "off" : heatMode;
+        const selected = boilerMode !== null && boilerMode === mode;
+        button.setAttribute("aria-pressed", String(selected));
+        button.disabled = boilerDisabled || !modes.includes(mode) || selected;
       }
     }
     this.ampInput.disabled = !active || preparing || ev.control_enabled === true;
-    this.boilerTemperature.disabled = !active || boiler.control_enabled === true || !supportsTemperature;
-    this.boilerChoice.disabled = !active || boiler.control_enabled === true || !choices.length;
     for (const button of this.modeButtons) {
       const current = button.dataset.mode === "interventions_active" ? ev.interventions_active : ev.modes?.[button.dataset.mode];
       button.disabled = this.modeBusy || current == null;
@@ -1477,7 +1456,7 @@ class SmartEnergyPanel extends HTMLElement {
     const boiler = states[diagnostics.boiler]?.attributes ?? {};
     const outlets = states[diagnostics.outlets]?.attributes ?? {};
     const currentAndTarget = [ev.current_setpoint_a, ev.target_current_a].map((value) => quantity(value));
-    this.cockpit.readings = { ev, chargeProfiles: {
+    this.cockpit.readings = { ev, boiler, states, powerEntities: { thermostat: entities.boiler }, chargeProfiles: {
       available: Boolean(this.entitySettings), pending: this.commandPending,
       solar: states[entities.solar_enabled]?.state, night: states[entities.night_enabled]?.state,
       message: this.chargeProfileMessage,
@@ -1488,7 +1467,6 @@ class SmartEnergyPanel extends HTMLElement {
       : ev.inverter_alarm_status === "unknown"
         ? "Dokud HEM neověří stav měniče, nové spotřebiče z FVE nespustí." : "";
     this.appliances.readings = { ev, boiler, outlets, states, outletDecision, powerEntities: { ev: entities.ev_power, boiler: entities.boiler_power } };
-    this.boilerCard.readings = { boiler, states, powerEntities: { thermostat: entities.boiler } };
     const until = ev.departure_until;
     const departureStatus = until === 0 ? "Ukončuji relaci. Čekám na potvrzení wallboxu."
       : until ? (ev.departure_session ? "Wallbox povolil odběr do " : "Okno " + dateFormat.format(new Date(ev.departure_start * 1000)) + " až ") + dateFormat.format(new Date(until * 1000))
@@ -1503,7 +1481,8 @@ class SmartEnergyPanel extends HTMLElement {
       actual_source: ev.actual_source ?? "—",
       grid_current: quantity(ev.grid_current_a, "A"),
       vehicle_connected: ev.vehicle_connected == null ? "Neznámý stav" : ev.vehicle_connected ? "Připojen" : "Odpojen",
-      vehicle_soc: quantity(ev.vehicle_soc, "%"),
+      vehicle_soc: ev.vehicle_soc == null && Number.isFinite(ev.vehicle_soc_last)
+        ? "Naposledy " + quantity(ev.vehicle_soc_last, "%") : quantity(ev.vehicle_soc, "%"),
       departure_status: departureStatus,
       vehicle_climate: ev.vehicle_climate == null ? "—" : ev.vehicle_climate ? "Aktivní" : "Vypnutá",
       inverter_alarm: [
@@ -1525,12 +1504,16 @@ class SmartEnergyPanel extends HTMLElement {
       ev_reason: ev.reason ?? "",
       ev_error: ev.last_error ?? "",
       ev_manual: ev.control_enabled ? "Nabíječku řídí automatika." : "Ruční start používá aktuální zdroj a nastavený proud bez ohledu na časový plán.",
-      boiler_preset: stateLabel(boilerEntity?.attributes.preset_mode, presets),
-      target_preset: stateLabel(boiler.target_preset, presets),
+      boiler_mode: stateLabel(boilerEntity?.state, boilerModes),
+      boiler_action: boilerEntity?.state === "off" ? boilerActionLabels.off :
+        stateLabel(boilerEntity?.attributes?.hvac_action, boilerActionLabels),
+      boiler_preset: stateLabel(boilerEntity?.attributes?.preset_mode, boilerPresetLabels),
       boiler_priority: prioritySummary(boiler.priority, outlets.boiler_priority),
       boiler_reason: boiler.reason ?? "",
       boiler_error: boiler.last_error ?? "",
-      boiler_manual: boiler.control_enabled ? "Bojler řídí automatika podle ETA baterie a EPS." : "",
+      boiler_manual: ev.interventions_active === false ? "Pasivní dohled. Příkazy z HEM jsou vypnuté."
+        : ev.modes?.control_boiler === true || boiler.control_enabled === true
+          ? "Automatika HEM hlídá priority a EPS. Pro ruční ovládání ji vypni." : "",
     };
     for (const [key, value] of Object.entries(values)) {
       const target = this.fields[key];

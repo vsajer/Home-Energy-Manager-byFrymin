@@ -79,16 +79,3 @@ def plan_ev(data: EVInput, config: dict) -> EVPlan:
         return EVPlan(mode, "Nedostatek FV přebytku", source_solar, 0, available_w)
     amps = min(config["solar_max_a"], floor(available_w / watts_per_amp))
     return EVPlan(mode, "Dostatečný FV přebytek", source_solar, amps, available_w)
-
-
-def boiler_preset(hour: int, eta_minutes: float | None) -> str | None:
-    """Select the scheduled preset with complete ETA bands."""
-    if hour < 10 or hour >= 21:
-        return "sleep"
-    if eta_minutes is None or eta_minutes < 0:
-        return None
-    if hour < 12:
-        return "activity" if eta_minutes < 120 else "sleep"
-    if eta_minutes < 20:
-        return "activity"
-    return "eco" if eta_minutes < 50 else "sleep"

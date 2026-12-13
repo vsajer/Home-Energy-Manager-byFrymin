@@ -140,7 +140,6 @@
           "alarm_text_fault": "Fault alarm texts",
           "priority_solar_delay_s": "Surplus confirmation in seconds",
           "priority_eps_band_w": "EPS threshold band (W)",
-          "priority_heat_below_c": "Water heater below temperature (°C)",
           "priority_solar_enabled": "PV surplus · enabled",
           "priority_solar_points": "PV surplus · points",
           "priority_eps_enabled": "EPS headroom · enabled",

@@ -33,7 +33,7 @@ RULE_NAMES = {
     "solar": "Stabilní přebytek FVE",
     "eps": "Malá rezerva EPS",
     "tariff": "Nízký tarif na síti",
-    "heat": "Bojler potřebuje dohřát",
+    "heat": "Termostat ohřívá vodu",
     "departure": "Příprava před odjezdem",
 }
 
@@ -48,7 +48,7 @@ class PriorityScores:
         self.waiting.clear()
 
     def evaluate(self, config, loads, *, headroom, eps, source_ready, solar_source, solar_requested,
-                 tariff, departure, temperature, now):
+                 tariff, departure, boiler_heating, now):
         """Rank available loads for each circuit. Base priority governs shedding permission."""
         self.stable = {key: at for key, at in self.stable.items() if key in loads}
         self.waiting = {key: at for key, at in self.waiting.items() if key in loads}
@@ -72,7 +72,7 @@ class PriorityScores:
                 "solar": steady and config[f"priority_solar_{group}"],
                 "eps": eps_load and near_limit and config[f"priority_eps_{group}"],
                 "tariff": on_grid and tariff,
-                "heat": key == "boiler" and temperature is not None and temperature < config["priority_heat_below_c"],
+                "heat": key == "boiler" and boiler_heating,
                 "departure": key == "ev" and departure,
             }
             if eligible and not running:
