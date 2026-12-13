@@ -11,6 +11,10 @@ const meterEnergy = (statistics) => statistics?.estimated === false && Number.is
   ? energy(statistics.today_kwh, false) : "";
 const power = (watts) => Number.isFinite(watts) ? display(watts / 1000, "kW") : "—";
 
+export function lastReading(value, previous, formatValue) {
+  return !Number.isFinite(value) && Number.isFinite(previous) ? "Naposledy " + formatValue(previous) : formatValue(value);
+}
+
 export const boilerPresetLabels = { none: "Bez presetu", activity: "Aktivní", eco: "Úsporný", sleep: "Útlum" };
 export const boilerActionLabels = { off: "Vypnutý", heating: "Ohřívá vodu", idle: "Čeká" };
 
@@ -173,7 +177,7 @@ class SmartEnergySolar extends HTMLElement {
       .card[data-warning] .house .eps-detail { color:#ffc084; }
       @media (prefers-reduced-motion: reduce) { g[data-direction] .pulse { animation:none; } }
       </style><section class="card" aria-label="Solár, měnič a ATS">
-      <header><h2>Solár, měnič a ATS</h2><div class="card-actions"><span class="secondary" data-field="mode"></span>
+      <header><h2>Solár, měnič a ATS</h2><div class="card-actions">
         <button type="button" class="card-button open-detail" aria-haspopup="dialog">Detail</button></div></header>
       <div class="diagram" role="group" aria-label="Toky energie v domě">
         <svg class="circuit" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -261,7 +265,6 @@ class SmartEnergySolar extends HTMLElement {
     inverter.querySelector(".inverter-status").title = data.inverter_status || alarmLabel;
     inverter.querySelector(".inverter-alarm").title = alarmInfo;
     updateFields(root, {
-      mode: data.interventions_active === true ? "Aktivní" : data.interventions_active === false ? "Pasivní" : "",
       pv: power(pv),
       "pv-today": Number.isFinite(data.pv_statistics?.today_kwh)
         ? energy(data.pv_statistics.today_kwh, data.pv_statistics.estimated) : "",
@@ -348,7 +351,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="215" cy="129" rx="136" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.2.2" x="77" y="24" width="270" height="106"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.2.3" x="77" y="24" width="270" height="106"/>
           <rect x="17" y="24" width="38" height="59" rx="9" fill="#111e2c" opacity=".8"/>
           <rect x="14" y="21" width="38" height="59" rx="9" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".6"/>
           <rect x="17" y="29" width="32" height="26" rx="4" fill="#101c2a"/>
@@ -384,7 +387,7 @@ class SmartEnergyVehicle extends HTMLElement {
         <div><dt>Klimatizace auta</dt><dd data-field="climate"></dd></div>
       </dl>
       <div class="charge-profiles" role="group" aria-label="Režimy nabíjení">
-        <button type="button" class="card-button" data-charge-profile="manual" title="Vypne automatické řízení wallboxu v HEM">Manuál</button>
+        <button type="button" class="card-button" data-charge-profile="manual" title="Vypne automatiku wallboxu, ATS a přípravy">Manuál</button>
         <button type="button" class="card-button" aria-pressed="false" data-charge-profile="solar" title="Solární nabíjení">Solár</button>
         <button type="button" class="card-button" aria-pressed="false" data-charge-profile="night" title="Nabíjení při nízkém tarifu">NT</button>
         <p class="profile-status" role="status"></p>
@@ -403,7 +406,8 @@ class SmartEnergyVehicle extends HTMLElement {
     const connected = data.vehicle_connected === true;
     const charging = connected && data.vehicle_charging === true;
     const drawing = connected && (data.ev_w > 0 || (charging && !Number.isFinite(data.ev_w)));
-    const source = data.ats_house_source ?? (data.ats_confirmed || data.ats_has_relay === false ? data.actual_source : null);
+    const source = data.wallbox_source_confirmed === false ? null :
+      data.ats_house_source ?? (data.ats_confirmed || data.ats_has_relay === false ? data.actual_source : null);
     const garage = root.querySelector(".garage");
     garage.toggleAttribute("data-connected", connected);
     garage.toggleAttribute("data-drawing", drawing);
@@ -418,10 +422,9 @@ class SmartEnergyVehicle extends HTMLElement {
       button.setAttribute("aria-pressed", String(manual ? data.modes?.control_ev === false : auto && helper === "on"));
     }
     root.querySelector(".profile-status").textContent = chargeProfiles?.message || (
-      data.interventions_active === false ? "Pasivní režim" : data.departure_until != null ? "Probíhá příprava vozidla" : "");
+      data.departure_until != null ? "Probíhá příprava vozidla" : data.wallbox_thermal_reason ?? "");
     const liveSoc = Number.isFinite(data.vehicle_soc) ? data.vehicle_soc : null;
     const soc = liveSoc ?? (Number.isFinite(data.vehicle_soc_last) ? data.vehicle_soc_last : null);
-    const lastKnown = liveSoc === null && soc !== null;
     const target = Number.isFinite(data.vehicle_target_soc) ? data.vehicle_target_soc : null;
     const capacity = data.vehicle_battery_capacity_kwh;
     const battery = root.querySelector(".battery-track");
@@ -433,7 +436,7 @@ class SmartEnergyVehicle extends HTMLElement {
     battery.style.setProperty("--soc-limit", (target ?? 0) + "%");
     if (soc === null) battery.removeAttribute("aria-valuenow");
     else battery.setAttribute("aria-valuenow", soc);
-    const socText = lastKnown ? "Naposledy " + display(soc, "%") : display(soc, "%");
+    const socText = lastReading(liveSoc, soc, (value) => display(value, "%"));
     battery.setAttribute("aria-valuetext", soc === null ? "Neznámý stav" : socText);
     const marker = root.querySelector(".battery-limit");
     marker.hidden = target === null;
@@ -446,15 +449,15 @@ class SmartEnergyVehicle extends HTMLElement {
     const today = meterEnergy(data.statistics);
     root.querySelector(".daily").hidden = !today;
     updateFields(root, {
-      "station-power": power(data.ev_w),
+      "station-power": lastReading(data.ev_w, data.ev_w_last, power).replace("Naposledy ", "~"),
       status: charging ? "Nabíjí" : drawing ? "Odebírá energii" : connected ? "Kabel připojen" :
         data.vehicle_connected === false ? "Kabel odpojen" : "Stav kabelu neznámý",
       soc: socText,
       "rate-label": charging ? "Rychlost nabíjení" : "Příkon wallboxu",
-      power: power(data.ev_w),
+      power: lastReading(data.ev_w, data.ev_w_last, power),
       target: display(target, "%"),
       eta: reached ? "Cíl dosažen" : eta === null ? "—" : "≈ " + display(eta, "min"),
-      amps: display(data.current_setpoint_a, "A"),
+      amps: lastReading(data.current_setpoint_a, data.current_setpoint_a_last, (value) => display(value, "A")),
       source: source === "FVE" ? "Měnič / EPS" : source === "síť" ? "Síť" : "Neověřený",
       today,
       climate: data.vehicle_climate === true ? "Aktivní" : data.vehicle_climate === false ? "Vypnutá" : "—",
@@ -882,7 +885,8 @@ class SmartEnergyAppliances extends HTMLElement {
     const entries = [];
     if (ev?.indicator) entries.push({
       id: "ev", name: "Wallbox", look: ["mdi:ev-station", "#91e9a1"],
-      indicator: ev.indicator, watts: ev.ev_w, stats: ev.statistics, sensor: ev.power_sensor ?? powerEntities.ev,
+      indicator: ev.indicator, watts: ev.ev_w ?? ev.ev_w_last, stats: ev.statistics, sensor: ev.power_sensor ?? powerEntities.ev,
+      meterStatus: ev.ev_w == null && Number.isFinite(ev.ev_w_last) ? "stale" : undefined,
     });
     if (boiler?.indicator && boiler.heating != null) entries.push({
       id: "boiler", name: "Bojler", look: ["mdi:water-boiler", "#ffbd83"],

@@ -127,7 +127,7 @@ def _validate_assignment(entry, role, entity, state=None):
         raise ValueError("Nejprve ukonči přípravu vozidla.")
     if entity is None and role in OPTIONAL_ENTITIES:
         if entry.options.get("interventions_active"):
-            raise ValueError("Pro odebrání přiřazení nejprve zapni pasivní režim.")
+            raise ValueError("Pro odebrání přiřazení nejprve vypni řízení HEM.")
         return
     if not entity or entity.partition(".")[0] not in domains:
         raise ValueError(f"Vyber entitu typu {' nebo '.join(domains)}.")
@@ -285,7 +285,7 @@ async def write_mode(hass, connection, msg):
 @websocket_api.require_admin
 @websocket_api.websocket_command({
     "type": "smart_energy/vehicle/prepare", vol.Required("entry_id"): str,
-    vol.Required("minutes"): vol.In((0, 10, 20, 30, 45, 60)), vol.Required("allow_grid"): bool,
+    vol.Required("minutes"): vol.In((0, 10, 20, 30, 45, 60)), vol.Optional("allow_grid"): bool,
     vol.Optional("start"): int,
 })
 @websocket_api.async_response
@@ -297,7 +297,7 @@ async def write_departure(hass, connection, msg):
         async with controller.action_lock:
             if entry.state is not ConfigEntryState.LOADED or entry.runtime_data is not controller:
                 raise ValueError("Integrace se právě načítá.")
-            controller.set_departure(msg["minutes"], msg["allow_grid"], msg.get("start"))
+            controller.set_departure(msg["minutes"], msg.get("start"))
     except ValueError as err:
         connection.send_error(msg["id"], "blocked", str(err))
         return

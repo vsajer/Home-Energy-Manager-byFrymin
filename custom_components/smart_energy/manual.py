@@ -38,15 +38,19 @@ def _ev_service(controller, command, value):
     observed = controller._numeric("current")
     if observed is None:
         raise ValueError("Nastavený proud nabíječky není dostupný.")
-    requested = observed if command == "ev_start" else value
+    requested = MIN_A if command == "ev_start" else value
     if (type(requested) not in (int, float) or not isfinite(requested) or requested < MIN_A
             or (supported := controller._supported_current(requested)) is None
             or not isclose(requested, supported)):
         raise ValueError("Proud musí odpovídat rozsahu a kroku nabíječky, nejméně 6 A.")
-    if command == "ev_start" or (session and requested > observed):
+    if command == "ev_start":
         _check_ev_capacity(controller, requested, session)
     if command == "ev_start":
         return "session", "turn_on", {}
+    if not float(requested).is_integer():
+        raise ValueError("Ruční cílový proud nastav v celých ampérech.")
+    if requested > controller.config["ev_manual_max_a"]:
+        raise ValueError("Proud překračuje maximum profilu Manuál.")
     return "current", "set_value", {"value": requested}
 
 
@@ -55,9 +59,12 @@ def _check_ev_capacity(controller, amps, session):
     if (controller._flag("connected") is not True or status not in KNOWN_STATUSES - {"fault", "charged"}
             or not session and status == "charging"):
         raise ValueError("Připojení auta a stav nabíječky musí umožňovat nabíjení.")
-    if not controller.source_ready():
+    if not controller.wallbox_source_ready():
         raise ValueError("Čekám na dostupnou a ustálenou polohu zdroje.")
     if not controller.source_solar():
+        tariff = controller._flag("tariff")
+        if tariff is not True:
+            raise ValueError("Stav tarifu není potvrzený." if tariff is None else "Odběr ze sítě je možný v nízkém tarifu.")
         if not controller.grid_capacity(amps, session, controller._numeric("current")):
             raise ValueError("Na síti chybí potvrzená proudová rezerva.")
         return

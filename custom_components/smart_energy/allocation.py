@@ -5,7 +5,7 @@ from math import floor
 
 from .outlets import dispatch_outlets, keep_running, outlet_requirement, plan_outlets, ranked_outlets
 from .priority import ranking_key
-from .policy import MIN_A, SOLAR_RESTART_RESERVE_W, plan_ev
+from .policy import MIN_A, plan_ev
 
 
 def allocate(data, config, outlets, boiler_demand, boiler_heating, boiler_on=False, *, scores=None, boiler_measured_w=None):
@@ -68,7 +68,7 @@ def allocate(data, config, outlets, boiler_demand, boiler_heating, boiler_on=Fal
                               reason="Běžící nabíjení je chráněné prioritou" if not additional else potential.reason)
                 remaining -= additional * per_amp
             elif potential.amps:
-                start_margin = 0 if data.session and data.source_solar else SOLAR_RESTART_RESERVE_W
+                start_margin = 0 if data.session and data.source_solar else config["ev_solar_start_reserve_w"]
                 ceiling = min(potential.amps, floor(remaining / per_amp))
                 if ceiling >= MIN_A and remaining >= MIN_A * per_amp + start_margin:
                     eva = replace(potential, amps=ceiling, available_w=remaining)

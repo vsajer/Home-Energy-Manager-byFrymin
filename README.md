@@ -2,7 +2,15 @@
 
 HEM je integrace pro Home Assistant pro řízení nabíjení elektromobilu, bojleru a zásuvek podle naměřeného přebytku z fotovoltaiky a odběru EPS. Pracuje s přiřazenými entitami Home Assistantu. Podpora zařízení závisí na dostupných měřeních a ovládání jeho integrace.
 
-## Aktualizace na 1.2.2
+## Aktualizace na 1.2.3
+
+- Solár má přednost před nízkým tarifem. Oba režimy lze povolit souběžně. Nabíjení ze sítě je možné při nízkém tarifu. Manuální režim spouští uživatel.
+- Solár, NT, předehřev a manuál mají vlastní maximální proud a interval mezi kroky. Nabíjení začíná na 6 A a proud roste po 1 A. Po zastavení, odpojení, poruše nebo změně zdroje HEM obnoví 6 A, jakmile je wallbox dostupný.
+- Nastavení wallboxu umožňuje upravit rezervu pro start ze soláru a zapnout ochranu podle teploty měniče. Pro teplotní ochranu přiřaď senzor a nastav teplotní meze.
+- V části **Nastavení → Notifikace** lze vybrat telefon s aplikací Home Assistant Companion. Oznámení po připojení kabelu může nabídnout volbu režimu.
+- Karta auta a wallboxu při krátkém výpadku měření zobrazuje označené poslední známé hodnoty.
+
+## Změny ve verzi 1.2.2
 
 - Formuláře mají dva sloupce a na úzkých obrazovkách jeden. Dvoupolohové přepínače jsou menší a vedle popisků.
 - Karta auta má barevnou baterii s deseti dílky a tlačítka **Manuál**, **Solár** a **NT**. Při výpadku údaje o nabití ukáže poslední známou hodnotu. Pro řízení a výpočet času do cíle používá čerstvé měření.
@@ -26,7 +34,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.2.2` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.2.3` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card
@@ -61,7 +69,7 @@ type: custom:smart-energy-boiler-card
 - Schéma zobrazuje dnešní výrobu FVE a samostatné hodnoty nabití a vybití domácí baterie. Pro baterii přiřaď senzory **Dnes nabito do domácí baterie** a **Dnes vybito z domácí baterie**.
 - Budík EPS používá limit měniče a budík baterie měřené procento. Pro stupnici budíku FVE nastav rozsah ve W v nastavení Soláru a ATS. Karta vozidla vykreslí kabel podle senzoru připojení. Tok energie použije měřený příkon nebo stav nabíjení, pokud je příkon nedostupný.
 - Každá zásuvka má režimy **Ručně**, **Auto z FVE** a **Jen ochrana EPS**. V posledním režimu smí HEM zásuvku odstavit při překročení limitu EPS nebo poruše měniče, pokud je dům prokazatelně napájený z EPS a řízení zásuvek je aktivní. Zásuvku pak zapne uživatel. U priority +3 zůstávají volby řízení skryté.
-- Přepínač **Pasivní / Aktivní** je nahoře v Nastavení. Přehled dál ukazuje aktuální režim. U zásuvky s prioritou +3 jsou volby automatiky v editoru skryté.
+- Přepínač **Aktivní řízení HEM** je nahoře v Nastavení. U zásuvky s prioritou +3 jsou volby automatiky v editoru skryté.
 - Klimatizaci auta lze přiřadit jako entitu `climate` nebo `binary_sensor`. HEM zobrazuje stav. Měřicí role v panelu filtrují odpovídající veličinu podle jednotky a dostupné třídy zařízení.
 - U staršího měření zásuvky Přehled zobrazuje poslední hodnotu a její stáří. Pro automatické rozhodování dál platí kontrola čerstvosti.
 
@@ -70,14 +78,20 @@ type: custom:smart-energy-boiler-card
 - **Priority a reakce** ukazují základní a aktuální prioritu, použité úpravy a důvod rozhodnutí. Stabilní přebytek, blízký limit EPS, nízký tarif, potřeba dohřevu a příprava před odjezdem mají nastavitelné body a vlastní spínače. Záporná základní priorita umožňuje odlehčení při běžném nedostatku přebytku. Ochrana EPS má přednost před pořadím. Zásuvka v režimu **Vždy zapnuto** je mimo řízení HEM, její skutečný stav a příkon se dál zobrazují.
 - Pro ochranu EPS nastav limit, rezervu a dobu stabilního návratu. Volitelně přiřaď číselný a textový senzor alarmu. Každý seznam kódů nebo přesných textů odděluj středníkem. Namapovaná porucha vyvolá ochranu, neznámý stav blokuje přidání zátěže na EPS. Ochranu domácí baterie zajišťuje měnič. K zobrazení směru toku baterie použij W nebo kW s kladnou hodnotou pro nabíjení. Kladný výkon sítě znamená odběr.
 - ATS vyžaduje nezávislý snímač skutečné polohy, ověřený význam obou poloh a ověřené hardwarové blokování zdrojů. Přepnutí čeká na klid wallboxu a potvrzení polohy. Pro ruční volbu zdroje nastav ATS i wallbox na **Ručně** a ukonči relaci. U systému bez ATS nastav pevný zdroj.
-- **Pasivní** režim počítá záměry s aktuálními měřeními. **Aktivní** režim umožňuje povely podle jednotlivých režimů **Auto / Ručně**. Před aktivací vypni původní automatizace ovládající stejné entity. **Protokol** uchovává 300 posledních povelů a změn nastavení provedených přes panel.
+- Zapnuté řízení umožňuje povely podle jednotlivých režimů **Auto / Ručně**. Před zapnutím vypni původní automatizace ovládající stejné entity. **Protokol** uchovává 300 posledních povelů a změn nastavení provedených přes panel.
 - Pro nové zásuvky HEM navrhne jednoznačně nalezený senzor příkonu. Prahy ikon jsou ve W, dosvit v sekundách. Při prahu 0 W se bez aktuálního měření může použít stav zásuvky. Výchozí práh nových zásuvek je 10 W.
 - Denní hodnoty čerpají z přiřazených denních měřidel výroby FVE, wallboxu a bojleru. Spotřeba počítaná integrací z příkonu je označená **≈**. Odhady zahrnují období s dostupnými měřeními od aktivace nové verze. Pro chybějící údaje panel zobrazuje pomlčku.
 
 ## Nabíjení a příprava auta
 
-Wallbox podporuje solární nabíjení, nízký tarif, ruční start, stop a setpoint proudu. Pro síťový provoz přiřaď čerstvé měření zatížené fáze v A. Pro tři fáze přiřaď všechny tři. Proudový limit se vztahuje na každou přiřazenou fázi.
+Wallbox podporuje solární nabíjení, nízký tarif, ruční start, stop a setpoint proudu. Při zapnutém Soláru i NT má přednost potvrzený stabilní solární přebytek. Při jeho nedostatku může HEM použít síť po 10 minutách potvrzeného nízkého tarifu. Pro síťový provoz přiřaď čerstvé měření zatížené fáze v A. Pro tři fáze přiřaď všechny tři. Proudový limit se vztahuje na každou přiřazenou fázi.
 
-Při připojeném vozidle lze povolit odběr při 6 A na 10 až 60 minut, ihned nebo během následujících 24 hodin. HEM použije potvrzený zdroj, jehož rezerva pokryje odběr. Odběr ze sítě se potvrzuje pro každé okno. Klimatizaci spouští vozidlo ze svého plánu nebo z vlastní aplikace. Volitelná entita klimatizace poskytuje její stav v Přehledu.
+V **Nastavení → Spotřebiče → Wallbox · proud a náběh** nastav pro Solár, NT, Předehřev a Manuál vlastní maximum a prodlevu mezi kroky. Všechny relace začínají při 6 A a zvyšují proud po 1 A. Snížení podle dostupné rezervy probíhá hned. Po ukončení relace, odpojení, poruše nebo změně zdroje HEM obnoví 6 A, jakmile je dostupný setpoint a relace je potvrzeně vypnutá.
+
+V **Nastavení → Spotřebiče → Wallbox · teplota měniče** můžeš zapnout omezení proudu z EPS. V **Entitách** přiřaď vnitřní teplotu měniče a v nastavení uveď hranice podle dokumentace měniče. Hranice obnovy musí být pod hranicí omezení a ta pod hranicí STOP.
+
+Při připojeném vozidle lze povolit odběr na 10 až 60 minut, ihned nebo během následujících 24 hodin. HEM použije potvrzený zdroj, jehož rezerva pokryje odběr. Nabíjení i příprava ze sítě vyžadují nízký tarif. V **Nastavení → Spotřebiče → Wallbox** lze zapnout automatické otevření okna při startu klimatizace, pokud wallbox čeká nebo je pozastavený a relace ještě neběží. Klimatizaci spouští vozidlo. **Manuál** vypíná automatické spouštění relace, přepínání ATS a automatickou přípravu vozidla. Ručně vyžádaný start, stop, nastavení cílového proudu a časově omezená příprava zůstávají dostupné podle stavu zdroje, tarifu a měření.
+
+V **Nastavení → Notifikace** vyber telefon a události wallboxu. Tlačítka v oznámení o připojení platí deset minut pro stejné připojení kabelu. Volba režimu vyžaduje správce Home Assistantu a zapnuté řízení HEM.
 
 Pro wallbox přiřaď dostupnost kabelu, relaci, setpoint A, výkon a stav. Pokud zařízení vrací vlastní stavy, vytvoř šablonový senzor se stavy plug-in zařízení \`plugged_in\`, \`idle\`, \`sleep\`, \`waiting\`, \`paused\`, \`charging\`, \`charged\` nebo \`fault\`.

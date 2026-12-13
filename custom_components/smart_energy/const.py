@@ -1,7 +1,9 @@
 """Supported entity domains and defaults."""
 
+from re import fullmatch
+
 DOMAIN = "smart_energy"
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
@@ -50,12 +52,15 @@ ENTITY_DOMAINS = {
     "battery_charge_today": "sensor",
     "battery_discharge_today": "sensor",
     "inverter_status": "sensor",
+    "inverter_temperature": "sensor",
 }
 OPTIONAL_ENTITIES = frozenset(ENTITY_DOMAINS) - {"pv", "eps"}
 
 CONTROL_DEFAULTS = {
     "control_ev": False,
     "control_vehicle": True,
+    "ev_auto_preheat": False,
+    "ev_auto_preheat_minutes": 20,
     "control_source": False,
     "ats_on_is_solar": True,
     "fixed_source_solar": True,
@@ -69,6 +74,25 @@ CONTROL_DEFAULTS = {
     "phases": 1,
     "solar_max_a": 16,
     "night_a": 6,
+    "ev_preheat_max_a": 6,
+    "ev_manual_max_a": 16,
+    "ev_solar_step_s": 30,
+    "ev_night_step_s": 30,
+    "ev_preheat_step_s": 30,
+    "ev_manual_step_s": 30,
+    "ev_solar_start_reserve_w": 350,
+    "ev_thermal_enabled": False,
+    "ev_thermal_limit_c": 0,
+    "ev_thermal_stop_c": 0,
+    "ev_thermal_resume_c": 0,
+    "ev_thermal_max_a": 6,
+    "ev_thermal_resume_s": 300,
+    "ev_notify_service": "",
+    "ev_notify_connected": True,
+    "ev_notify_session": False,
+    "ev_notify_preheat": False,
+    "ev_notify_protection": True,
+    "ev_notify_actions": False,
     "pv_reserve_w": 3000,
     "pv_capacity_w": 0,
     "inverter_limit_w": 5500,
@@ -116,6 +140,12 @@ CONTROL_RANGES = {
     "grid_limit_a": (0, 250), "eps_reserve_w": (0, 10000), "eps_recovery_s": (0, 1800),
     "boiler_limit_w": (500, 50000), "boiler_resume_w": (0, 50000), "boiler_resume_s": (10, 3600),
     "vehicle_target_soc": (1, 100),
+    "ev_auto_preheat_minutes": (10, 60),
+    **dict.fromkeys(("ev_preheat_max_a", "ev_manual_max_a", "ev_thermal_max_a"), (6, 32)),
+    **dict.fromkeys(("ev_solar_step_s", "ev_night_step_s", "ev_preheat_step_s", "ev_manual_step_s"), (1, 900)),
+    **dict.fromkeys(("ev_thermal_limit_c", "ev_thermal_stop_c", "ev_thermal_resume_c"), (0, 150)),
+    "ev_solar_start_reserve_w": (0, 10000),
+    "ev_thermal_resume_s": (10, 3600),
     "vehicle_battery_capacity_kwh": (0, 300),
     "ev_indicator_w": INDICATOR_W_RANGE, "boiler_indicator_w": INDICATOR_W_RANGE,
     "ev_indicator_hold_s": INDICATOR_HOLD_RANGE, "boiler_indicator_hold_s": INDICATOR_HOLD_RANGE,
@@ -127,5 +157,9 @@ CONTROL_RANGES = {
 
 
 def valid_control_limits(settings):
+    notify = settings.get("ev_notify_service", "")
     return (settings["eps_reserve_w"] < settings["inverter_limit_w"]
-            and settings["boiler_resume_w"] < min(settings["boiler_limit_w"], settings["inverter_limit_w"]))
+            and settings["boiler_resume_w"] < min(settings["boiler_limit_w"], settings["inverter_limit_w"])
+            and (not notify or fullmatch(r"notify\.mobile_app_[a-z0-9_]+", notify) is not None)
+            and (not settings.get("ev_thermal_enabled") or
+                 0 < settings["ev_thermal_resume_c"] < settings["ev_thermal_limit_c"] < settings["ev_thermal_stop_c"]))

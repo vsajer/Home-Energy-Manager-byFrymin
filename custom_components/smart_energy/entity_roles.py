@@ -12,6 +12,7 @@ QUANTITIES = {
     "energy": {"label": "Wh, kWh, MWh", "classes": ("energy",), "factors": {"Wh": .001, "kWh": 1, "MWh": 1000}},
     "percent": {"label": "%", "classes": ("battery",), "factors": {"%": 1}},
     "duration": {"label": "s, min, h, d", "classes": ("duration",), "factors": {"s": 1 / 60, "min": 1, "h": 60, "d": 1440}},
+    "temperature": {"label": "°C, °F", "classes": ("temperature",), "factors": {"°C": 1, "°F": 5 / 9}},
 }
 ROLE_QUANTITIES = {
     **dict.fromkeys(("pv", "eps", "overload", "ev_power", "boiler_power", "battery_power", "grid_power",
@@ -20,6 +21,7 @@ ROLE_QUANTITIES = {
     **dict.fromkeys(("pv_energy_today", "ev_energy_today", "boiler_energy_today",
                      "battery_charge_today", "battery_discharge_today"), "energy"),
     "eps_voltage": "voltage",
+    "inverter_temperature": "temperature",
     "current": "setpoint", "eta": "duration", "soc": "percent", "ev_soc": "percent",
 }
 
@@ -44,6 +46,10 @@ def quantity_value(state, kind, *, signed=False):
         value = float(state.state) * factor
     except (TypeError, ValueError):
         return None
+    if kind == "temperature":
+        if state.attributes.get("unit_of_measurement") == "°F":
+            value -= 32 * factor
+        return value if isfinite(value) else None
     if not isfinite(value) or (not signed and value < 0) or (kind == "percent" and value > 100):
         return None
     return value
