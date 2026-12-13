@@ -4,6 +4,7 @@ const testLabels = { eq: "Rovná se", ne: "Nerovná se", lt: "Menší než", le:
 const actionLabels = { on: "Zapnout", off: "Vypnout", timer: "Spustit časovač", finish: "Ukončit časovač", preset: "Nastavit preset", follow: "Kopírovat stav", restart: "Vypnout a znovu zapnout", notify: "Poslat oznámení" };
 const days = [["mo", "Po"], ["tu", "Út"], ["we", "St"], ["th", "Čt"], ["fr", "Pá"], ["sa", "So"], ["su", "Ne"]];
 const create = (tag, properties = {}) => Object.assign(document.createElement(tag), properties);
+const invalidHandlers = new WeakMap();
 
 function button(label, work) {
   const element = create("button", { type: "button", className: "action", textContent: label });
@@ -11,22 +12,74 @@ function button(label, work) {
   return element;
 }
 
+export function tabStrip(bar, panels, active = 0) {
+  bar.classList.add("settings-tabs");
+  bar.setAttribute("role", "tablist");
+  const tabs = panels.map((panel, index) => {
+    const tab = button(panel.dataset.tab, () => select(index));
+    tab.setAttribute("role", "tab");
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-label", panel.dataset.tab);
+    const showInvalid = () => { if (panel.hidden) select(index); };
+    const previous = invalidHandlers.get(panel);
+    if (previous) panel.removeEventListener("invalid", previous, true);
+    panel.addEventListener("invalid", showInvalid, true);
+    invalidHandlers.set(panel, showInvalid);
+    tab.addEventListener("keydown", (event) => {
+      const target = { ArrowLeft: (index + panels.length - 1) % panels.length,
+        ArrowRight: (index + 1) % panels.length, Home: 0, End: panels.length - 1 }[event.key];
+      if (target == null) return;
+      event.preventDefault();
+      select(target);
+      tabs[target].focus();
+    });
+    return tab;
+  });
+  function select(index) {
+    bar.dataset.active = String(index);
+    tabs.forEach((tab, position) => {
+      tab.tabIndex = position === index ? 0 : -1;
+      tab.setAttribute("aria-selected", String(position === index));
+      panels[position].hidden = position !== index;
+    });
+  }
+  bar.replaceChildren(...tabs);
+  if (panels.length) select(Math.min(active, panels.length - 1));
+}
+
 function control(parent, label, model, key, options = {}) {
-  const element = options.choices ? create("select") : create("input", { type: options.type ?? "text" });
+  const element = options.choices ? create("select", { size: Math.max(2, Math.min(4, Object.keys(options.choices).length)) })
+    : create("input", { type: options.type ?? "text" });
   if (options.choices) {
     for (const [value, caption] of Object.entries(options.choices)) element.append(new Option(caption, value));
   }
   if (options.type === "number") Object.assign(element, { min: options.min ?? 0, max: options.max ?? 86400, step: 1, required: true });
   if (options.type === "text" || !options.type && !options.choices) element.maxLength = options.maxLength ?? 120;
-  if (options.list) element.setAttribute("list", options.list);
   if (options.required) element.required = true;
   element.value = model[key] ?? options.initial ?? "";
   element.addEventListener("input", () => {
     model[key] = element.type === "number" ? element.valueAsNumber : element.value.trim();
   });
-  const wrapper = create("label", { textContent: label });
-  wrapper.append(element);
-  parent.append(wrapper);
+  const wrapper = create("label", { className: "form-row" });
+  wrapper.append(create("span", { textContent: label }), element);
+  if (!options.entities) parent.append(wrapper);
+  else {
+    const column = create("div", { className: "form-field-suggestions" });
+    const matches = create("div", { className: "entity-suggestions" });
+    element.addEventListener("input", () => {
+      const query = element.value.trim().toLowerCase();
+      const choices = query && !options.entities.includes(element.value)
+        ? options.entities.filter((id) => id.includes(query)).slice(0, 5) : [];
+      matches.replaceChildren(...Array.from(choices || [], (id) => button(id, () => {
+        element.value = id;
+        element.dispatchEvent(new Event("input"));
+        element.dispatchEvent(new Event("change"));
+        element.focus();
+      })));
+    });
+    column.append(wrapper, matches);
+    parent.append(column);
+  }
   return element;
 }
 
@@ -51,7 +104,6 @@ export class ApplianceEditor {
     this.settings = form.querySelector(".appliance-fields");
     this.rules = form.querySelector(".appliance-rules");
     this.ruleList = form.querySelector(".appliance-rule-list");
-    this.sources = form.querySelector("#appliance-entities");
     form.querySelector(".add-appliance-rule").addEventListener("click", () => {
       if (this.model.rules.length >= 30) return;
       this.model.rules.push({ name: "Nové pravidlo", enabled: true, match: "all", running: "keep",
@@ -62,22 +114,23 @@ export class ApplianceEditor {
 
   load(saved) {
     this.model = structuredClone({ mode: "monitor", solar_only: true, max_on_s: 0, rules: [], blocks: [], ...saved });
-    this.sources.replaceChildren(...Object.keys(this.getStates()).sort().map((id) => new Option(id, id)));
+    this.entityIds = Object.keys(this.getStates()).sort();
     this.settings.replaceChildren();
-    const identity = this.group(this.settings, "Zařízení a měření", true);
+    const identity = this.group(this.settings, "Zařízení a měření");
     for (const [label, key, options] of [
       ["Vlastní název", "name"], ["Místnost", "room"], ["Ikona MDI", "icon"],
-      ["Energie dnes · entita", "energy", { list: this.sources.id, maxLength: 255 }],
-      ["Fáze programu · entita", "program", { list: this.sources.id, maxLength: 255 }],
+      ["Energie dnes · entita", "energy", { entities: this.entityIds, maxLength: 255 }],
+      ["Fáze programu · entita", "program", { entities: this.entityIds, maxLength: 255 }],
       ["Popisky fází (např. 10=Doprala, 2=Pere)", "program_labels", { maxLength: 500 }],
-      ["Motohodiny · entita", "hours", { list: this.sources.id, maxLength: 255 }],
+      ["Motohodiny · entita", "hours", { entities: this.entityIds, maxLength: 255 }],
     ]) control(identity, label, this.model, key, options);
     control(identity, "Servis po (h, 0 bez oznámení)", this.model, "service_hours",
       { type: "number", max: 1000000, initial: 0 });
     const limits = this.group(this.settings, "Blokace a limity");
     this.limits = limits.parentElement;
     control(limits, "Max. doba zapnutí (s, 0 bez limitu)", this.model, "max_on_s", { type: "number", max: 604800 });
-    control(limits, "Časovač Home Assistantu", this.model, "timer", { list: this.sources.id, maxLength: 255 })
+    control(limits, "Časovač Home Assistantu", this.model, "timer",
+      { entities: this.entityIds.filter((id) => id.startsWith("timer.")), maxLength: 255 })
       .addEventListener("change", () => this.drawRules());
     const supply = { source: this.model.solar_only ? "solar" : "confirmed" };
     control(limits, "Povolený zdroj pro start", supply, "source",
@@ -93,31 +146,17 @@ export class ApplianceEditor {
     this.drawRules();
   }
 
-  group(parent, title, open = false) {
-    const group = create("details", { className: "appliance-edit-group", open });
-    group.append(create("summary", { textContent: title }));
+  group(parent, title) {
+    const group = create("section", { className: "appliance-edit-group" });
+    group.dataset.tab = title;
     const fields = create("div", { className: "form-grid" });
     group.append(fields);
     parent.append(group);
     return fields;
   }
 
-  updateMode(mode, protectedOutlet) {
+  updateMode(mode) {
     this.model.mode = mode;
-    this.limits.hidden = protectedOutlet;
-    this.rules.hidden = protectedOutlet;
-    for (const section of [this.limits, this.rules]) {
-      if (protectedOutlet) {
-        section.querySelectorAll("input,select,button").forEach((input) => {
-          if (!input.disabled) { input.disabled = true; input.dataset.protected = ""; }
-        });
-      } else {
-        section.querySelectorAll("[data-protected]").forEach((input) => {
-          input.disabled = false;
-          delete input.dataset.protected;
-        });
-      }
-    }
   }
 
   drawBlocks() {
@@ -134,14 +173,16 @@ export class ApplianceEditor {
   }
 
   drawRules(openIndex) {
-    const previouslyOpen = [...this.ruleList.children].map((node) => node.open);
     const rules = this.model.rules;
-    this.ruleList.replaceChildren(...rules.map((rule, index) => {
-      const row = create("details", { className: "appliance-rule", open: openIndex === index || previouslyOpen[index] === true });
-      const heading = create("summary", { textContent: rule.name || "Pravidlo " + (index + 1) });
+    const currentTab = openIndex ?? Number(this.ruleList.firstElementChild?.dataset.active ?? 0);
+    const tabs = create("div");
+    const panels = rules.map((rule, index) => {
+      const row = create("section", { className: "appliance-rule" });
+      row.dataset.tab = rule.name || "Pravidlo " + (index + 1);
       const fields = create("div", { className: "form-grid" });
       control(fields, "Název pravidla", rule, "name").addEventListener("input", () => {
-        heading.textContent = rule.name || "Pravidlo " + (index + 1);
+        row.dataset.tab = rule.name || "Pravidlo " + (index + 1);
+        tabs.children[index].textContent = row.dataset.tab;
       });
       const toggle = { value: rule.enabled === false ? "off" : "on" };
       control(fields, "Pravidlo", toggle, "value", { choices: { on: "Zapnuto", off: "Vypnuto" } })
@@ -158,7 +199,7 @@ export class ApplianceEditor {
       const later = button("Níže", () => move(1));
       later.disabled = index === rules.length - 1;
       actions.append(earlier, later, button("Odebrat pravidlo", () => { rules.splice(index, 1); this.drawRules(); }));
-      row.append(heading, fields, this.tests(rule, index, "triggers"), this.tests(rule, index, "conditions"));
+      row.append(fields, this.tests(rule, index, "triggers"), this.tests(rule, index, "conditions"));
       const task = create("div", { className: "appliance-rule-part" });
       task.append(create("h4", { textContent: "Proveď" }));
       const actionFields = create("div", { className: "form-grid" });
@@ -177,7 +218,9 @@ export class ApplianceEditor {
       task.append(actionFields);
       row.append(task, actions);
       return row;
-    }));
+    });
+    this.ruleList.replaceChildren(...(panels.length ? [tabs, ...panels] : []));
+    if (panels.length) tabStrip(tabs, panels, currentTab);
   }
 
   tests(rule, index, key) {
@@ -226,11 +269,13 @@ export class ApplianceEditor {
           choice.setAttribute("aria-pressed", String(model.days?.includes(day) === true));
           week.append(choice);
         }
-        fields.append(week);
+        const row = create("div", { className: "form-row" });
+        row.append(create("span", { textContent: "Dny v týdnu" }), week);
+        fields.append(row);
         break;
       }
       case "state":
-        control(fields, "Sledovaná entita", model, "entity", { list: this.sources.id, required: true, maxLength: 255 });
+        control(fields, "Sledovaná entita", model, "entity", { entities: this.entityIds, required: true, maxLength: 255 });
         control(fields, "Porovnání", model, "test", { choices: testLabels });
         control(fields, "Hodnota", model, "value");
         control(fields, "Stav trvá (s)", model, "seconds", { type: "number", initial: 0 });
@@ -246,7 +291,7 @@ export class ApplianceEditor {
           model, "seconds", { type: "number", initial: 0 });
         break;
       case "follow":
-        control(fields, "Převzít stav z entity", model, "entity", { list: this.sources.id, required: true, maxLength: 255 });
+        control(fields, "Převzít stav z entity", model, "entity", { entities: this.entityIds, required: true, maxLength: 255 });
         break;
       case "preset": {
         const modes = this.getStates()[this.getEntity()]?.attributes?.preset_modes;

@@ -75,7 +75,7 @@ def allocate(data, config, outlets, boiler_demand, boiler_heating, boiler_on=Fal
                     remaining -= ceiling * per_amp
                 else:
                     eva = replace(potential, amps=0, available_w=remaining,
-                                  reason="Výkon je vyhrazen vyšší prioritě")
+                                  reason="Čekám na volný výkon")
             else:
                 eva = potential
         elif name == "boiler" and boiler_demand:

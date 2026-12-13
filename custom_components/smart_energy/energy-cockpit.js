@@ -351,7 +351,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="215" cy="129" rx="136" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.3.2" x="77" y="24" width="270" height="106"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.3.3" x="77" y="24" width="270" height="106"/>
           <rect x="17" y="24" width="38" height="59" rx="9" fill="#111e2c" opacity=".8"/>
           <rect x="14" y="21" width="38" height="59" rx="9" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".6"/>
           <rect x="17" y="29" width="32" height="26" rx="4" fill="#101c2a"/>
@@ -668,7 +668,7 @@ function applianceLook(name, attributes) {
 const outletModes = {
   "Jen sledovat": ["Jen sledovat", "Zobrazuje stav a může odesílat oznámení."],
   "Ručně": ["Ručně", "Zásuvku zapínáš a vypínáš sám."],
-  "Auto z FVE": ["Podle přebytků FVE", "HEM zapíná zásuvku při dostatku solární energie a vypíná ji podle priority a limitů."],
+  "Auto z FVE": ["Podle přebytků FVE", "HEM zapíná zásuvku při dostatku solární energie a vypíná ji podle dostupného výkonu a limitů."],
   "Podle pravidel": ["Podle pravidel", "Spouštěče a podmínky upravíš v Nastavení → Spotřebiče."],
   "Jen ochrana EPS": ["Jen ochrana měniče", "Zásuvku zapínáš sám. Při přetížení nebo poruše ji HEM může odstavit, pokud dům napájí měnič."],
 };
@@ -990,7 +990,7 @@ class SmartEnergyAppliances extends HTMLElement {
     const canChange = !device.always_on && Boolean(this.changeOutletMode);
     this.dialog.querySelector(".mode-panel h4").textContent = canChange ? "Jak se má zásuvka řídit?" : "Řízení zásuvky";
     this.dialog.querySelector(".current-mode").textContent = device.always_on
-      ? "Mimo řízení HEM (priorita +3)." : canChange ? explanation : label + " · " + explanation;
+      ? "Mimo řízení HEM." : canChange ? explanation : label + " · " + explanation;
     const blocked = device.restart_blocked && device.on === false;
     this.dialog.querySelector(".decision").textContent = device.always_on ? "" : device.error ||
       (blocked ? "Po odstavení čeká na ruční zapnutí." :

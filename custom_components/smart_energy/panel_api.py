@@ -397,16 +397,10 @@ def write_outlet(hass, connection, msg):
     if settings is None or not settings["enabled"] or settings["restart_after_overload"]:
         blocked = [identifier for identifier in blocked if identifier != entity]
     options = {**entry.options, "outlets": updated, "outlet_restart_blocked": blocked}
-    boiler_priority_changed = (settings is not None and entity == entry.data.get("boiler")
-                               and settings["priority"] != _controls(entry)["boiler_priority"])
-    if boiler_priority_changed:
-        options["boiler_priority"] = settings["priority"]
     if entity in options.get("appliance_deadlines", {}) and (settings is None or
             (settings.get("automation") or {}).get("mode") == "monitor"):
         options["appliance_deadlines"] = {key: value for key, value in options["appliance_deadlines"].items() if key != entity}
     if hass.config_entries.async_update_entry(entry, options=options):
-        if boiler_priority_changed:
-            entry.runtime_data.apply_controls(_controls(entry))
         entry.runtime_data.apply_outlets(updated)
         action = "outlet_remove" if settings is None else "outlet_edit" if current else "outlet_add"
         entry.runtime_data.audit.record("settings", action, entity, details=settings)

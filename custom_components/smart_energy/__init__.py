@@ -44,6 +44,23 @@ async def async_migrate_entry(hass, entry):
         if options.pop("control_vehicle", True) is False:
             options.update(control_ev=False, control_source=False)
         changes.update(options=options, minor_version=6)
+    if entry.minor_version < 7:
+        options = dict(changes.get("options", entry.options))
+        outlets = []
+        excluded = set()
+        for saved in options.get("outlets", []):
+            outlet = {**saved, "priority": -1}
+            if saved.get("priority") == 3:
+                excluded.add(saved["entity"])
+                outlet.update(enabled=False, protection_only=False, restart_after_overload=False,
+                              automation={**(saved.get("automation") or {}), "mode": "monitor"})
+            outlets.append(outlet)
+        if "outlets" in options:
+            options["outlets"] = outlets
+        if "appliance_deadlines" in options:
+            options["appliance_deadlines"] = {key: value for key, value in options["appliance_deadlines"].items()
+                                              if key not in excluded}
+        changes.update(options=options, minor_version=7)
     if changes:
         hass.config_entries.async_update_entry(entry, **changes)
     return True

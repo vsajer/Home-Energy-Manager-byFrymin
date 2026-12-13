@@ -39,7 +39,7 @@ class SmartConfigFlow(ConfigFlow, domain=DOMAIN):
     """Install one controller for the household."""
 
     VERSION = 1
-    MINOR_VERSION = 6
+    MINOR_VERSION = 7
 
     async def async_step_user(self, user_input=None):
         await self.async_set_unique_id(DOMAIN)
@@ -100,7 +100,8 @@ class SmartOptionsFlow(OptionsFlowWithReload):
         values = {**CONTROL_DEFAULTS, **self._saved, **(user_input or {})}
         schema = vol.Schema({
             vol.Required(key, default=values[key]): LIMITS.get(key, type(CONTROL_DEFAULTS[key]))
-            for key in CONTROL_DEFAULTS if not key.startswith("priority_") or key == "priority_solar_delay_s"
+            for key in CONTROL_DEFAULTS if key == "priority_solar_delay_s" or
+            not (key.startswith("priority_") or key.endswith("_priority"))
         })
         return self.async_show_form(step_id="operating", data_schema=schema, errors=errors)
 
@@ -148,7 +149,7 @@ class SmartOptionsFlow(OptionsFlowWithReload):
             else:
                 if user_input.get("protection_only"):
                     user_input["restart_after_overload"] = False
-                settings = {**current, **user_input}
+                settings = {**OUTLET_DEFAULTS, **current, **user_input}
                 if user_input.get("power_sensor") is None:
                     settings.pop("power_sensor", None)
                 if automation := current.get("automation"):

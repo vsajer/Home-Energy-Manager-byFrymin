@@ -109,10 +109,10 @@ def dispatch_outlets(ranked, targets, measured_headroom):
     for item in reversed(ranked):
         if item.on and item.entity not in desired:
             return OutletPlan(desired, turn_off=item.entity,
-                              reason="Uvolňuji výkon podle priorit")
+                              reason="Uvolňuji výkon pro běžící spotřebiče")
     for item in ranked:
         if not item.on and item.entity in desired:
             if measured_headroom >= item.watts + START_MARGIN_W:
                 return OutletPlan(desired, turn_on=item.entity, reason="Dostatek FV přebytku")
             return OutletPlan(desired, reason="Čekám na naměřenou výkonovou rezervu")
-    return OutletPlan(desired, reason="Zásuvky odpovídají dostupnému výkonu a prioritám")
+    return OutletPlan(desired, reason="Zásuvky odpovídají dostupnému výkonu")

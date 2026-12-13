@@ -697,17 +697,18 @@ class EnergyController:
             hard_overload or eps_hold or thermal_limit == 0 or not can_switch_source
         ):
             budget_data = replace(budget_data, solar=False)
-        budget_config = ({**self.config, "control_ev": True, "solar_max_a": self.config["ev_preheat_max_a"]}
-                         if window and window["solar"] else self.config)
+        budget_config = {**self.config, "ev_priority": -1, "boiler_priority": -1}
+        if window and window["solar"]:
+            budget_config.update(control_ev=True, solar_max_a=self.config["ev_preheat_max_a"])
         headroom = (min(data.pv_w - data.eps_w - self.config["pv_reserve_w"],
                         self.config["inverter_limit_w"] - self.config["eps_reserve_w"] - data.eps_w)
                     if None not in (data.pv_w, data.eps_w) else None)
         ev_nominal = MIN_A * 230 * self.config["phases"]
         ev_running = data.session is True and data.status == "charging"
         loads = {
-            "ev": (self.config["ev_priority"], ev_nominal, ev_running, (data.ev_w or 0) if ev_running else 0,
+            "ev": (-1, ev_nominal, ev_running, (data.ev_w or 0) if ev_running else 0,
                    data.connected is True and not target_reached and (budget_data.solar is True or data.night is True or window is not None)),
-            "boiler": (self.config["boiler_priority"], self.config["boiler_w"], heating,
+            "boiler": (-1, self.config["boiler_w"], heating,
                        (self._power("boiler_power") or 0) if heating else 0, boiler_demand),
         }
         loads.update({item.entity: (item.priority, item.watts, item.on, item.measured_w or 0,
@@ -911,7 +912,6 @@ class EnergyController:
                                   if self._flag("source") is not None else None),
             "vehicle_climate": climate,
             "battery_eta_min": self._measurement("eta", "duration"),
-            "priority": self._scores["ev"],
             "statistics": self._statistics("ev", data.ev_w, True if ev_running else (
                 None if data.status is None or data.session is None else False), "ev_energy_today"),
             "pv_statistics": self._statistics("pv", data.pv_w, None, "pv_energy_today"),
@@ -976,7 +976,10 @@ class EnergyController:
             on = None if state is None or state.state in {"unknown", "unavailable"} else state.state != "off"
             if item["entity"] == self.entities["boiler"]:
                 item = {**item, "power_sensor": item.get("power_sensor") or self.entities["boiler_power"],
-                        "enabled": False, "priority": self.config["boiler_priority"]}
+                        "enabled": False}
+            # Keep the legacy +3 opt-out while ignoring every former numeric preference.
+            if item.get("priority") != 3:
+                item = {**item, "priority": -1}
             run = self._appliance_runs.get(item["entity"])
             automation = item.get("automation") or {}
             blocked = bool(automation.get("blocks") and self._appliance_blocks(automation, dt_util.as_local(now)))
@@ -1001,7 +1004,7 @@ class EnergyController:
                                   start_blocked=blocked,
                                   restart_blocked=(item["entity"] in self.entry.options.get("outlet_restart_blocked", [])
                                                    or bool(run and run.limit_hit and (item.get("automation") or {}).get("mode") == "solar"))))
-        return sorted(outlets, key=lambda item: (-item.priority, item.entity))
+        return sorted(outlets, key=lambda item: item.entity)
 
     def _appliance_remaining(self, entity, now):
         run = self._appliance_runs.get(entity)
@@ -1155,7 +1158,7 @@ class EnergyController:
                 continue
             candidates.append((item, (kind, action, running, deadline)))
         return min(candidates, default=None, key=lambda pair: (
-            pair[1][0] not in {"off", "finish", "restart"}, -pair[0].priority, pair[0].entity,
+            pair[1][0] not in {"off", "finish", "restart"}, not pair[0].on, -pair[0].age, pair[0].entity,
         ))
 
     def _appliance_blocks(self, config, local):
@@ -1305,7 +1308,7 @@ class EnergyController:
             item, operation = candidate
             legacy = next((outlet for outlet in outlets if outlet.entity == entity), None)
             stops = operation[0] in {"off", "finish", "restart"}
-            chosen = entity == item.entity if budgeted else stops or legacy is None or item.priority > legacy.priority
+            chosen = entity == item.entity if budgeted else stops or legacy is None
             if chosen:
                 if now - self._outlet_last_command >= 8 and (stops or now - self._last_power_command >= 15):
                     self._outlet_last_command = now
@@ -1332,10 +1335,8 @@ class EnergyController:
             "state": sum(item.on is True for item in outlets),
             "control_enabled": control,
             "reason": reason if outlets else "V nastavení přidej první zásuvku",
-            "ev_priority": self.config["ev_priority"],
-            "boiler_priority": self.config["boiler_priority"],
             "outlets": [{
-                "entity": item.entity, "priority": item.priority, "watts": item.watts,
+                "entity": item.entity, "watts": item.watts,
                 "power_sensor": item.power_sensor, "measured_w": item.measured_w,
                 "automation": ({key: value for key, value in item.automation.items() if key != "rules"}
                                if item.automation else None),
@@ -1345,7 +1346,7 @@ class EnergyController:
                 "last_measured_w": item.last_measured_w, "power_age_s": round(item.power_age_s) if item.power_age_s is not None else None,
                 "meter_status": item.meter_status,
                 "enabled": item.enabled and item.priority != 3, "on": item.on, "target_on": item.entity in plan.targets,
-                "always_on": item.priority == 3, "current_priority": self._scores.get(item.entity),
+                "always_on": item.priority == 3,
                 "protection_only": item.enabled and item.priority != 3 and item.protection_only,
                 "decision": reason if item.entity in (plan.turn_off, plan.turn_on) else None,
                 "statistics": None if item.entity == self.entities["boiler"] else self._statistics(item.entity, item.measured_w, (
@@ -1497,7 +1498,7 @@ class EnergyController:
             reason = "Termostat je nedostupný"
         elif blocked:
             reason = ("Přetížení EPS" if overload else (rule_block.get("name") or "Bojler je blokovaný")
-                      if rule_block else "Výkon je vyhrazen vyšší prioritě")
+                      if rule_block else "Čekám na volný výkon")
             if control and mode != "off" and self._boiler_pending is None:
                 if await self._call("boiler", "set_hvac_mode", hvac_mode="off"):
                     cause = ("overload" if overload else "rule_stop" if rule_block and rule_block["effect"] == "stop"
@@ -1530,7 +1531,6 @@ class EnergyController:
             "boiler_w": power,
             "power_sensor": self.entities["boiler_power"],
             "heating": heating,
-            "priority": self._scores.get("boiler"),
             "statistics": self._statistics("boiler", power, heating, "boiler_energy_today"),
             "indicator": self._indicator("boiler", power, False if mode == "off" else True if heating else None,
                                          self.config["boiler_indicator_w"], self.config["boiler_indicator_hold_s"]),

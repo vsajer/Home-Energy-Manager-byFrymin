@@ -2,7 +2,14 @@
 
 HEM je integrace pro Home Assistant pro řízení nabíjení elektromobilu, bojleru a zásuvek podle naměřeného přebytku z fotovoltaiky a odběru EPS. Pracuje s přiřazenými entitami Home Assistantu. Podpora zařízení závisí na dostupných měřeních a ovládání jeho integrace.
 
-## Aktualizace na 1.3.2
+## Aktualizace na 1.3.3
+
+- Formuláře mají popisek vlevo a zadávací pole vpravo, včetně nastavení spotřebičů, wallboxu, ATS, bojleru, pravidel, entit a notifikací.
+- Nastavení používá záložky a přímo viditelné volby místo rozbalovacích sekcí a nabídek.
+- Číselné priority už HEM nepoužívá. Spotřebiče dříve vyňaté hodnotou +3 se převedou do režimu Jen sledovat.
+- Vydání obsahuje univerzální karty, editor pravidel, časovače, blokace a oznámení.
+
+## Změny ve verzi 1.3.2
 
 - Nastavení spotřebičů používá kompaktní karty s úpravami přímo pod spotřebičem.
 - Editor přidává pravidla, časovače, blokace, oznámení a servisní údaje. Bojler používá vlastní presety termostatu.
@@ -21,7 +28,7 @@ HEM je integrace pro Home Assistant pro řízení nabíjení elektromobilu, bojl
 
 - Formuláře mají dva sloupce a na úzkých obrazovkách jeden. Dvoupolohové přepínače jsou menší a vedle popisků.
 - Karta auta má barevnou baterii s deseti dílky a tlačítka **Manuál**, **Solár** a **NT**. Při výpadku údaje o nabití ukáže poslední známou hodnotu. Pro řízení a výpočet času do cíle používá čerstvé měření.
-- Karta bojleru přebírá režim, stav ohřevu a nabídku presetů z termostatu. Teplotu řídí termostat. HEM může pozastavit ohřev kvůli prioritám nebo ochraně EPS.
+- Karta bojleru přebírá režim, stav ohřevu a nabídku presetů z termostatu. Teplotu řídí termostat. HEM může pozastavit ohřev při nedostatku výkonu nebo zásahu ochrany EPS.
 - Ikona zobrazuje dům s bleskem. Širší logo přidává název **Home Energy Manager** a má variantu pro světlé i tmavé pozadí.
 
 ## Změny ve verzi 1.2.0
@@ -41,7 +48,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.3.2` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.3.3` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card
@@ -77,15 +84,14 @@ type: custom:smart-energy-boiler-card
 - Budík EPS používá limit měniče a budík baterie měřené procento. Pro stupnici budíku FVE nastav rozsah ve W v nastavení Soláru a ATS. Karta vozidla vykreslí kabel podle senzoru připojení. Tok energie použije měřený příkon nebo stav nabíjení, pokud je příkon nedostupný.
 - V **Nastavení → Spotřebiče** lze rozbalit kartu zásuvky, spínače, termostatu, odvlhčovače, ventilátoru nebo světla. Karta používá přiřazený příkon, stav programu, denní energii a motohodiny z Home Assistantu podle dostupných entit.
 - Režimy jsou **Jen sledovat**, **Ručně**, **Podle přebytků FVE**, **Podle pravidel** a **Jen ochrana EPS**. V pravidlech nastavíš spouštěče, podmínky, akci a chování při běžícím časovači. Pro bazénový časovač přiřaď existující entitu `timer`, která přes automatizaci ovládá spínač čerpadla.
-- Blokace může pozdržet start, ukončit běh nebo povolit návrat po uvolnění podmínky. Při ochraně EPS smí HEM zátěž odstavit podle nastavení a dostupných měření. U priority +3 zůstávají volby ovládání skryté.
-- K přidělování výkonu se používá priorita nastavená přímo u zařízení. Dobu potvrzení přebytku najdeš v části **Automatika spotřebičů**.
-- Přepínač **Aktivní řízení HEM** je nahoře v Nastavení. U zásuvky s prioritou +3 jsou volby automatiky v editoru skryté.
+- Blokace může pozdržet start, ukončit běh nebo povolit návrat po uvolnění podmínky. Při ochraně EPS smí HEM zátěž odstavit podle nastavení a dostupných měření.
+- Při přidělování výkonu rozhoduje dostupná rezerva a při souběhu má přednost běžící zátěž. Dobu potvrzení přebytku najdeš v části **Automatika spotřebičů**.
+- Přepínač **Aktivní řízení HEM** je nahoře v Nastavení. Spotřebiče dříve vyňaté z řízení prioritou +3 se převedou do režimu **Jen sledovat**.
 - Klimatizaci auta lze přiřadit jako entitu `climate` nebo `binary_sensor`. HEM zobrazuje stav. Měřicí role v panelu filtrují odpovídající veličinu podle jednotky a dostupné třídy zařízení.
 - U staršího měření zásuvky Přehled zobrazuje poslední hodnotu a její stáří. Pro automatické rozhodování dál platí kontrola čerstvosti.
 
 - V **Přehledu** otevřeš podrobnosti kliknutím na kartu soláru, wallboxu nebo bojleru. Karta bojleru přebírá režim, stav ohřevu a presety z termostatu. Teplotu řídí termostat. Automatika HEM může pozastavit ohřev kvůli prioritám nebo ochraně EPS a následně obnovit režim, který sama přerušila.
 - V **Nastavení → Spotřebiče** jsou samostatné skupiny pro wallbox, bojler a zásuvky. **Solár a ATS** obsahuje společné limity, ochranu EPS, přepínání a interpretaci alarmu. **Entity** slouží k přiřazení snímačů.
-- **Priority a reakce** ukazují základní a aktuální prioritu, použité úpravy a důvod rozhodnutí. Stabilní přebytek, blízký limit EPS, nízký tarif, potřeba dohřevu a příprava před odjezdem mají nastavitelné body a vlastní spínače. Záporná základní priorita umožňuje odlehčení při běžném nedostatku přebytku. Ochrana EPS má přednost před pořadím. Zásuvka v režimu **Vždy zapnuto** je mimo řízení HEM, její skutečný stav a příkon se dál zobrazují.
 - Pro ochranu EPS nastav limit, rezervu a dobu stabilního návratu. Volitelně přiřaď číselný a textový senzor alarmu. Každý seznam kódů nebo přesných textů odděluj středníkem. Namapovaná porucha vyvolá ochranu, neznámý stav blokuje přidání zátěže na EPS. Ochranu domácí baterie zajišťuje měnič. K zobrazení směru toku baterie použij W nebo kW s kladnou hodnotou pro nabíjení. Kladný výkon sítě znamená odběr.
 - ATS vyžaduje nezávislý snímač skutečné polohy, ověřený význam obou poloh a ověřené hardwarové blokování zdrojů. Přepnutí čeká na klid wallboxu a potvrzení polohy. Pro ruční volbu zdroje nastav ATS i wallbox na **Ručně** a ukonči relaci. U systému bez ATS nastav pevný zdroj.
 - Zapnuté řízení umožňuje povely podle jednotlivých režimů **Auto / Ručně**. Před zapnutím vypni původní automatizace ovládající stejné entity. **Protokol** uchovává 300 posledních povelů a změn nastavení provedených přes panel.

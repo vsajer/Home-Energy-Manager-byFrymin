@@ -1,7 +1,7 @@
-import { ApplianceEditor } from "./appliance-editor.js?v=1.3.2";
+import { ApplianceEditor, tabStrip } from "./appliance-editor.js?v=1.3.3";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceProgram, boilerActionLabels, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles } from "./energy-cockpit.js?v=1.3.2";
+import { applianceProgram, boilerActionLabels, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles } from "./energy-cockpit.js?v=1.3.3";
 
 const layout = `
   <style>
@@ -48,7 +48,7 @@ const layout = `
     .overview { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
     .mode { font-size: 13px; font-weight: 600; padding: 5px 10px; border-radius: 20px;
       border: 1px solid var(--energy-line); background: var(--energy-surface); white-space: nowrap; }
-    .metrics, .detail, .form-grid, .picker, .setting-switches, .vehicle-columns {
+    .metrics, .detail, .vehicle-columns {
       display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
     .metrics { margin-bottom:12px; }
     .card, .tile { min-width: 0; background: var(--energy-surface); border: 1px solid var(--energy-line); border-radius: 15px; }
@@ -91,19 +91,44 @@ const layout = `
     .appliance-inline .form-title { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
     .appliance-edit-group, .appliance-rules { padding:10px 0; border-top:1px solid var(--energy-line); }
     .appliance-edit-group > .form-grid { margin-top:10px; }
+    .settings-tabs { display:flex; flex-wrap:wrap; gap:5px; margin:10px 0; border-bottom:1px solid var(--energy-line); }
+    .settings-tabs button { background:transparent; color:inherit; border:0; border-radius:8px;
+      padding:8px 10px; margin-bottom:3px; white-space:normal; text-align:start; }
+    .settings-tabs button[aria-selected="true"] { background:var(--energy-tint);
+      box-shadow:inset 0 -2px var(--energy-accent); font-weight:650; }
+    .appliance-sort-bar { grid-column:1/-1; margin:0; }
+    .entity-suggestions { display:grid; gap:3px; }
+    .entity-suggestions button { text-align:start; white-space:normal; overflow-wrap:anywhere; }
     .appliance-rule { padding:10px; margin:8px 0; }
-    .appliance-rule > summary { margin-bottom:8px; overflow-wrap:anywhere; }
     .appliance-rule-part { margin:12px 0; border-top:1px solid var(--energy-line); }
     .appliance-rule-part h4 { margin:8px 0; }
     .appliance-test { margin:8px 0; padding:8px; border-radius:8px; background:var(--energy-tint); }
-    .appliance-week { display:flex; flex-wrap:wrap; gap:4px; grid-column:1/-1; }
+    .appliance-week { display:flex; flex-wrap:wrap; gap:4px; }
     .appliance-week .action { padding-inline:7px; }
     .appliance-quick { margin-bottom:12px; }
     .appliance-quick:empty { display:none; }
     .outlet-form, .entity-form { margin-top: 16px; border-top: 1px solid var(--energy-line); padding-top: 14px; }
+    .form-grid, .picker, .setting-switches { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
     .form-grid, .picker { margin-top:12px; }
-    .form-grid > label, .picker > label { grid-template-rows:1fr auto; }
-    label { display: grid; gap: 5px; min-width: 0; font-size: 13px; }
+    .form-row, .form-field-suggestions {
+      --field-columns:minmax(0, 1fr) minmax(0, 1fr);
+      --field-gap:clamp(8px, 2cqi, 16px);
+      display:grid; grid-template-columns:var(--field-columns); column-gap:var(--field-gap);
+      min-width:0; align-items:center;
+    }
+    .form-row { min-height:36px; font-size:13px; }
+    .form-row > :first-child { min-width:0; overflow-wrap:anywhere; }
+    .form-row > .mode-buttons { margin-top:0; }
+    .form-field-suggestions > .form-row { grid-column:1/-1; }
+    .form-field-suggestions > .entity-suggestions { grid-column:2; margin-top:4px; }
+    .form-field-suggestions > .entity-suggestions:empty { display:none; }
+    .form-grid .form-row.hem-switch-row {
+      grid-template-columns:var(--field-columns); gap:0 var(--field-gap);
+      padding:0; border:0; border-radius:0;
+    }
+    .form-row > .hem-switch { justify-self:end; }
+    .form-row > select[size] { min-width:0; }
+    .form-row > input[type="datetime-local"] { min-width:0; max-width:100%; }
     input, select { box-sizing: border-box; width: 100%; color: inherit; font: inherit;
       padding: 8px; border: 1px solid var(--energy-line); border-radius: 7px; background: var(--energy-surface); }
     .enabled { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
@@ -121,10 +146,7 @@ const layout = `
     .mode-buttons .action[aria-pressed=true], .action[aria-pressed=true] { background:var(--energy-accent); color:#fff; }
     .appliances { margin-top:14px; }
     .overview-status { margin-bottom:10px; }
-    .setting-switches { grid-column:1/-1; }
     .setting-switches:empty { display:none; }
-    .form-grid .hem-switch-row { min-height:44px; padding:5px 9px; font-size:13px;
-      border:1px solid var(--energy-line); border-radius:8px; }
 
     .detail-dialog { box-sizing:border-box; width:min(calc(100vw - 28px),760px); max-height:calc(100dvh - 28px);
       padding:0; border:1px solid var(--energy-line); border-radius:15px; color:inherit;
@@ -141,13 +163,9 @@ const layout = `
     .device-controls { border-top: 1px solid var(--energy-line); margin-top: 14px; padding-top: 12px; }
     .device-controls h3, .tuning h3 { margin: 0 0 8px; font-size: 15px; }
     .buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 8px; }
-    .buttons label { max-width: 180px; }
+    .buttons > .form-row { flex: 1 0 100%; }
     .action[aria-pressed="true"] { border-color: var(--energy-accent); font-weight: 650; }
     .rule-group { padding: 12px 0; border-top: 1px solid var(--energy-line); }
-    summary { cursor: pointer; font-weight: 650; }
-    .wallbox-settings > .wallbox-subgroup { margin: 0 0 0 8px; padding: 10px 0 10px 12px; }
-    .wallbox-settings > .wallbox-subgroup:first-of-type { margin-top: 10px; }
-    details.settings-group .form-grid { margin-top: 12px; }
     .vehicle-detail { grid-column: 1 / -1; }
     .vehicle-columns { gap:16px; }
     .group-title { font-weight: 650; font-size: 15px; }
@@ -156,15 +174,12 @@ const layout = `
     .meter-picker { margin-top: 12px; }
     .settings-group { margin-top: 15px; }
     .settings-group .form-grid { margin-top: 0; }
-    .range-label { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-    .range-label output { font-weight: 700; font-size: 15px; white-space: nowrap; }
-    input[type="range"] { padding-inline: 0; accent-color: var(--energy-accent); border: 0; }
     [hidden] { display: none !important; }
     @media (max-width: 720px) {
       main { padding: 14px 10px 24px; }
     }
     @container (max-width:540px) {
-      .metrics, .detail, .form-grid, .picker, .setting-switches, .vehicle-columns {
+      .metrics, .detail, .vehicle-columns {
         grid-template-columns:minmax(0,1fr); }
     }
   </style>
@@ -219,11 +234,11 @@ const layout = `
           <h3>Příprava vozidla před jízdou</h3>
           <p class="hint">Wallbox časově povolí odběr při 6 A z FVE nebo ze sítě v nízkém tarifu. Klimatizaci spouští auto.</p>
           <div class="buttons">
-            <label>Doba povolení <select class="departure-minutes">
+            <label class="form-row"><span>Doba povolení</span> <select class="departure-minutes" size="3">
               <option value="10">10 min</option><option value="20" selected>20 min</option><option value="30">30 min</option>
               <option value="45">45 min</option><option value="60">60 min</option>
             </select></label>
-            <label>Začátek (volitelný) <input type="datetime-local" class="departure-time"></label>
+            <label class="form-row"><span>Začátek (volitelný)</span> <input type="datetime-local" class="departure-time"></label>
             <button type="button" class="action primary departure-start">Povolit odběr</button>
             <button type="button" class="action departure-stop" hidden>Ukončit</button>
           </div>
@@ -237,7 +252,6 @@ const layout = `
           <div><dt>Zdroj</dt><dd data-field="actual_source"></dd></div>
           <div><dt>Příkon nabíječky</dt><dd data-field="ev_power"></dd></div>
           <div><dt>Nastavený / cílový proud</dt><dd data-field="amps"></dd></div>
-          <div><dt>Priorita</dt><dd data-field="ev_priority"></dd></div>
           <div><dt>Dnes</dt><dd data-field="ev_today"></dd></div>
           <div><dt>Poslední relace</dt><dd data-field="ev_last"></dd></div>
         </dl>
@@ -249,7 +263,7 @@ const layout = `
             <button type="button" class="hem-switch" role="switch" aria-label="Automatika wallboxu" aria-checked="false" data-mode="control_ev">${switchFace}</button></span>
           </div>
           <div class="buttons">
-            <label>Ruční cílový proud (A) <input class="charge-amps" type="number" step="1" min="6" required></label>
+            <label class="form-row"><span>Ruční cílový proud (A)</span> <input class="charge-amps" type="number" step="1" min="6" required></label>
             <button type="button" class="action" data-command="ev_current">Nastavit proud</button>
             <button type="button" class="action" data-command="ev_limit">Omezit na 6 A</button>
           </div>
@@ -270,7 +284,6 @@ const layout = `
           <div><dt>Režim termostatu</dt><dd data-field="boiler_mode"></dd></div>
           <div><dt>Stav ohřevu</dt><dd data-field="boiler_action"></dd></div>
           <div><dt>Preset termostatu</dt><dd data-field="boiler_preset"></dd></div>
-          <div><dt>Priorita</dt><dd data-field="boiler_priority"></dd></div>
           <div><dt>Poslední ohřev</dt><dd data-field="boiler_last"></dd></div>
         </dl>
         <p class="hint" data-field="boiler_reason"></p><p class="error" data-field="boiler_error" hidden></p>
@@ -318,19 +331,19 @@ const layout = `
           <button type="button" class="action primary add-outlet">Přidat spotřebič</button>
         </div>
         <div class="form-grid appliance-filters">
-          <label>Najít spotřebič <input class="appliance-search" type="search" placeholder="Název, místnost nebo entita"></label>
-          <label>Řazení <select class="appliance-sort">
-            <option value="priority">Podle priority</option><option value="name">Podle názvu</option>
-            <option value="measured_w">Podle aktuálního příkonu</option>
-          </select></label>
+          <label class="form-row"><span>Najít spotřebič</span> <input class="appliance-search" type="search" placeholder="Název, místnost nebo entita"></label>
+          <div class="settings-tabs appliance-sort-bar" role="group" aria-label="Řazení spotřebičů">
+            <button type="button" class="action" data-appliance-sort="name" aria-pressed="true">Podle názvu</button>
+            <button type="button" class="action" data-appliance-sort="measured_w" aria-pressed="false">Podle příkonu</button>
+          </div>
         </div>
         <div class="appliance-list settings-outlets"></div>
         <div class="outlet-form-home">
         <form class="outlet-form" hidden>
           <h3 class="form-title"></h3>
           <div class="picker">
-            <label>Vyhledat zařízení <input type="search" name="search" placeholder="Název nebo ID entity"></label>
-            <label>Ovládací entita <select name="entity" required></select></label>
+            <label class="form-row"><span>Vyhledat zařízení</span> <input type="search" name="search" placeholder="Název nebo ID entity"></label>
+            <label class="form-row"><span>Ovládací entita</span> <select name="entity" size="4" required></select></label>
           </div>
           <div class="appliance-quick buttons"></div>
           <p class="hint appliance-readings" hidden></p>
@@ -339,33 +352,29 @@ const layout = `
             <div class="outlet-restart"></div>
           </div>
           <div class="form-grid">
-            <label><span class="range-label">Priorita <output class="outlet-priority"></output></span>
-              <input type="range" name="priority" min="-3" max="3" step="1"></label>
-            <label>Orientační příkon (W) <input type="number" name="watts" min="1" max="20000" required></label>
-            <label>Rozsvícení od (W) <input type="number" name="indicator_w" min="0" max="50000" step="1" required></label>
-            <label>Dosvit po vypnutí (s) <input type="number" name="indicator_hold_s" min="0" max="3600" required></label>
+            <label class="form-row"><span>Orientační příkon (W)</span> <input type="number" name="watts" min="1" max="20000" required></label>
+            <label class="form-row"><span>Rozsvícení od (W)</span> <input type="number" name="indicator_w" min="0" max="50000" step="1" required></label>
+            <label class="form-row"><span>Dosvit po vypnutí (s)</span> <input type="number" name="indicator_hold_s" min="0" max="3600" required></label>
           </div>
           <div class="picker meter-picker">
-            <label>Vyhledat senzor příkonu <input type="search" name="meter_search" placeholder="Název nebo ID senzoru"></label>
-            <label>Senzor aktuálního příkonu (volitelný) <select name="power_sensor"></select></label>
+            <label class="form-row"><span>Vyhledat senzor příkonu</span> <input type="search" name="meter_search" placeholder="Název nebo ID senzoru"></label>
+            <label class="form-row"><span>Senzor aktuálního příkonu (volitelný)</span> <select name="power_sensor" size="4"></select></label>
           </div>
           <p class="hint meter-suggestion" role="status"></p>
-          <p class="hint">Orientační příkon slouží pro start. Na 0 W se při chybějícím měření použije stav spínače. Priorita +3 vyřadí zásuvku z ovládání HEM.</p>
-          <datalist id="appliance-entities"></datalist>
+          <p class="hint">Orientační příkon slouží pro start. Na 0 W se při chybějícím měření použije stav spínače.</p>
+          <div class="settings-tabs appliance-form-tabs"></div>
           <div class="appliance-fields"></div>
-          <details class="appliance-edit-group outlet-automation-field">
-            <summary>Minimální doby spínání</summary>
+          <section class="appliance-edit-group appliance-timing" data-tab="Doby spínání">
             <div class="form-grid">
-            <label class="outlet-automation-field">Min. zapnutí (s) <input type="number" name="min_on_s" min="0" max="86400" required></label>
-            <label class="outlet-automation-field">Min. vypnutí (s) <input type="number" name="min_off_s" min="0" max="86400" required></label>
+            <label class="form-row outlet-automation-field"><span>Min. zapnutí (s)</span> <input type="number" name="min_on_s" min="0" max="86400" required></label>
+            <label class="form-row outlet-automation-field"><span>Min. vypnutí (s)</span> <input type="number" name="min_off_s" min="0" max="86400" required></label>
             </div>
-          </details>
-          <details class="appliance-rules">
-            <summary>Automatická pravidla a oznámení</summary>
+          </section>
+          <section class="appliance-rules" data-tab="Pravidla a oznámení">
             <p class="hint">Při stejné události vyhraje první platné pravidlo shora. Automatické povely používají režim Podle pravidel. Telefon pro oznámení vybereš v Nastavení → Notifikace.</p>
             <div class="appliance-rule-list"></div>
             <button type="button" class="action add-appliance-rule">Přidat pravidlo</button>
-          </details>
+          </section>
           <div class="form-footer">
             <button type="submit" class="action primary">Uložit spotřebič</button>
             <button type="button" class="action cancel-outlet">Zrušit</button>
@@ -405,8 +414,8 @@ const layout = `
         <form class="entity-form" hidden>
           <h3 class="entity-form-title"></h3>
           <div class="picker">
-            <label>Vyhledat entitu <input type="search" name="search" placeholder="Název nebo ID entity"></label>
-            <label>Entita Home Assistantu <select name="entity" required></select></label>
+            <label class="form-row"><span>Vyhledat entitu</span> <input type="search" name="search" placeholder="Název nebo ID entity"></label>
+            <label class="form-row"><span>Entita Home Assistantu</span> <select name="entity" size="4" required></select></label>
           </div>
           <div class="form-footer">
             <button class="action primary" type="submit">Uložit entitu</button>
@@ -436,7 +445,7 @@ const applianceModes = { monitor: "Jen sledovat", manual: "Ručně", solar: "Pod
   rules: "Podle pravidel", protection: "Jen ochrana EPS" };
 const applianceModeKeys = { ...Object.fromEntries(Object.entries(applianceModes).map(([key, label]) => [label, key])),
   "Auto z FVE": "solar" };
-const outletNumbers = ["priority", "watts", "min_on_s", "min_off_s"];
+const outletNumbers = ["watts", "min_on_s", "min_off_s"];
 const settingsTitles = { limity: "Solár, ATS a EPS", spotrebice: "Spotřebiče",
   entity: "Entity", notifikace: "Mobilní notifikace" };
 const settingGroups = [
@@ -472,8 +481,7 @@ const settingGroups = [
     ev_preheat_max_a: "Předehřev · max. proud (A)", ev_preheat_step_s: "Předehřev · prodleva pro +1 A (s)",
     ev_manual_max_a: "Manuál · max. proud (A)", ev_manual_step_s: "Manuál · prodleva pro +1 A (s)",
   }, "spotrebice", "wallbox"],
-  ["Vozidlo a priorita", {
-    ev_priority: "Základní priorita",
+  ["Vozidlo a baterie", {
     vehicle_target_soc: "Cílový stav nabití vozidla (%)",
     vehicle_battery_capacity_kwh: "Využitelná kapacita baterie auta (kWh, 0 = bez odhadu)",
   }, "spotrebice", "wallbox"],
@@ -499,7 +507,6 @@ const settingGroups = [
   }, "notifikace"],
   ["Bojler", {
     control_boiler: "Automatické řízení bojleru",
-    boiler_priority: "Základní priorita",
     boiler_w: "Orientační příkon bojleru (W)",
     boiler_limit_w: "Ochranný strop EPS pro bojler (W)",
     boiler_resume_w: "Obnovení bojleru pod odběrem (W)",
@@ -602,10 +609,6 @@ function stateLabel(state, labels) {
   return labels[state] ?? state;
 }
 
-function priorityLabel(value) {
-  if (value == null || value === "") return "—";
-  return value > 0 ? "+" + value : value < 0 ? "−" + Math.abs(value) : "0";
-}
 
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
 
@@ -637,7 +640,7 @@ function toggleButtons(container, caption, input, labels, values, onChange) {
       setSwitchState(button, value);
     };
     button.addEventListener("click", () => { select(input.value !== "true"); onChange?.(); });
-    container.classList.add("hem-switch-row");
+    container.classList.add("hem-switch-row", "form-row");
     container.append(title, input, button);
     select(false);
     return { input, select };
@@ -663,6 +666,7 @@ function toggleButtons(container, caption, input, labels, values, onChange) {
     buttons.forEach((button, index) => button.setAttribute("aria-pressed", String(value === values[index])));
   };
   row.append(...buttons);
+  container.classList.add("form-row");
   container.append(title, input, row);
   return { input, select, buttons };
 }
@@ -705,9 +709,14 @@ class SmartEnergyPanel extends HTMLElement {
     this.departureStop.addEventListener("click", () => this.setDeparture(0));
     this.applianceList = root.querySelector(".appliance-list");
     this.applianceSearch = root.querySelector(".appliance-search");
-    this.applianceSort = root.querySelector(".appliance-sort");
+    this.applianceSort = "name";
     this.applianceSearch.addEventListener("input", () => this.queueUpdate());
-    this.applianceSort.addEventListener("change", () => this.queueUpdate());
+    const sortButtons = [...root.querySelectorAll("[data-appliance-sort]")];
+    sortButtons.forEach((button) => button.addEventListener("click", () => {
+      this.applianceSort = button.dataset.applianceSort;
+      sortButtons.forEach((choice) => choice.setAttribute("aria-pressed", String(choice === button)));
+      this.queueUpdate();
+    }));
     this.pages = [root.querySelector(".overview-page"), root.querySelector(".settings-page"), root.querySelector(".log-page")];
     this.pageLinks = [...root.querySelectorAll(".page-nav a")];
     this.entityRows = root.querySelector(".entity-rows");
@@ -738,11 +747,10 @@ class SmartEnergyPanel extends HTMLElement {
     this.picker = this.form.querySelector(".picker");
     this.controls = Object.fromEntries([...this.form.querySelectorAll("input[name], select[name]")]
       .map((input) => [input.name, input]));
-    this.outletPriority = root.querySelector(".outlet-priority");
     this.outletToggle = toggleButtons(root.querySelector(".outlet-enable"), "Řízení spotřebiče",
       Object.assign(document.createElement("input"), { name: "outlet_mode" }),
       ["Jen sledovat", "Ručně", "Podle přebytků FVE", "Podle pravidel", "Jen ochrana EPS"],
-      ["monitor", "manual", "solar", "rules", "protection"], () => this.updateOutletPriority());
+      ["monitor", "manual", "solar", "rules", "protection"], () => this.updateOutletMode());
     this.applianceEditor = new ApplianceEditor(this.form,
       () => this.currentHass?.states ?? {}, () => this.selectedOutlet?.entity ?? this.controls.entity.value,
       () => Boolean(this.entities.boiler && this.entities.boiler === (this.selectedOutlet?.entity ?? this.controls.entity.value)));
@@ -764,9 +772,6 @@ class SmartEnergyPanel extends HTMLElement {
     this.tuningForm.addEventListener("submit", (event) => {
       event.preventDefault();
       this.saveControls();
-    });
-    this.controls.priority.addEventListener("input", () => {
-      this.updateOutletPriority();
     });
     this.addOutlet.addEventListener("click", () => this.openOutlet());
     this.controls.search.addEventListener("input", () => this.fillPicker());
@@ -921,16 +926,16 @@ class SmartEnergyPanel extends HTMLElement {
       this.controls.meter_search.value = "";
       this.fillMeterPicker(fields.power_sensor);
       for (const key of outletNumbers) this.controls[key].value = fields[key];
-      if (entity && entity === this.entities.boiler && this.controlSnapshot) {
-        this.controls.priority.value = this.controlSnapshot.boiler_priority;
-      }
       this.controls.indicator_w.value = fields.indicator_w ?? 0;
       this.controls.indicator_hold_s.value = fields.indicator_hold_s ?? this.settings.defaults.indicator_hold_s;
-      const mode = fields.automation?.mode ?? (selected ? fields.enabled ? fields.protection_only ? "protection" : "solar" : "manual" : "monitor");
+      const mode = fields.priority === 3 ? "monitor" :
+        fields.automation?.mode ?? (selected ? fields.enabled ? fields.protection_only ? "protection" : "solar" : "manual" : "monitor");
       this.applianceEditor.load(fields.automation);
       this.outletToggle.select(mode);
       this.restartToggle.select(Boolean(fields.restart_after_overload));
-      this.updateOutletPriority();
+      this.updateOutletMode();
+      tabStrip(this.form.querySelector(".appliance-form-tabs"),
+        [...this.form.querySelectorAll(".appliance-fields > section, .appliance-timing, .appliance-rules")]);
       this.lastSuggestion = null;
       this.suggestion.textContent = "";
       this.controls.search.value = "";
@@ -954,7 +959,7 @@ class SmartEnergyPanel extends HTMLElement {
       this.form.hidden = false;
       this.report(this.message, "");
       this.setMessage("");
-      (this.selectedOutlet ? this.controls.priority : this.controls.search).focus({ preventScroll: true });
+      (this.selectedOutlet ? this.controls.watts : this.controls.search).focus({ preventScroll: true });
       this.form.scrollIntoView({ block: "nearest" });
     } catch (err) {
       this.setMessage(err.message || "Nastavení se nepodařilo načíst.", true);
@@ -993,23 +998,22 @@ class SmartEnergyPanel extends HTMLElement {
 
   drawControls({ values, ranges }) {
     this.controlSnapshot = values;
-    const previouslyOpen = new Set([...this.tuningFields.querySelectorAll("details[open]")].map((item) => item.dataset.title));
-    const wallbox = document.createElement("details");
-    wallbox.className = "settings-group rule-group wallbox-settings";
-    wallbox.dataset.settingsView = "spotrebice";
-    wallbox.dataset.title = "Wallbox";
-    wallbox.open = previouslyOpen.has("Wallbox");
-    const wallboxHeading = document.createElement("summary");
-    wallboxHeading.textContent = "Wallbox";
-    wallbox.append(wallboxHeading);
+    const wallbox = document.createElement("section");
+    wallbox.className = "wallbox-settings";
+    wallbox.dataset.tab = "Wallbox";
+    const wallboxTabs = document.createElement("div");
+    wallbox.append(wallboxTabs);
+    const applianceSettings = document.createElement("section");
+    applianceSettings.className = "settings-group";
+    applianceSettings.dataset.settingsView = "spotrebice";
+    const applianceTabs = document.createElement("div");
+    applianceSettings.append(applianceTabs, wallbox);
     const sections = settingGroups.flatMap(([title, entries, view, parent]) => {
-      const group = document.createElement(view === "spotrebice" ? "details" : "div");
+      const group = document.createElement("section");
       group.className = "settings-group rule-group";
-      if (parent) group.classList.add("wallbox-subgroup");
+      if (view === "spotrebice") group.dataset.tab = title;
       else group.dataset.settingsView = view;
-      group.dataset.title = parent ? `${parent}:${title}` : title;
-      if (group.tagName === "DETAILS") group.open = previouslyOpen.has(group.dataset.title);
-      const heading = document.createElement(group.tagName === "DETAILS" ? "summary" : "h3");
+      const heading = document.createElement("h3");
       heading.textContent = title;
       const fields = document.createElement("div");
       fields.className = "form-grid";
@@ -1026,20 +1030,23 @@ class SmartEnergyPanel extends HTMLElement {
           continue;
         }
         const label = document.createElement("label");
+        label.className = "form-row";
         const input = document.createElement(["phases", "ev_notify_service"].includes(key) ? "select" : "input");
         input.name = key;
         if (key === "phases") {
+          input.size = 2;
           for (const count of [1, 3]) input.append(new Option(count, count));
         } else if (key === "ev_notify_service") {
           const targets = Object.keys(this.currentHass?.services?.notify ?? {})
             .filter((name) => name.startsWith("mobile_app_")).map((name) => "notify." + name);
           if (value && !targets.includes(value)) targets.push(value);
+          input.size = 3;
           input.append(new Option("Bez telefonu", ""));
           for (const target of targets.sort()) {
             input.append(new Option(target.replace(/^notify\.mobile_app_/, "").replaceAll("_", " "), target));
           }
         } else if (typeof value === "number") {
-          input.type = key.endsWith("_priority") || key.endsWith("_points") ? "range" : "number";
+          input.type = "number";
           [input.min, input.max] = ranges[key];
           input.step = "1";
           input.required = true;
@@ -1050,25 +1057,25 @@ class SmartEnergyPanel extends HTMLElement {
         input.value = value;
         const caption = document.createElement("span");
         caption.textContent = title;
-        if (input.type === "range") {
-          const output = document.createElement("output");
-          output.value = priorityLabel(value);
-          caption.className = "range-label";
-          caption.append(output);
-          input.addEventListener("input", () => { output.value = priorityLabel(input.valueAsNumber); });
-        }
         label.append(caption, input);
         fields.append(label);
       }
-      group.append(heading, fields);
-      if (parent) {
-        const firstGroup = wallbox.children.length === 1;
-        wallbox.append(group);
-        return firstGroup ? [wallbox] : [];
+      if (view !== "spotrebice") group.append(heading);
+      group.append(fields);
+      if (view === "spotrebice") {
+        (parent ? wallbox : applianceSettings).append(group);
+        return [];
       }
       return [group];
     });
-    this.tuningFields.replaceChildren(...sections);
+    const readTab = (name) => Number(this.tuningFields.querySelector(name)?.dataset.active ?? 0);
+    wallboxTabs.classList.add("wallbox-tabs");
+    const wallboxActive = readTab(".wallbox-tabs");
+    const applianceActive = readTab(".appliance-tuning-tabs");
+    tabStrip(wallboxTabs, [...wallbox.children].slice(1), wallboxActive);
+    tabStrip(applianceTabs, [...applianceSettings.children].slice(1), applianceActive);
+    applianceTabs.classList.add("appliance-tuning-tabs");
+    this.tuningFields.replaceChildren(...sections, applianceSettings);
     this.tuningForm.hidden = false;
     this.showSettingsView();
   }
@@ -1248,19 +1255,11 @@ class SmartEnergyPanel extends HTMLElement {
     return this.currentHass?.states[entity]?.attributes.friendly_name || entity;
   }
 
-  updateOutletPriority() {
-    const priority = this.controls.priority.valueAsNumber;
-    this.outletPriority.value = priorityLabel(priority) + (priority === 3 ? " · Mimo řízení" : "");
-    this.form.querySelectorAll(".outlet-automation-field").forEach((field) => {
-      field.hidden = priority === 3;
-      field.querySelectorAll("button, input:not([type=hidden])").forEach((input) => {
-        input.disabled = priority === 3;
-      });
-    });
+  updateOutletMode() {
     const mode = this.outletToggle.input.value;
-    this.restartToggle.input.parentElement.hidden = priority === 3 || !["rules", "solar"].includes(mode);
-    this.applianceEditor.updateMode(mode, priority === 3);
-    this.form.querySelector(".appliance-quick").hidden = priority === 3;
+    this.restartToggle.input.parentElement.hidden = !["rules", "solar"].includes(mode);
+    this.applianceEditor.updateMode(mode);
+    this.form.querySelector(".appliance-quick").hidden = !["manual", "rules"].includes(mode);
   }
 
   suggestOutletMeter() {
@@ -1345,6 +1344,7 @@ class SmartEnergyPanel extends HTMLElement {
     if (!entity || (remove && !this.selectedOutlet)) return;
     const mode = this.outletToggle.input.value;
     const settings = remove ? null : {
+      priority: -1,
       ...Object.fromEntries(outletNumbers.map((key) => [
         key, this.controls[key].disabled
           ? this.selectedOutlet?.[key] ?? this.settings.defaults[key]
@@ -1387,9 +1387,9 @@ class SmartEnergyPanel extends HTMLElement {
       const { outlets } = await this.callSettings("smart_energy/outlets");
       const current = outlets.find((item) => item.entity === entity);
       if (!current) throw new Error("Zásuvka už není v seznamu.");
-      if (current.priority === 3) throw new Error("U priority +3 je řízení skryté.");
+      if (current.priority === 3) throw new Error("Tento spotřebič je v režimu Jen sledovat. Režim změníš v nastavení spotřebiče.");
       const nextMode = applianceModeKeys[mode] ?? "manual";
-      const settings = { enabled: !["manual", "monitor"].includes(nextMode), protection_only: nextMode === "protection",
+      const settings = { priority: -1, enabled: !["manual", "monitor"].includes(nextMode), protection_only: nextMode === "protection",
         ...Object.fromEntries(outletNumbers.map((key) => [key, current[key]])) };
       settings.indicator_w = current.indicator_w ?? 0;
       settings.indicator_hold_s = current.indicator_hold_s ?? 30;
@@ -1469,7 +1469,6 @@ class SmartEnergyPanel extends HTMLElement {
       ev_power: lastReading(ev.ev_w, ev.ev_w_last, (value) => quantity(value, "W")),
       amps: [lastReading(ev.current_setpoint_a, ev.current_setpoint_a_last, (value) => quantity(value, "A")),
         quantity(ev.target_current_a, "A")].join(" / "),
-      ev_priority: priorityLabel(outlets.ev_priority),
       ev_reason: ev.reason ?? "",
       ev_error: ev.last_error ?? "",
       ev_manual: ev.interventions_active !== true ? "" : ev.control_enabled ? "Nabíječku řídí automatika."
@@ -1478,11 +1477,10 @@ class SmartEnergyPanel extends HTMLElement {
       boiler_action: boilerEntity?.state === "off" ? boilerActionLabels.off :
         stateLabel(boilerEntity?.attributes?.hvac_action, boilerActionLabels),
       boiler_preset: stateLabel(boilerEntity?.attributes?.preset_mode, boilerPresetLabels),
-      boiler_priority: priorityLabel(outlets.boiler_priority),
       boiler_reason: boiler.reason ?? "",
       boiler_error: boiler.last_error ?? "",
       boiler_manual: ev.interventions_active === true && (ev.modes?.control_boiler === true || boiler.control_enabled === true)
-          ? "Automatika HEM hlídá priority a EPS. Pro ruční ovládání ji vypni." : "",
+          ? "Automatika HEM hlídá dostupný výkon a EPS. Pro ruční ovládání ji vypni." : "",
     };
     for (const [key, value] of Object.entries(values)) {
       const target = this.fields[key];
@@ -1678,7 +1676,7 @@ class SmartEnergyPanel extends HTMLElement {
   }
 
   updateOutlets(outlets, states) {
-    const key = this.applianceSort.value;
+    const key = this.applianceSort;
     const search = this.applianceSearch.value;
     const entries = outlets.map((item) => {
       const config = item.automation ?? {};
@@ -1724,7 +1722,7 @@ class SmartEnergyPanel extends HTMLElement {
         row = document.createElement("article");
         row.className = "appliance-card";
         row.dataset.outlet = item.entity;
-        row.innerHTML = '<button type="button" class="appliance-summary" aria-expanded="false"><ha-icon></ha-icon><span><strong></strong><small></small></span><span class="appliance-meter"><strong></strong><small></small></span></button><div class="appliance-inline"></div>';
+        row.innerHTML = '<button type="button" class="appliance-summary" aria-expanded="false"><ha-icon></ha-icon><span><strong></strong><small></small></span><span class="appliance-meter"><strong></strong></span></button><div class="appliance-inline"></div>';
         const toggle = row.querySelector(".appliance-summary");
         toggle.dataset.outletEdit = item.entity;
         toggle.addEventListener("click", () => {
@@ -1737,7 +1735,7 @@ class SmartEnergyPanel extends HTMLElement {
       row.toggleAttribute("data-active", item.on === true);
       row.querySelector("ha-icon").setAttribute("icon", item.icon);
       const readings = row.querySelectorAll("strong, small");
-      [item.name, item.detail, item.power, priorityLabel(item.priority)].forEach((value, index) => {
+      [item.name, item.detail, item.power].forEach((value, index) => {
         if (readings[index].textContent !== value) readings[index].textContent = value;
       });
       if (row !== position && this.form.hidden) {
