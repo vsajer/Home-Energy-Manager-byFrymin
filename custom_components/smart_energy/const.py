@@ -3,7 +3,7 @@
 from re import fullmatch
 
 DOMAIN = "smart_energy"
-VERSION = "1.2.3"
+VERSION = "1.3.2"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
@@ -58,7 +58,6 @@ OPTIONAL_ENTITIES = frozenset(ENTITY_DOMAINS) - {"pv", "eps"}
 
 CONTROL_DEFAULTS = {
     "control_ev": False,
-    "control_vehicle": True,
     "ev_auto_preheat": False,
     "ev_auto_preheat_minutes": 20,
     "control_source": False,

@@ -39,6 +39,8 @@ class Outlet:
     power_age_s: float | None = None
     meter_status: str = "unassigned"
     protection_only: bool = False
+    automation: dict | None = None
+    start_blocked: bool = False
 
     @property
     def draw_w(self):
@@ -53,10 +55,11 @@ class OutletPlan:
     reason: str = ""
 
 
-def ranked_outlets(outlets, *, include_protection=False):
+def ranked_outlets(outlets, *, include_protection=False, emergency=False):
     return sorted(
         (item for item in outlets if item.enabled and item.priority != 3 and item.on is not None
-         and (include_protection or not item.protection_only)),
+         and (include_protection or not item.protection_only)
+         and (emergency or (item.automation or {}).get("mode") != "rules")),
         key=lambda item: (-item.priority, item.entity),
     )
 
@@ -68,7 +71,7 @@ def keep_running(item, overload):
 def outlet_requirement(item):
     if item.on:
         return item.draw_w
-    if item.restart_blocked:
+    if item.restart_blocked or item.start_blocked:
         return None
     if item.age >= item.min_off_s:
         return item.watts + START_MARGIN_W

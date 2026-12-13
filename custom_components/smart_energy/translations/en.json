@@ -117,7 +117,6 @@
           "ev_priority": "Solar EV priority",
           "boiler_priority": "Water heater priority",
           "boiler_w": "Water heater element power (W)",
-          "control_vehicle": "Use vehicle policy",
           "ev_auto_preheat": "Automatically prepare the vehicle when climate starts",
           "ev_auto_preheat_minutes": "Automatic vehicle preparation duration (min)",
           "ev_preheat_max_a": "Preheat maximum current (A)",

@@ -20,6 +20,7 @@ PLATFORMS = [Platform.SENSOR]
 PANEL_PATH = "smart-energy"
 PANEL_ASSET = "/smart_energy_assets/energy-panel.js"
 CARD_ASSET = "/smart_energy_assets/energy-cockpit.js"
+APPLIANCE_EDITOR_ASSET = "/smart_energy_assets/appliance-editor.js"
 VEHICLE_ASSET = "/smart_energy_assets/vehicle-silver.webp"
 
 
@@ -38,6 +39,11 @@ async def async_migrate_entry(hass, entry):
     if entry.minor_version < 5:
         changes["options"] = migrate_priority_range(changes.get("options", entry.options))
         changes["minor_version"] = 5
+    if entry.minor_version < 6:
+        options = dict(changes.get("options", entry.options))
+        if options.pop("control_vehicle", True) is False:
+            options.update(control_ev=False, control_source=False)
+        changes.update(options=options, minor_version=6)
     if changes:
         hass.config_entries.async_update_entry(entry, **changes)
     return True
@@ -48,6 +54,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths([
         StaticPathConfig(PANEL_ASSET, str(Path(__file__).with_name("energy-panel.js")), False),
         StaticPathConfig(CARD_ASSET, str(Path(__file__).with_name("energy-cockpit.js")), False),
+        StaticPathConfig(APPLIANCE_EDITOR_ASSET, str(Path(__file__).with_name("appliance-editor.js")), False),
         StaticPathConfig(VEHICLE_ASSET, str(Path(__file__).with_name("vehicle-silver.webp")), True),
     ])
     async_register_commands(hass)

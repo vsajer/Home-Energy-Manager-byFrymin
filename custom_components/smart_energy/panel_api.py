@@ -17,12 +17,14 @@ from .const import (
 )
 from .entity_roles import QUANTITIES, ROLE_QUANTITIES, quantity_spec, unit_factor
 from .outlets import NON_OUTLET_METERS, valid_outlet_meter
+from .appliance_rules import DOMAINS, validate_automation
 
 OUTLET_SCHEMA = vol.Schema({
     vol.Required("enabled"): bool,
     vol.Optional("restart_after_overload", default=False): bool,
     vol.Optional("protection_only", default=False): bool,
     vol.Optional("power_sensor"): str,
+    vol.Optional("automation"): dict,
     **{(vol.Optional(key, default=0 if key == "indicator_w" else OUTLET_DEFAULTS[key]) if key in INDICATOR_OUTLET_RANGES else vol.Required(key)):
        vol.All(int, vol.Range(min=minimum, max=maximum))
        for key, (minimum, maximum) in OUTLET_RANGES.items()},
@@ -41,6 +43,7 @@ CONTROLS_SCHEMA = vol.Schema({
 def async_register_commands(hass):
     websocket_api.async_register_command(hass, read_outlets)
     websocket_api.async_register_command(hass, write_outlet)
+    websocket_api.async_register_command(hass, manual_appliance)
     websocket_api.async_register_command(hass, read_controls)
     websocket_api.async_register_command(hass, write_controls)
     websocket_api.async_register_command(hass, command_device)
@@ -254,7 +257,7 @@ async def write_controls(hass, connection, msg):
 @websocket_api.require_admin
 @websocket_api.websocket_command({
     "type": "smart_energy/mode/set", vol.Required("entry_id"): str, vol.Required("enabled"): bool,
-    vol.Required("key"): vol.In(("interventions_active", "control_source", "control_vehicle",
+    vol.Required("key"): vol.In(("interventions_active", "control_source",
                                 "control_ev", "control_boiler", "control_outlets")),
 })
 @websocket_api.async_response
@@ -267,7 +270,7 @@ async def write_mode(hass, connection, msg):
         if entry.state is not ConfigEntryState.LOADED or entry.runtime_data is not controller:
             connection.send_error(msg["id"], "conflict", "Integrace se právě načítá.")
             return
-        if controller.departure and key in {"interventions_active", "control_source", "control_vehicle", "control_ev"}:
+        if controller.departure and key in {"interventions_active", "control_source", "control_ev"}:
             connection.send_error(msg["id"], "blocked", "Nejprve ukonči přípravu vozidla a počkej na potvrzení wallboxu.")
             return
         options = {**entry.options, key: enabled}
@@ -355,19 +358,27 @@ def write_outlet(hass, connection, msg):
 
     settings = msg["settings"]
     if settings is not None:
-        if (not entity.startswith("switch.") or entity in _result(entry)["excluded"]
+        if (entity.partition(".")[0] not in DOMAINS or entity in _result(entry)["excluded"]
                 or (current is None and hass.states.get(entity) is None
                     and er.async_get(hass).async_get(entity) is None)):
-            connection.send_error(msg["id"], "invalid_format", "Vyber dostupný spínač zásuvky.")
+            connection.send_error(msg["id"], "invalid_format", "Vyber dostupnou entitu spotřebiče.")
             return
         try:
             settings = OUTLET_SCHEMA(settings)
+            if "automation" in settings:
+                automation = settings["automation"]
+                validate_automation(automation, entity)
+                if entity == entry.data.get("boiler") and any(
+                        rule["action"]["kind"] not in {"preset", "notify"} for rule in automation.get("rules", [])):
+                    raise ValueError("U bojleru nastav presety a vypnutí nastav v části Blokace a limity.")
+                settings["enabled"] = automation["mode"] in {"solar", "rules", "protection"}
+                settings["protection_only"] = automation["mode"] == "protection"
             if settings["protection_only"]:
                 settings["restart_after_overload"] = False
             if any(type(settings[key]) is not int for key in OUTLET_RANGES):
                 raise ValueError
-        except (vol.Invalid, ValueError):
-            connection.send_error(msg["id"], "invalid_format", "Zkontroluj prioritu, příkon a časové limity.")
+        except (vol.Invalid, ValueError, TypeError):
+            connection.send_error(msg["id"], "invalid_format", "Zkontroluj nastavení spotřebiče a jeho pravidla.")
             return
 
     updated = [item for item in outlets if item["entity"] != entity]
@@ -385,10 +396,38 @@ def write_outlet(hass, connection, msg):
     blocked = entry.options.get("outlet_restart_blocked", [])
     if settings is None or not settings["enabled"] or settings["restart_after_overload"]:
         blocked = [identifier for identifier in blocked if identifier != entity]
-    if hass.config_entries.async_update_entry(
-        entry, options={**entry.options, "outlets": updated, "outlet_restart_blocked": blocked}
-    ):
+    options = {**entry.options, "outlets": updated, "outlet_restart_blocked": blocked}
+    boiler_priority_changed = (settings is not None and entity == entry.data.get("boiler")
+                               and settings["priority"] != _controls(entry)["boiler_priority"])
+    if boiler_priority_changed:
+        options["boiler_priority"] = settings["priority"]
+    if entity in options.get("appliance_deadlines", {}) and (settings is None or
+            (settings.get("automation") or {}).get("mode") == "monitor"):
+        options["appliance_deadlines"] = {key: value for key, value in options["appliance_deadlines"].items() if key != entity}
+    if hass.config_entries.async_update_entry(entry, options=options):
+        if boiler_priority_changed:
+            entry.runtime_data.apply_controls(_controls(entry))
         entry.runtime_data.apply_outlets(updated)
         action = "outlet_remove" if settings is None else "outlet_edit" if current else "outlet_add"
         entry.runtime_data.audit.record("settings", action, entity, details=settings)
     connection.send_result(msg["id"], _result(entry))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/appliance/manual", vol.Required("entry_id"): str,
+    vol.Required("entity"): str, vol.Required("action"): vol.In(("on", "off", "timer", "finish", "preset")),
+    vol.Optional("seconds"): vol.All(int, vol.Range(min=1, max=86400)), vol.Optional("value"): str,
+})
+@websocket_api.async_response
+async def manual_appliance(hass, connection, msg):
+    entry = _loaded_entry(hass, connection, msg)
+    if entry is None:
+        return
+    controller = entry.runtime_data
+    try:
+        await controller.run_appliance_manual(msg, Context(user_id=connection.user.id))
+    except ValueError as err:
+        connection.send_error(msg["id"], "blocked", str(err))
+        return
+    connection.send_result(msg["id"])

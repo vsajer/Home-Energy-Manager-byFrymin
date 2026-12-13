@@ -1,0 +1,264 @@
+const triggerLabels = { time: "Denní čas", interval: "Opakování", state: "Změna stavu nebo hodnoty", surplus: "Stabilní přebytek FVE" };
+const conditionLabels = { state: "Stav nebo hodnota", window: "Časové okno" };
+const testLabels = { eq: "Rovná se", ne: "Nerovná se", lt: "Menší než", le: "Nejvýše", gt: "Větší než", ge: "Nejméně", missing: "Měření chybí" };
+const actionLabels = { on: "Zapnout", off: "Vypnout", timer: "Spustit časovač", finish: "Ukončit časovač", preset: "Nastavit preset", follow: "Kopírovat stav", restart: "Vypnout a znovu zapnout", notify: "Poslat oznámení" };
+const days = [["mo", "Po"], ["tu", "Út"], ["we", "St"], ["th", "Čt"], ["fr", "Pá"], ["sa", "So"], ["su", "Ne"]];
+const create = (tag, properties = {}) => Object.assign(document.createElement(tag), properties);
+
+function button(label, work) {
+  const element = create("button", { type: "button", className: "action", textContent: label });
+  element.addEventListener("click", work);
+  return element;
+}
+
+function control(parent, label, model, key, options = {}) {
+  const element = options.choices ? create("select") : create("input", { type: options.type ?? "text" });
+  if (options.choices) {
+    for (const [value, caption] of Object.entries(options.choices)) element.append(new Option(caption, value));
+  }
+  if (options.type === "number") Object.assign(element, { min: options.min ?? 0, max: options.max ?? 86400, step: 1, required: true });
+  if (options.type === "text" || !options.type && !options.choices) element.maxLength = options.maxLength ?? 120;
+  if (options.list) element.setAttribute("list", options.list);
+  if (options.required) element.required = true;
+  element.value = model[key] ?? options.initial ?? "";
+  element.addEventListener("input", () => {
+    model[key] = element.type === "number" ? element.valueAsNumber : element.value.trim();
+  });
+  const wrapper = create("label", { textContent: label });
+  wrapper.append(element);
+  parent.append(wrapper);
+  return element;
+}
+
+function defaults(kind) {
+  if (kind === "time") return { kind, at: "08:00" };
+  if (kind === "interval") return { kind, minutes: 60 };
+  if (kind === "window") return { kind, from: "08:00", to: "18:00", days: [] };
+  if (kind === "state") return { kind, entity: "", test: "eq", value: "on", seconds: 0 };
+  if (kind === "surplus") return { kind, watts: 500, seconds: 90 };
+  if (kind === "follow") return { kind, entity: "" };
+  if (kind === "preset") return { kind, value: "" };
+  if (kind === "notify") return { kind, value: "", repeat_s: 0 };
+  return { kind, seconds: kind === "restart" ? 5 : 0 };
+}
+
+export class ApplianceEditor {
+  constructor(form, getStates, getEntity, isLinkedBoiler) {
+    this.form = form;
+    this.getStates = getStates;
+    this.getEntity = getEntity;
+    this.isLinkedBoiler = isLinkedBoiler;
+    this.settings = form.querySelector(".appliance-fields");
+    this.rules = form.querySelector(".appliance-rules");
+    this.ruleList = form.querySelector(".appliance-rule-list");
+    this.sources = form.querySelector("#appliance-entities");
+    form.querySelector(".add-appliance-rule").addEventListener("click", () => {
+      if (this.model.rules.length >= 30) return;
+      this.model.rules.push({ name: "Nové pravidlo", enabled: true, match: "all", running: "keep",
+        triggers: [defaults("time")], conditions: [], action: defaults(this.isLinkedBoiler() ? "preset" : "on") });
+      this.drawRules(this.model.rules.length - 1);
+    });
+  }
+
+  load(saved) {
+    this.model = structuredClone({ mode: "monitor", solar_only: true, max_on_s: 0, rules: [], blocks: [], ...saved });
+    this.sources.replaceChildren(...Object.keys(this.getStates()).sort().map((id) => new Option(id, id)));
+    this.settings.replaceChildren();
+    const identity = this.group(this.settings, "Zařízení a měření", true);
+    for (const [label, key, options] of [
+      ["Vlastní název", "name"], ["Místnost", "room"], ["Ikona MDI", "icon"],
+      ["Energie dnes · entita", "energy", { list: this.sources.id, maxLength: 255 }],
+      ["Fáze programu · entita", "program", { list: this.sources.id, maxLength: 255 }],
+      ["Popisky fází (např. 10=Doprala, 2=Pere)", "program_labels", { maxLength: 500 }],
+      ["Motohodiny · entita", "hours", { list: this.sources.id, maxLength: 255 }],
+    ]) control(identity, label, this.model, key, options);
+    control(identity, "Servis po (h, 0 bez oznámení)", this.model, "service_hours",
+      { type: "number", max: 1000000, initial: 0 });
+    const limits = this.group(this.settings, "Blokace a limity");
+    this.limits = limits.parentElement;
+    control(limits, "Max. doba zapnutí (s, 0 bez limitu)", this.model, "max_on_s", { type: "number", max: 604800 });
+    control(limits, "Časovač Home Assistantu", this.model, "timer", { list: this.sources.id, maxLength: 255 })
+      .addEventListener("change", () => this.drawRules());
+    const supply = { source: this.model.solar_only ? "solar" : "confirmed" };
+    control(limits, "Povolený zdroj pro start", supply, "source",
+      { choices: { solar: "Jen stabilní přebytek FVE", confirmed: "FVE nebo potvrzená síť" } })
+      .addEventListener("input", () => { this.model.solar_only = supply.source === "solar"; });
+    this.blockList = create("div", { className: "appliance-block-list" });
+    this.limits.append(this.blockList, button("Přidat blokaci", () => {
+      if (this.model.blocks.length >= 8) return;
+      this.model.blocks.push({ name: "Nová blokace", effect: "hold", when: defaults("state") });
+      this.drawBlocks();
+    }));
+    this.drawBlocks();
+    this.drawRules();
+  }
+
+  group(parent, title, open = false) {
+    const group = create("details", { className: "appliance-edit-group", open });
+    group.append(create("summary", { textContent: title }));
+    const fields = create("div", { className: "form-grid" });
+    group.append(fields);
+    parent.append(group);
+    return fields;
+  }
+
+  updateMode(mode, protectedOutlet) {
+    this.model.mode = mode;
+    this.limits.hidden = protectedOutlet;
+    this.rules.hidden = protectedOutlet;
+    for (const section of [this.limits, this.rules]) {
+      if (protectedOutlet) {
+        section.querySelectorAll("input,select,button").forEach((input) => {
+          if (!input.disabled) { input.disabled = true; input.dataset.protected = ""; }
+        });
+      } else {
+        section.querySelectorAll("[data-protected]").forEach((input) => {
+          input.disabled = false;
+          delete input.dataset.protected;
+        });
+      }
+    }
+  }
+
+  drawBlocks() {
+    this.blockList.replaceChildren(...this.model.blocks.map((block, index) => {
+      const fields = create("div", { className: "form-grid appliance-test" });
+      control(fields, "Důvod blokace", block, "name");
+      control(fields, "Pokud podmínka platí", block, "effect", { choices: {
+        hold: "Blokovat start", stop: "Blokovat start a ukončit běh", resume: "Přerušit a obnovit po uvolnění",
+      } });
+      this.spec(fields, block.when, conditionLabels, (kind) => { block.when = defaults(kind); this.drawBlocks(); });
+      fields.append(button("Odebrat blokaci", () => { this.model.blocks.splice(index, 1); this.drawBlocks(); }));
+      return fields;
+    }));
+  }
+
+  drawRules(openIndex) {
+    const previouslyOpen = [...this.ruleList.children].map((node) => node.open);
+    const rules = this.model.rules;
+    this.ruleList.replaceChildren(...rules.map((rule, index) => {
+      const row = create("details", { className: "appliance-rule", open: openIndex === index || previouslyOpen[index] === true });
+      const heading = create("summary", { textContent: rule.name || "Pravidlo " + (index + 1) });
+      const fields = create("div", { className: "form-grid" });
+      control(fields, "Název pravidla", rule, "name").addEventListener("input", () => {
+        heading.textContent = rule.name || "Pravidlo " + (index + 1);
+      });
+      const toggle = { value: rule.enabled === false ? "off" : "on" };
+      control(fields, "Pravidlo", toggle, "value", { choices: { on: "Zapnuto", off: "Vypnuto" } })
+        .addEventListener("input", () => { rule.enabled = toggle.value === "on"; });
+      control(fields, "Podmínky", rule, "match", { choices: { all: "Platí všechny", any: "Stačí jedna" }, initial: "all" });
+      control(fields, "Když už běží", rule, "running", { choices: { keep: "Ponechat", extend: "Prodloužit", replace: "Přenastavit" }, initial: "keep" });
+      const actions = create("div", { className: "buttons" });
+      const move = (offset) => {
+        [rules[index], rules[index + offset]] = [rules[index + offset], rules[index]];
+        this.drawRules(index + offset);
+      };
+      const earlier = button("Výš", () => move(-1));
+      earlier.disabled = index === 0;
+      const later = button("Níže", () => move(1));
+      later.disabled = index === rules.length - 1;
+      actions.append(earlier, later, button("Odebrat pravidlo", () => { rules.splice(index, 1); this.drawRules(); }));
+      row.append(heading, fields, this.tests(rule, index, "triggers"), this.tests(rule, index, "conditions"));
+      const task = create("div", { className: "appliance-rule-part" });
+      task.append(create("h4", { textContent: "Proveď" }));
+      const actionFields = create("div", { className: "form-grid" });
+      const choices = { ...actionLabels };
+      if (this.isLinkedBoiler()) {
+        for (const kind of Object.keys(choices)) {
+          if (!["preset", "notify", rule.action.kind].includes(kind)) delete choices[kind];
+        }
+      }
+      if (!this.getEntity()?.startsWith("climate.") && rule.action.kind !== "preset") delete choices.preset;
+      if (!this.model.timer && !["timer", "finish"].includes(rule.action.kind)) {
+        delete choices.timer;
+        delete choices.finish;
+      }
+      this.spec(actionFields, rule.action, choices, (kind) => { rule.action = defaults(kind); this.drawRules(index); });
+      task.append(actionFields);
+      row.append(task, actions);
+      return row;
+    }));
+  }
+
+  tests(rule, index, key) {
+    const triggering = key === "triggers";
+    const list = rule[key];
+    const section = create("div", { className: "appliance-rule-part" });
+    section.append(create("h4", { textContent: triggering ? "Když nastane jedna z událostí" : "Za podmínky" }));
+    const choices = triggering ? triggerLabels : conditionLabels;
+    for (const [position, spec] of list.entries()) {
+      const fields = create("div", { className: "form-grid appliance-test" });
+      this.spec(fields, spec, choices, (kind) => { list[position] = defaults(kind); this.drawRules(index); });
+      if (!triggering || list.length > 1) {
+        fields.append(button("Odebrat", () => { list.splice(position, 1); this.drawRules(index); }));
+      }
+      section.append(fields);
+    }
+    if (list.length < (triggering ? 8 : 12)) section.append(button(triggering ? "Přidat spouštěč" : "Přidat podmínku", () => {
+      list.push(defaults(triggering ? "time" : "state"));
+      this.drawRules(index);
+    }));
+    return section;
+  }
+
+  spec(fields, model, choices, change) {
+    const picker = { kind: model.kind };
+    control(fields, "Typ", picker, "kind", { choices }).addEventListener("input", () => change(picker.kind));
+    switch (model.kind) {
+      case "time":
+        control(fields, "V kolik", model, "at", { type: "time", required: true });
+        break;
+      case "interval":
+        control(fields, "Každých minut", model, "minutes", { type: "number", min: 1, max: 1440 });
+        break;
+      case "window": {
+        control(fields, "Od", model, "from", { type: "time", required: true });
+        control(fields, "Do", model, "to", { type: "time", required: true });
+        const week = create("div", { className: "appliance-week" });
+        week.setAttribute("role", "group");
+        week.setAttribute("aria-label", "Dny v týdnu, bez výběru platí všechny");
+        for (const [day, title] of days) {
+          const choice = button(title, () => {
+            model.days ??= [];
+            model.days = model.days.includes(day) ? model.days.filter((value) => value !== day) : [...model.days, day];
+            choice.setAttribute("aria-pressed", String(model.days.includes(day)));
+          });
+          choice.setAttribute("aria-pressed", String(model.days?.includes(day) === true));
+          week.append(choice);
+        }
+        fields.append(week);
+        break;
+      }
+      case "state":
+        control(fields, "Sledovaná entita", model, "entity", { list: this.sources.id, required: true, maxLength: 255 });
+        control(fields, "Porovnání", model, "test", { choices: testLabels });
+        control(fields, "Hodnota", model, "value");
+        control(fields, "Stav trvá (s)", model, "seconds", { type: "number", initial: 0 });
+        break;
+      case "surplus":
+        control(fields, "Přebytek nejméně (W)", model, "watts", { type: "number", max: 100000 });
+        control(fields, "Po dobu (s)", model, "seconds", { type: "number", initial: 0 });
+        break;
+      case "on":
+      case "timer":
+      case "restart":
+        control(fields, model.kind === "restart" ? "Pauza před zapnutím (s)" : "Délka (s, 0 použije výchozí)",
+          model, "seconds", { type: "number", initial: 0 });
+        break;
+      case "follow":
+        control(fields, "Převzít stav z entity", model, "entity", { list: this.sources.id, required: true, maxLength: 255 });
+        break;
+      case "preset": {
+        const modes = this.getStates()[this.getEntity()]?.attributes?.preset_modes;
+        control(fields, "Preset", model, "value", modes?.length
+          ? { choices: Object.fromEntries([["", "Vyber preset"], ...modes.map((mode) => [mode, mode])]), required: true }
+          : { required: true });
+        break;
+      }
+      case "notify":
+        control(fields, "Text oznámení", model, "value", { required: true, maxLength: 250 });
+        control(fields, "Opakovat po (s, 0 jednou)", model, "repeat_s", { type: "number", initial: 0 });
+        break;
+    }
+  }
+}

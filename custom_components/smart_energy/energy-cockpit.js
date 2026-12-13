@@ -351,7 +351,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="215" cy="129" rx="136" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.2.3" x="77" y="24" width="270" height="106"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.3.2" x="77" y="24" width="270" height="106"/>
           <rect x="17" y="24" width="38" height="59" rx="9" fill="#111e2c" opacity=".8"/>
           <rect x="14" y="21" width="38" height="59" rx="9" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".6"/>
           <rect x="17" y="29" width="32" height="26" rx="4" fill="#101c2a"/>
@@ -412,7 +412,7 @@ class SmartEnergyVehicle extends HTMLElement {
     garage.toggleAttribute("data-connected", connected);
     garage.toggleAttribute("data-drawing", drawing);
     garage.dataset.station = data.vehicle_fault ? "fault" : charging ? "charging" : connected ? "connected" : "idle";
-    const auto = data.modes?.control_ev === true && data.modes?.control_vehicle === true;
+    const auto = data.modes?.control_ev === true;
     const canSwitch = chargeProfiles?.available && data.interventions_active === true && data.departure_until == null;
     for (const button of root.querySelectorAll("[data-charge-profile]")) {
       const mode = button.dataset.chargeProfile;
@@ -666,18 +666,31 @@ function applianceLook(name, attributes) {
 }
 
 const outletModes = {
+  "Jen sledovat": ["Jen sledovat", "Zobrazuje stav a může odesílat oznámení."],
   "Ručně": ["Ručně", "Zásuvku zapínáš a vypínáš sám."],
   "Auto z FVE": ["Podle přebytků FVE", "HEM zapíná zásuvku při dostatku solární energie a vypíná ji podle priority a limitů."],
+  "Podle pravidel": ["Podle pravidel", "Spouštěče a podmínky upravíš v Nastavení → Spotřebiče."],
   "Jen ochrana EPS": ["Jen ochrana měniče", "Zásuvku zapínáš sám. Při přetížení nebo poruše ji HEM může odstavit, pokud dům napájí měnič."],
 };
 
+export function applianceProgram(config, states) {
+  const raw = config.program && states[config.program]?.state;
+  if (!raw || raw === "unknown" || raw === "unavailable") return null;
+  for (const pair of (config.program_labels ?? "").split(",")) {
+    const [value, label] = pair.split("=").map((part) => part.trim());
+    if (value === raw && label) return label;
+  }
+  return raw;
+}
+
 function appliancePhase(entry) {
+  if (entry.program) return [entry.program];
   if (entry.device?.on === false) return ["Vypnuto"];
   if (entry.device?.on == null && entry.device) return ["Nedostupné"];
   if (entry.device && entry.meterStatus !== "fresh") {
-    return [entry.meterStatus === "unassigned" ? "Zapnuto" : "Měření chybí"];
+    return [entry.meterStatus === "unassigned" ? "Zapnuto" : "—"];
   }
-  if (entry.device && !Number.isFinite(entry.watts)) return ["Měření chybí"];
+  if (entry.device && !Number.isFinite(entry.watts)) return ["—"];
   if (!entry.indicator.active || (Number.isFinite(entry.watts) && entry.watts <= 0)) {
     return [entry.indicator.glow ? "Dosvit" : "Klid"];
   }
@@ -893,10 +906,14 @@ class SmartEnergyAppliances extends HTMLElement {
       indicator: boiler.indicator, watts: boiler.boiler_w, stats: boiler.statistics, sensor: boiler.power_sensor ?? powerEntities.boiler,
     });
     for (const device of outlets?.outlets ?? []) {
+      if (device.linked_boiler && boiler?.indicator && boiler.heating != null) continue;
       const attributes = states[device.entity]?.attributes ?? {};
-      const name = attributes.friendly_name ?? device.entity;
+      const config = device.automation ?? {};
+      const name = config.name || attributes.friendly_name || device.entity;
+      const look = applianceLook(name, attributes);
+      if (config.icon) look[0] = config.icon;
       entries.push({
-        id: device.entity, name, device, look: applianceLook(name, attributes),
+        id: device.entity, name, device, look, program: applianceProgram(config, states),
         indicator: device.indicator ?? { active: Boolean(device.on), glow: Boolean(device.on) },
         watts: device.measured_w ?? device.last_measured_w, stats: device.statistics, sensor: device.power_sensor,
         meterStatus: device.meter_status, age: device.power_age_s,
@@ -967,19 +984,20 @@ class SmartEnergyAppliances extends HTMLElement {
     const device = entry?.device;
     this.dialog.querySelector(".mode-panel").hidden = !device;
     if (!device) return;
-    const current = device.protection_only ? "Jen ochrana EPS" : device.enabled ? "Auto z FVE" : "Ručně";
+    const mapped = { monitor: "Jen sledovat", manual: "Ručně", solar: "Auto z FVE", rules: "Podle pravidel", protection: "Jen ochrana EPS" };
+    const current = mapped[device.automation?.mode] ?? (device.protection_only ? "Jen ochrana EPS" : device.enabled ? "Auto z FVE" : "Ručně");
     const [label, explanation] = outletModes[current];
     const canChange = !device.always_on && Boolean(this.changeOutletMode);
     this.dialog.querySelector(".mode-panel h4").textContent = canChange ? "Jak se má zásuvka řídit?" : "Řízení zásuvky";
     this.dialog.querySelector(".current-mode").textContent = device.always_on
-      ? "Vždy zapnuto (priorita +3)." : canChange ? explanation : label + " · " + explanation;
+      ? "Mimo řízení HEM (priorita +3)." : canChange ? explanation : label + " · " + explanation;
     const blocked = device.restart_blocked && device.on === false;
     this.dialog.querySelector(".decision").textContent = device.always_on ? "" : device.error ||
       (blocked ? "Po odstavení čeká na ruční zapnutí." :
-        device.enabled ? device.decision || this.outletDecision ||
+        device.enabled ? device.rule_reason || device.decision || this.outletDecision ||
           (this.outletAutomationPaused ? "Automatické řízení je teď vypnuté." : "") : "");
     this.modeButtons.forEach((button) => {
-      button.hidden = !canChange;
+      button.hidden = !canChange || (!device.automation && ["Jen sledovat", "Podle pravidel"].includes(button.dataset.mode));
       button.disabled = this.savingMode === true;
       button.setAttribute("aria-pressed", String(canChange && button.dataset.mode === current));
     });

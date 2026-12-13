@@ -39,7 +39,7 @@ class SmartConfigFlow(ConfigFlow, domain=DOMAIN):
     """Install one controller for the household."""
 
     VERSION = 1
-    MINOR_VERSION = 5
+    MINOR_VERSION = 6
 
     async def async_step_user(self, user_input=None):
         await self.async_set_unique_id(DOMAIN)
@@ -100,7 +100,7 @@ class SmartOptionsFlow(OptionsFlowWithReload):
         values = {**CONTROL_DEFAULTS, **self._saved, **(user_input or {})}
         schema = vol.Schema({
             vol.Required(key, default=values[key]): LIMITS.get(key, type(CONTROL_DEFAULTS[key]))
-            for key in CONTROL_DEFAULTS
+            for key in CONTROL_DEFAULTS if not key.startswith("priority_") or key == "priority_solar_delay_s"
         })
         return self.async_show_form(step_id="operating", data_schema=schema, errors=errors)
 
@@ -127,7 +127,11 @@ class SmartOptionsFlow(OptionsFlowWithReload):
         }))
 
     def _save_outlets(self, outlets):
-        return self.async_create_entry(data={**self.config_entry.options, "outlets": outlets})
+        options = {**self.config_entry.options, "outlets": outlets}
+        if "appliance_deadlines" in options:
+            retained = {item["entity"] for item in outlets}
+            options["appliance_deadlines"] = {key: value for key, value in options["appliance_deadlines"].items() if key in retained}
+        return self.async_create_entry(data=options)
 
     async def async_step_outlet(self, user_input=None):
         errors = {}
@@ -144,7 +148,17 @@ class SmartOptionsFlow(OptionsFlowWithReload):
             else:
                 if user_input.get("protection_only"):
                     user_input["restart_after_overload"] = False
-                return self._save_outlets([*other, user_input])
+                settings = {**current, **user_input}
+                if user_input.get("power_sensor") is None:
+                    settings.pop("power_sensor", None)
+                if automation := current.get("automation"):
+                    previous = automation["mode"]
+                    mode = ("protection" if settings.get("protection_only") else
+                            "rules" if settings["enabled"] and previous == "rules" else
+                            "solar" if settings["enabled"] else
+                            "monitor" if previous == "monitor" else "manual")
+                    settings["automation"] = {**automation, "mode": mode}
+                return self._save_outlets([*other, settings])
 
         values = {**current, **(user_input or {})}
         schema = vol.Schema({

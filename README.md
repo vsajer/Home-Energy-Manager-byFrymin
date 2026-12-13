@@ -2,7 +2,14 @@
 
 HEM je integrace pro Home Assistant pro řízení nabíjení elektromobilu, bojleru a zásuvek podle naměřeného přebytku z fotovoltaiky a odběru EPS. Pracuje s přiřazenými entitami Home Assistantu. Podpora zařízení závisí na dostupných měřeních a ovládání jeho integrace.
 
-## Aktualizace na 1.2.3
+## Aktualizace na 1.3.2
+
+- Nastavení spotřebičů používá kompaktní karty s úpravami přímo pod spotřebičem.
+- Editor přidává pravidla, časovače, blokace, oznámení a servisní údaje. Bojler používá vlastní presety termostatu.
+- Priority se nastavují přímo u zařízení. Nastavení wallboxu je pod jednou rozbalovací sekcí.
+- Opravuje otevření a uložení formuláře spotřebiče při přesunu uvnitř panelu.
+
+## Změny ve verzi 1.2.3
 
 - Solár má přednost před nízkým tarifem. Oba režimy lze povolit souběžně. Nabíjení ze sítě je možné při nízkém tarifu. Manuální režim spouští uživatel.
 - Solár, NT, předehřev a manuál mají vlastní maximální proud a interval mezi kroky. Nabíjení začíná na 6 A a proud roste po 1 A. Po zastavení, odpojení, poruše nebo změně zdroje HEM obnoví 6 A, jakmile je wallbox dostupný.
@@ -34,7 +41,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.2.3` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.3.2` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card
@@ -68,7 +75,10 @@ type: custom:smart-energy-boiler-card
 - Schéma kreslí přímou větev **Síť → ATS → Dům** vedle trasy **Výstup EPS měniče → ATS → Dům**. Pokud chybí potvrzená poloha ATS, čerstvé **Výstupní napětí EPS měniče** pod 10 V označí síťovou větev jako odhad. Animace toku vyžaduje kladnou hodnotu ze senzoru **Příkon celého domu na síťovém bypassu**. Při řízení se používá nezávislý snímač polohy ATS. Pro provozní informaci přiřaď senzor **Provozní stav měniče**.
 - Schéma zobrazuje dnešní výrobu FVE a samostatné hodnoty nabití a vybití domácí baterie. Pro baterii přiřaď senzory **Dnes nabito do domácí baterie** a **Dnes vybito z domácí baterie**.
 - Budík EPS používá limit měniče a budík baterie měřené procento. Pro stupnici budíku FVE nastav rozsah ve W v nastavení Soláru a ATS. Karta vozidla vykreslí kabel podle senzoru připojení. Tok energie použije měřený příkon nebo stav nabíjení, pokud je příkon nedostupný.
-- Každá zásuvka má režimy **Ručně**, **Auto z FVE** a **Jen ochrana EPS**. V posledním režimu smí HEM zásuvku odstavit při překročení limitu EPS nebo poruše měniče, pokud je dům prokazatelně napájený z EPS a řízení zásuvek je aktivní. Zásuvku pak zapne uživatel. U priority +3 zůstávají volby řízení skryté.
+- V **Nastavení → Spotřebiče** lze rozbalit kartu zásuvky, spínače, termostatu, odvlhčovače, ventilátoru nebo světla. Karta používá přiřazený příkon, stav programu, denní energii a motohodiny z Home Assistantu podle dostupných entit.
+- Režimy jsou **Jen sledovat**, **Ručně**, **Podle přebytků FVE**, **Podle pravidel** a **Jen ochrana EPS**. V pravidlech nastavíš spouštěče, podmínky, akci a chování při běžícím časovači. Pro bazénový časovač přiřaď existující entitu `timer`, která přes automatizaci ovládá spínač čerpadla.
+- Blokace může pozdržet start, ukončit běh nebo povolit návrat po uvolnění podmínky. Při ochraně EPS smí HEM zátěž odstavit podle nastavení a dostupných měření. U priority +3 zůstávají volby ovládání skryté.
+- K přidělování výkonu se používá priorita nastavená přímo u zařízení. Dobu potvrzení přebytku najdeš v části **Automatika spotřebičů**.
 - Přepínač **Aktivní řízení HEM** je nahoře v Nastavení. U zásuvky s prioritou +3 jsou volby automatiky v editoru skryté.
 - Klimatizaci auta lze přiřadit jako entitu `climate` nebo `binary_sensor`. HEM zobrazuje stav. Měřicí role v panelu filtrují odpovídající veličinu podle jednotky a dostupné třídy zařízení.
 - U staršího měření zásuvky Přehled zobrazuje poslední hodnotu a její stáří. Pro automatické rozhodování dál platí kontrola čerstvosti.
