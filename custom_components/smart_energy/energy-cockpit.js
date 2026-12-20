@@ -68,7 +68,7 @@ const cardSurface = `
   ${switchStyles}
   :host { display:block; min-width:0; color:#eaf5ff; container-type:inline-size; }
   *, *::before { box-sizing:border-box; }
-  .card { padding:clamp(12px,3cqi,23px); border:1px solid #395c58; border-radius:16px; overflow:hidden;
+  .card { height:100%; padding:clamp(12px,3cqi,23px); border:1px solid #395c58; border-radius:16px; overflow:hidden;
     background:radial-gradient(ellipse at 42% 0%, #223d3c, #172c31 48%, #13242b);
     box-shadow:inset 0 1px 0 #b5d7ff32, 0 8px 18px #07131d60; }
   header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px 12px; }
@@ -429,7 +429,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="215" cy="129" rx="136" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.4.1" x="77" y="24" width="270" height="106"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.4.2" x="77" y="24" width="270" height="106"/>
           <rect x="17" y="24" width="38" height="59" rx="9" fill="#111e2c" opacity=".8"/>
           <rect x="14" y="21" width="38" height="59" rx="9" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".6"/>
           <rect x="17" y="29" width="32" height="26" rx="4" fill="#101c2a"/>
@@ -629,7 +629,7 @@ class SmartEnergyCockpit extends HTMLElement {
     super();
     this.attachShadow({ mode:"open" }).innerHTML = `<style>
       :host { display:block; container-type:inline-size; }
-      .layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; }
+      .layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:stretch; }
       @container (max-width:620px) { .layout { grid-template-columns:minmax(0,1fr); } }
       </style><div class="layout">
       <smart-energy-solar></smart-energy-solar><smart-energy-vehicle></smart-energy-vehicle><smart-energy-boiler></smart-energy-boiler>

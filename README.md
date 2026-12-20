@@ -1,6 +1,15 @@
 # Home Energy Manager by Frymin
 
-## Aktualizace na 1.4.1
+## Aktualizace na 1.4.2
+
+- **Nastavení je přestavěné podle zařízení.** Záložky Solár a měnič, Wallbox, Auto, Bojler, Spotřebiče, Oznámení a Protokol jsou vždy nahoře. Entity zařízení jsou přímo na stránce zařízení, chybějící povinná entita je označená oranžovou tečkou a tlačítkem Doplnit.
+- **Změny se ukládají samy.** Tlačítko Uložit zmizelo. Nahoře se zobrazí „Uloženo“ a hodnoty mimo rozsah se neuloží.
+- Výběr entity se uloží hned po vybrání. Vyhledávání už vybranou entitu neskryje.
+- Rozbalené seznamy jsou nahrazeny běžnými rozbalovacími nabídkami.
+- Přepínač **Řízení HEM** je na záložce Solár a měnič. V záhlaví je jediná ikona, která přepíná mezi Přehledem a Nastavením.
+- Karty Solár a Auto a wallbox mají na Přehledu stejnou výšku.
+- Sledované entity jsou na záložce Spotřebiče. Staré adresy `/nastaveni/limity` a `/nastaveni/entity` dál fungují.
+## Změny ve verzi 1.4.1
 
 - Schéma **Solár, měnič a ATS** je přehlednější. Zůstal jediný rámeček u měniče, ostatní uzly mají jen ikonu a hodnotu.
 - ATS je přepínač s kontakty **EPS** a **SÍŤ**. Vodiče na něj přesně navazují a animace ukazuje směr toku ze zdroje přes přepínač do domu.
@@ -64,7 +73,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.4.1` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.4.2` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card

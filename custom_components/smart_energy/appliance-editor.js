@@ -48,7 +48,7 @@ export function tabStrip(bar, panels, active = 0) {
 }
 
 function control(parent, label, model, key, options = {}) {
-  const element = options.choices ? create("select", { size: Math.max(2, Math.min(4, Object.keys(options.choices).length)) })
+  const element = options.choices ? create("select")
     : create("input", { type: options.type ?? "text" });
   if (options.choices) {
     for (const [value, caption] of Object.entries(options.choices)) element.append(new Option(caption, value));
