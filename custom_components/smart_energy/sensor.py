@@ -16,6 +16,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 class DecisionSensor(SensorEntity):
     _attr_should_poll = False
+    # Large or fast-changing attributes are shown live but kept out of the recorder database.
+    _unrecorded_attributes = frozenset({"outlets", "statistics", "pv_statistics", "indicator"})
 
     def __init__(self, entry, key, name, icon):
         self.controller = entry.runtime_data

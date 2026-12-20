@@ -1,8 +1,16 @@
 # Home Energy Manager by Frymin
 
+## Aktualizace na 1.4.0
+
+- Regulátor slučuje série změn stavu do jednoho vyhodnocení za sekundu. Pravidelný cyklus po 5 sekundách zůstává. Zátěž Home Assistantu klesá a rozhodování se nemění.
+- Oznámení spotřebičů se odesílají na pozadí. Pomalá notifikační služba už nezdržuje regulaci wallboxu ani ochranu EPS.
+- Údaje o spotřebičích, statistiky a indikátory se neukládají do historie recorderu. Databáze roste pomaleji. Aktuální hodnoty zůstávají v atributech senzorů.
+- Statistiky odebraných zásuvek se čistí při změně nastavení, ne při každém cyklu. Napětí 230 V je jedna sdílená konstanta.
+- Nastavení preseta u odebraného spotřebiče už nespadne na chybějící stav.
+- Projekt obsahuje testy čisté logiky (`tests/`) a kontrolu v GitHub Actions (testy, `ruff`, `hassfest`, HACS).
 HEM je integrace pro Home Assistant pro řízení nabíjení elektromobilu, bojleru a zásuvek podle naměřeného přebytku z fotovoltaiky a odběru EPS. Pracuje s přiřazenými entitami Home Assistantu. Podpora zařízení závisí na dostupných měřeních a ovládání jeho integrace.
 
-## Aktualizace na 1.3.3
+## Změny ve verzi 1.3.3
 
 - Formuláře mají popisek vlevo a zadávací pole vpravo, včetně nastavení spotřebičů, wallboxu, ATS, bojleru, pravidel, entit a notifikací.
 - Nastavení používá záložky a přímo viditelné volby místo rozbalovacích sekcí a nabídek.
@@ -48,7 +56,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.3.3` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.4.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card
@@ -110,4 +118,4 @@ Při připojeném vozidle lze povolit odběr na 10 až 60 minut, ihned nebo běh
 
 V **Nastavení → Notifikace** vyber telefon a události wallboxu. Tlačítka v oznámení o připojení platí deset minut pro stejné připojení kabelu. Volba režimu vyžaduje správce Home Assistantu a zapnuté řízení HEM.
 
-Pro wallbox přiřaď dostupnost kabelu, relaci, setpoint A, výkon a stav. Pokud zařízení vrací vlastní stavy, vytvoř šablonový senzor se stavy plug-in zařízení \`plugged_in\`, \`idle\`, \`sleep\`, \`waiting\`, \`paused\`, \`charging\`, \`charged\` nebo \`fault\`.
+Pro wallbox přiřaď dostupnost kabelu, relaci, setpoint A, výkon a stav. Pokud zařízení vrací vlastní stavy, vytvoř šablonový senzor se stavy plug-in zařízení `plugged_in`, `idle`, `sleep`, `waiting`, `paused`, `charging`, `charged` nebo `fault`.

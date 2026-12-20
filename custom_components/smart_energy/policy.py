@@ -6,6 +6,7 @@ from math import floor
 IDLE_STATUSES = frozenset({"charged", "plugged_in", "idle", "sleep", "waiting", "paused"})
 KNOWN_STATUSES = IDLE_STATUSES | {"charging", "fault"}
 MIN_A = 6
+GRID_VOLTAGE_V = 230
 NIGHT_TARIFF_DELAY = 600
 SOURCE_IDLE_SECONDS = 10
 SOURCE_SETTLE_SECONDS = 20
@@ -70,7 +71,7 @@ def plan_solar(data: EVInput, config: dict) -> EVPlan:
     house_w = max(0, data.eps_w - data.ev_w) if data.source_solar else data.eps_w
     available_w = min(data.pv_w - house_w - config["pv_reserve_w"],
                       config["inverter_limit_w"] - config.get("eps_reserve_w", 0) - house_w)
-    watts_per_amp = 230 * config["phases"]
+    watts_per_amp = GRID_VOLTAGE_V * config["phases"]
     minimum = MIN_A * watts_per_amp
     if not ongoing_solar:
         minimum += config["ev_solar_start_reserve_w"]

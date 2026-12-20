@@ -5,7 +5,7 @@ from math import floor
 
 from .outlets import dispatch_outlets, keep_running, outlet_requirement, plan_outlets, ranked_outlets
 from .priority import ranking_key
-from .policy import MIN_A, plan_ev
+from .policy import GRID_VOLTAGE_V, MIN_A, plan_ev
 
 
 def allocate(data, config, outlets, boiler_demand, boiler_heating, boiler_on=False, *, scores=None, boiler_measured_w=None):
@@ -40,7 +40,7 @@ def allocate(data, config, outlets, boiler_demand, boiler_heating, boiler_on=Fal
     remaining = min(data.pv_w - house_w - reserve, start_limit - house_w)
     eva = observed_ev
     allow_boiler = boiler_demand
-    per_amp = 230 * config["phases"]
+    per_amp = GRID_VOLTAGE_V * config["phases"]
     eps_overloaded = data.eps_w > limit
     protected_outlets = [item for item in ranked if keep_running(item, eps_overloaded)]
     targets = {item.entity for item in protected_outlets}

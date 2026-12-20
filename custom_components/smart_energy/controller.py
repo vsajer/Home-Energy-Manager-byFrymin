@@ -23,7 +23,7 @@ from .appliance_rules import ApplianceRun, DOMAINS, conditions_hold, matches, re
 from .priority import PriorityScores, ranking_key
 from .wallbox_notifications import WallboxNotifications
 from .policy import (
-    EVInput, EVPlan, IDLE_STATUSES, KNOWN_STATUSES, MIN_A, NIGHT_TARIFF_DELAY,
+    EVInput, EVPlan, GRID_VOLTAGE_V, IDLE_STATUSES, KNOWN_STATUSES, MIN_A, NIGHT_TARIFF_DELAY,
     SOURCE_IDLE_SECONDS, SOURCE_SETTLE_SECONDS, plan_ev, plan_solar,
 )
 
@@ -31,6 +31,8 @@ RAMP_DELAYS = {"solar": "ev_solar_step_s", "night": "ev_night_step_s",
                "departure": "ev_preheat_step_s", "manual": "ev_manual_step_s"}
 CURRENT_ACK_SECONDS = 20
 CURRENT_ATTEMPTS = 3
+# Bursts of state changes are coalesced into one evaluation per this many seconds.
+EVALUATION_GAP_SECONDS = 1.0
 
 class EnergyController:
     def __init__(self, hass, entry, audit, statistics=None):
@@ -51,6 +53,8 @@ class EnergyController:
         self._outlet_generation = 0
         self._appliance_runs = {}
         self._task = None
+        self._background = set()
+        self._last_evaluation = float("-inf")
         self._pending = False
         self._running = False
         self._attempts = {}
@@ -89,12 +93,18 @@ class EnergyController:
     @callback
     def start(self, _hass):
         self._running = True
+        self._retain_statistics()
         self._watch_states()
         self._unsubscribe_notifications = self.hass.bus.async_listen(
             "mobile_app_notification_action", self._notifications.handle_action,
         )
         self._unsubscribe_tick = async_track_time_interval(self.hass, self._request, timedelta(seconds=5))
         self._request()
+
+    def _retain_statistics(self):
+        """Drop statistics of removed outlets once, not on every evaluation."""
+        if self.statistics is not None:
+            self.statistics.retain({"ev", "pv", "boiler", *(item["entity"] for item in self.outlet_settings)})
 
     def _allowed_outlets(self, outlets):
         reserved = {self.entities["source"], self.entities["session"]}
@@ -138,7 +148,7 @@ class EnergyController:
             return False
         # The total power confirms already-used current on a single phase only.
         ev_w = self._power("ev_power") if session and len(phases) == 1 else None
-        running_a = min(observed or requested, ev_w / 230) if ev_w is not None else 0
+        running_a = min(observed or requested, ev_w / GRID_VOLTAGE_V) if ev_w is not None else 0
         # During an existing multiphase session a lower command adds no new load.
         if len(phases) > 1 and session and observed is not None and requested <= observed:
             running_a = requested
@@ -271,6 +281,7 @@ class EnergyController:
         self._outlet_generation += 1
         self._outlet_ready = None
         if self._running:
+            self._retain_statistics()
             self._watch_states()
         self._request()
 
@@ -340,6 +351,8 @@ class EnergyController:
         if self._task is not None:
             # Drain the in-flight service before Home Assistant reloads the entry.
             await asyncio.gather(self._task, return_exceptions=True)
+        if self._background:
+            await asyncio.gather(*self._background, return_exceptions=True)
         async with self.action_lock:
             pass
 
@@ -358,9 +371,13 @@ class EnergyController:
 
     async def _drain(self):
         while self._running and self._pending:
+            wait = self._last_evaluation + EVALUATION_GAP_SECONDS - monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
             self._pending = False
             async with self.action_lock:
                 if self._running:
+                    self._last_evaluation = monotonic()
                     await self._evaluate()
 
     def _state(self, key):
@@ -703,7 +720,7 @@ class EnergyController:
         headroom = (min(data.pv_w - data.eps_w - self.config["pv_reserve_w"],
                         self.config["inverter_limit_w"] - self.config["eps_reserve_w"] - data.eps_w)
                     if None not in (data.pv_w, data.eps_w) else None)
-        ev_nominal = MIN_A * 230 * self.config["phases"]
+        ev_nominal = MIN_A * GRID_VOLTAGE_V * self.config["phases"]
         ev_running = data.session is True and data.status == "charging"
         loads = {
             "ev": (-1, ev_nominal, ev_running, (data.ev_w or 0) if ev_running else 0,
@@ -970,6 +987,8 @@ class EnergyController:
 
     def _outlets(self):
         now = dt_util.utcnow()
+        local_now = dt_util.as_local(now)
+        restart_blocked = set(self.entry.options.get("outlet_restart_blocked", []))
         outlets = []
         for item in self.outlet_settings:
             state = self.hass.states.get(item["entity"])
@@ -982,7 +1001,7 @@ class EnergyController:
                 item = {**item, "priority": -1}
             run = self._appliance_runs.get(item["entity"])
             automation = item.get("automation") or {}
-            blocked = bool(automation.get("blocks") and self._appliance_blocks(automation, dt_util.as_local(now)))
+            blocked = bool(automation.get("blocks") and self._appliance_blocks(automation, local_now))
             age = (now - state.last_changed).total_seconds() if state else 0
             meter = item.get("power_sensor")
             meter_state = self.hass.states.get(meter) if meter else None
@@ -1002,7 +1021,7 @@ class EnergyController:
             outlets.append(Outlet(**item, on=on, age=age, measured_w=measured,
                                   last_measured_w=last_w, power_age_s=power_age, meter_status=meter_status,
                                   start_blocked=blocked,
-                                  restart_blocked=(item["entity"] in self.entry.options.get("outlet_restart_blocked", [])
+                                  restart_blocked=(item["entity"] in restart_blocked
                                                    or bool(run and run.limit_hit and (item.get("automation") or {}).get("mode") == "solar"))))
         return sorted(outlets, key=lambda item: item.entity)
 
@@ -1079,13 +1098,13 @@ class EnergyController:
             if hours is not None and limit_hours:
                 due = hours >= 60 * limit_hours
                 if due and not run.service_due:
-                    await self._appliance_notice(item, "Dosažen nastavený limit motohodin.")
+                    self._notify_in_background(item, "Dosažen nastavený limit motohodin.")
                 run.service_due = due
             if selected:
                 rule, action = selected
                 kind = action["kind"]
                 if kind == "notify":
-                    await self._appliance_notice(item, action["value"])
+                    self._notify_in_background(item, action["value"])
                 elif not linked_boiler or kind == "preset":
                     run.pending = (kind, action, rule.get("running", "keep"), clock + max(300, self.config["priority_solar_delay_s"] + 120))
                     run.pending_rule = rule
@@ -1213,6 +1232,14 @@ class EnergyController:
                 raise ValueError(self._errors.get(item.entity, "Povel se nepodařilo potvrdit."))
             self._request()
 
+    def _notify_in_background(self, item, message):
+        """Send a notification without holding the actuator lock for a slow service."""
+        task = self.entry.async_create_background_task(
+            self.hass, self._appliance_notice(item, message), "HEM appliance notification"
+        )
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
     async def _appliance_notice(self, item, message):
         _, _, service = self.config["ev_notify_service"].partition(".")
         if not service or not self.hass.services.has_service("notify", service):
@@ -1256,6 +1283,9 @@ class EnergyController:
                 applied = state.state == "idle" or await self._call(timer, "finish", entity=timer, context=context)
         elif kind == "preset":
             state = self.hass.states.get(key)
+            if state is None:
+                run.reason = "Spotřebič není dostupný"
+                return False
             applied = state.attributes.get("preset_mode") == action["value"] or await self._call(
                 key, "set_preset_mode", entity=key, context=context, preset_mode=action["value"],
             )
@@ -1329,8 +1359,6 @@ class EnergyController:
                 )
                 self.audit.record("automatic", "outlet_restart_blocked", entity, details={"reason": plan.reason})
 
-        if self.statistics is not None:
-            self.statistics.retain({"ev", "pv", "boiler", *(item.entity for item in outlets)})
         self._publish("outlets", {
             "state": sum(item.on is True for item in outlets),
             "control_enabled": control,
