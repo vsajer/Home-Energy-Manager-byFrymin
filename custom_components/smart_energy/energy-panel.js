@@ -1,7 +1,7 @@
-import { ApplianceEditor, tabStrip } from "./appliance-editor.js?v=1.4.0";
+import { ApplianceEditor, tabStrip } from "./appliance-editor.js?v=1.4.1";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceProgram, boilerActionLabels, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles } from "./energy-cockpit.js?v=1.4.0";
+import { applianceProgram, boilerActionLabels, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles } from "./energy-cockpit.js?v=1.4.1";
 
 const layout = `
   <style>
@@ -546,6 +546,7 @@ const inputRoles = {
   ats_feedback: "Snímač skutečné polohy ATS",
   vehicle_climate: "Klimatizace auta aktivní",
   pv_energy_today: "Dnešní výroba FVE",
+  pv_forecast_today: "Dnešní odhadovaná výroba FVE",
   ev_energy_today: "Dnešní energie wallboxu",
   boiler_energy_today: "Dnešní energie bojleru",
   grid_power: "Výkon na síťovém vstupu měniče (+ odběr, − dodávka)",

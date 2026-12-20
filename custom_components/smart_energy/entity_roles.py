@@ -18,7 +18,7 @@ ROLE_QUANTITIES = {
     **dict.fromkeys(("pv", "eps", "overload", "ev_power", "boiler_power", "battery_power", "grid_power",
                      "house_bypass_power"), "power"),
     **dict.fromkeys(("grid_current", "grid_current_l2", "grid_current_l3"), "current"),
-    **dict.fromkeys(("pv_energy_today", "ev_energy_today", "boiler_energy_today",
+    **dict.fromkeys(("pv_energy_today", "pv_forecast_today", "ev_energy_today", "boiler_energy_today",
                      "battery_charge_today", "battery_discharge_today"), "energy"),
     "eps_voltage": "voltage",
     "inverter_temperature": "temperature",

@@ -1,6 +1,14 @@
 # Home Energy Manager by Frymin
 
-## Aktualizace na 1.4.0
+## Aktualizace na 1.4.1
+
+- Schéma **Solár, měnič a ATS** je přehlednější. Zůstal jediný rámeček u měniče, ostatní uzly mají jen ikonu a hodnotu.
+- ATS je přepínač s kontakty **EPS** a **SÍŤ**. Vodiče na něj přesně navazují a animace ukazuje směr toku ze zdroje přes přepínač do domu.
+- Na aktivních vodičích jsou štítky s výkonem. Ikony a budíky mění barvu podle stavu: šedá bez toku, barva při toku. Hlášení měniče označené jako porucha je oranžové, červená zůstává jen pro velmi nízké nabití baterie.
+- FVE ukazuje dnešní výrobu a odhad výroby. Pro odhad přiřaď v **Entitách** volitelný senzor **Dnešní odhadovaná výroba FVE** (kWh nebo Wh, například z Forecast.Solar nebo Solcastu).
+- Síť a dům ukazují dnešní energii (`≈` značí odhad z okamžitého výkonu). Baterie ukazuje směr toku šipkami `▲` a `▼` a dnešní součty šipkami `↑` a `↓`.
+- Řádek EPS u domu zmizel. Při překročení limitu EPS se varování dál zobrazí.
+## Změny ve verzi 1.4.0
 
 - Regulátor slučuje série změn stavu do jednoho vyhodnocení za sekundu. Pravidelný cyklus po 5 sekundách zůstává. Zátěž Home Assistantu klesá a rozhodování se nemění.
 - Oznámení spotřebičů se odesílají na pozadí. Pomalá notifikační služba už nezdržuje regulaci wallboxu ani ochranu EPS.
@@ -56,7 +64,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.4.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.4.1` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card

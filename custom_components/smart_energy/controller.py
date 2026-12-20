@@ -104,7 +104,7 @@ class EnergyController:
     def _retain_statistics(self):
         """Drop statistics of removed outlets once, not on every evaluation."""
         if self.statistics is not None:
-            self.statistics.retain({"ev", "pv", "boiler", *(item["entity"] for item in self.outlet_settings)})
+            self.statistics.retain({"ev", "pv", "grid", "house", "boiler", *(item["entity"] for item in self.outlet_settings)})
 
     def _allowed_outlets(self, outlets):
         reserved = {self.entities["source"], self.entities["session"]}
@@ -888,6 +888,9 @@ class EnergyController:
                     self._manual_ev_dispatched = True
                     self._manual_ev_start = clock
                 await self._call(key, service, **fields)
+        grid_w = self._signed_power("grid_power")
+        house_w = (data.eps_w if data.source_solar is True else
+                   self._watts(self._state("house_bypass_power")) if data.source_solar is False else None)
         ats_house_position = self._flag("ats_feedback")
         self._publish("ev", {
             "state": plan.mode,
@@ -932,6 +935,9 @@ class EnergyController:
             "statistics": self._statistics("ev", data.ev_w, True if ev_running else (
                 None if data.status is None or data.session is None else False), "ev_energy_today"),
             "pv_statistics": self._statistics("pv", data.pv_w, None, "pv_energy_today"),
+            "grid_statistics": self._statistics("grid", None if grid_w is None else max(0, grid_w), None),
+            "house_statistics": self._statistics("house", house_w, None),
+            "pv_forecast_today_kwh": quantity_value(self._state("pv_forecast_today"), "energy"),
             "grid_power_w": self._signed_power("grid_power"),
             "control_enabled": self.active and self.config["control_ev"],
             "source_control_enabled": self.active and self.config["control_source"],

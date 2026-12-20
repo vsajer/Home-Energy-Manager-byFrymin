@@ -150,11 +150,34 @@ class SmartEnergySolar extends HTMLElement {
         border:1px solid #6287a355; box-shadow:inset 0 1px 1px #acd8ff35,0 4px 10px #06111eb3;
         font-size:11px; line-height:1.13; }
       [hidden] { display:none !important; }
+      .node:not(.inverter) { background:none; border-color:transparent; box-shadow:none;
+        text-shadow:0 1px 3px #06111e, 0 0 6px #06111e; }
+      .node .name { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
       .node strong { font-size:clamp(12px,3.8cqi,18px); white-space:nowrap; }
       .node small { line-height:1.14; font-size:10px; max-width:100%; overflow-wrap:anywhere; }
       .node .dial { width:42px; height:28px; }
       .node .dial ha-icon { --mdc-icon-size:16px; }
       .node > ha-icon { --mdc-icon-size:21px; }
+      .ats-switch { position:absolute; left:50%; top:5px; transform:translateX(-50%); width:56px; height:34px; overflow:visible; }
+      .ats-text { position:absolute; left:calc(50% + 8px); top:44px; width:calc(50% - 6px); display:grid; gap:1px; text-align:left; }
+      .ats-text small { text-align:left; }
+      .ats-switch .lab { font-size:8.5px; font-weight:700; fill:#7f9bb0; text-anchor:middle; }
+      .ats-switch .pole { fill:#142638; stroke:#6c8aa1; stroke-width:1.6; }
+      .ats-switch .blade, .ats-switch .blade-pulse { display:none; fill:none; stroke-linecap:round; }
+      .ats-switch .blade { stroke:var(--contact,#8aa3b6); stroke-width:3.4; }
+      .ats-switch .blade-pulse { stroke:#fff; stroke-width:1.6; stroke-dasharray:2 6; opacity:.9; }
+      .ats-switch .blade-open { stroke-dasharray:2 3; opacity:.55; }
+      .ats[data-position="inverter"] { --contact:#85deff; }
+      .ats[data-position="grid"] { --contact:#ffd38b; }
+      .ats[data-position="inverter"] .blade-in, .ats[data-position="grid"] .blade-grid,
+      .ats[data-position="unknown"] .blade-open { display:inline; }
+      .ats[data-position="inverter"] .pole-in, .ats[data-position="grid"] .pole-grid,
+      .ats[data-position="inverter"] .pole-common, .ats[data-position="grid"] .pole-common {
+        fill:var(--contact); stroke:var(--contact); }
+      .ats[data-position="inverter"] .lab:first-of-type, .ats[data-position="grid"] .lab:last-of-type { fill:var(--contact); }
+      .ats:not([data-flow]) .blade-pulse { display:none !important; }
+      .ats[data-flow] .blade-pulse { animation:ats-flow .8s linear infinite; }
+      @keyframes ats-flow { to { stroke-dashoffset:-16; } }
       .inverter .inverter-status, .inverter .inverter-alarm { display:-webkit-box; -webkit-box-orient:vertical;
         -webkit-line-clamp:2; overflow:hidden; }
       .inverter .inverter-status:empty, .inverter .inverter-alarm:empty { display:none; }
@@ -165,47 +188,74 @@ class SmartEnergySolar extends HTMLElement {
       .ats { --x:81%; --y:50%; --tone:#ffd38b; }
       .house { --x:81%; --y:84%; --tone:#9edbff; }
       .house[data-grid] { --tone:#ffd38b; }
-      .bypass-label { position:absolute; left:83%; width:15%; top:29%; color:#ffdaa4;
-        background:#1b2c3b; border-radius:4px; padding:2px 3px; font-size:9px; }
+      .node[data-tone="idle"] { --tone:#7f95a6; }
+      .node[data-tone="solar"] { --tone:#c6f497; }
+      .node[data-tone="grid"] { --tone:#ffd38b; }
+      .node[data-tone="export"] { --tone:#85deff; }
+      .node[data-tone="inverter"] { --tone:#94dbff; }
+      .node[data-tone="discharge"] { --tone:#ffb86b; }
+      .node[data-tone="warn"] { --tone:#ffcf70; }
+      .node[data-tone="fault"] { --tone:#ff9b82; }
+      .node ha-icon { transition:color .3s ease; }
+      .node[data-tone="alert"] { --tone:#ffb067; }
+      .chip { position:absolute; transform:translate(-50%,-50%); z-index:2; padding:1px 6px; border-radius:9px;
+        background:#0e2031ee; border:1px solid #6287a388; color:#eaf5ff; font-size:10px; font-weight:650;
+        line-height:1.3; white-space:nowrap; font-variant-numeric:tabular-nums; }
+      .chip:empty { display:none; }
+      .chip-pv { left:19%; top:35%; border-color:#bcf08b99; }
+      .chip-grid { left:50%; top:31%; border-color:#85deff99; }
+      .chip-battery { left:35%; top:70%; border-color:#bcf08b99; }
+      .chip-house { left:81%; top:65.5%; border-color:#ffd38b99; }
       .inverter-status { color:#d5ecff; font-weight:650; overflow-wrap:anywhere; }
       .inverter-alarm { color:#ffd59e; overflow-wrap:anywhere; }
-      .inverter[data-alarm="fault"] .inverter-status, .inverter[data-alarm="fault"] .inverter-alarm { color:#ffb194; }
+      .inverter[data-alarm="fault"] .inverter-status, .inverter[data-alarm="fault"] .inverter-alarm { color:#ffc27a; }
       .battery-daily { display:flex; flex-wrap:wrap; justify-content:center; gap:0 4px; }
       .battery-daily small { color:#c6e8cb; }
       .house .eps-detail { color:#baddf3; font-variant-numeric:tabular-nums; }
       .house .eps-detail:empty { display:none; }
       .card[data-warning] .house .eps-detail { color:#ffc084; }
-      @media (prefers-reduced-motion: reduce) { g[data-direction] .pulse { animation:none; } }
+      @media (prefers-reduced-motion: reduce) { g[data-direction] .pulse, .ats[data-flow] .blade-pulse { animation:none; } }
       </style><section class="card" aria-label="Solár, měnič a ATS">
       <header><h2>Solár, měnič a ATS</h2><div class="card-actions">
         <button type="button" class="card-button open-detail" aria-haspopup="dialog">Detail</button></div></header>
       <div class="diagram" role="group" aria-label="Toky energie v domě">
         <svg class="circuit" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          ${wire("pv","M19 22 V41 Q19 50 27 50 H38")}
-          ${wire("grid","M70 18 H55 Q50 18 50 24 V40")}
-          ${wire("battery","M50 54 V63 Q50 70 43 70 H25 Q19 70 19 75 V83")}
-          ${wire("eps","M59 50 H74")}
-          ${wire("eps-direct","M59 50 H74 Q81 50 81 58 V80")}
-          ${wire("house","M81 54 V81")}
-          ${wire("bypass-in","M81 22 V43")}
-          ${wire("bypass-out","M81 54 V81")}
+          ${wire("pv","M19 28 V42 Q19 50 27 50 H36")}
+          ${wire("grid","M72 19 H56 Q50 19 50 25 V37")}
+          ${wire("battery","M50 64 V66 Q50 70 44 70 H26 Q19 70 19 73 V74")}
+          ${wire("eps","M61 41 H74.7")}
+          ${wire("eps-direct","M61 50 H74 Q81 50 81 58 V72")}
+          ${wire("house","M81 47.2 V72")}
+          ${wire("bypass-in","M86.3 28 V40.2")}
+          ${wire("bypass-out","M81 47.2 V72")}
         </svg>
         <div class="node pv">${gauge("pv", "mdi:solar-power-variant")}
-          <span>FVE</span><strong data-field="pv"></strong><small data-field="pv-today"></small></div>
+          <span class="name">FVE</span><strong data-field="pv"></strong><small data-field="pv-today"></small><small data-field="pv-forecast"></small></div>
         <div class="node grid"><ha-icon icon="mdi:transmission-tower" aria-hidden="true"></ha-icon>
-          <span>Síť</span><strong data-field="grid"></strong><small data-field="grid-detail"></small></div>
+          <span class="name">Síť</span><strong data-field="grid"></strong><small data-field="grid-detail"></small></div>
         <div class="node inverter"><ha-icon icon="mdi:solar-power" aria-hidden="true"></ha-icon>
-          <span>Měnič</span><small class="inverter-status" data-field="inverter-status"></small>
+          <span class="name">Měnič</span><small class="inverter-status" data-field="inverter-status"></small>
           <small class="inverter-alarm" data-field="inverter-alarm"></small></div>
-        <div class="node ats"><ha-icon icon="mdi:electric-switch" aria-hidden="true"></ha-icon>
-          <span>ATS</span><small data-field="ats"></small></div>
-        <span class="bypass-label">Bypass domu</span>
+        <div class="node ats" data-position="unknown">
+          <svg class="ats-switch" viewBox="0 0 56 34" role="img" aria-label="Poloha ATS není potvrzená">
+            <text class="lab" x="10" y="6">EPS</text><text class="lab" x="46" y="6">SÍŤ</text>
+            <path class="blade blade-in" d="M28 29 L10 11"/><path class="blade blade-grid" d="M28 29 L46 11"/>
+            <path class="blade blade-open" d="M28 29 V17"/>
+            <path class="blade-pulse blade-in" d="M10 11 L28 29"/><path class="blade-pulse blade-grid" d="M46 11 L28 29"/>
+            <circle class="pole pole-in" cx="10" cy="11" r="2.8"/><circle class="pole pole-grid" cx="46" cy="11" r="2.8"/>
+            <circle class="pole pole-common" cx="28" cy="29" r="3"/>
+          </svg>
+          <div class="ats-text"><span>ATS</span><small data-field="ats"></small></div></div>
+        <span class="chip chip-pv" data-field="chip-pv"></span>
+        <span class="chip chip-grid" data-field="chip-grid"></span>
+        <span class="chip chip-battery" data-field="chip-battery"></span>
+        <span class="chip chip-house" data-field="chip-house"></span>
         <div class="node battery">${gauge("battery", "mdi:battery-unknown")}
-          <span>Baterie</span><strong data-field="soc"></strong><small data-field="battery"></small>
+          <span class="name">Baterie</span><strong data-field="soc"></strong><small data-field="battery"></small>
           <div class="battery-daily"><small title="Dnes do baterie" data-field="battery-plus"></small>
           <small title="Dnes z baterie" data-field="battery-minus"></small></div></div>
         <div class="node house">${gauge("house", "mdi:home-lightning-bolt-outline")}
-          <span>Dům</span><strong data-field="house"></strong><small data-field="house-source"></small>
+          <span class="name">Dům</span><strong data-field="house"></strong><small data-field="house-source"></small><small data-field="house-today"></small>
           <small class="eps-detail" data-field="eps"></small>
           <small class="eps-detail" data-field="limit"></small></div>
       </div>
@@ -241,7 +291,7 @@ class SmartEnergySolar extends HTMLElement {
       else this.wires[id].removeAttribute("data-direction");
     }
     const showAts = data.ats_has_relay !== false || Boolean(position);
-    for (const selector of [".ats", ".bypass-label"]) root.querySelector(selector).hidden = !showAts;
+    root.querySelector(".ats").hidden = !showAts;
     for (const id of ["bypass-in", "bypass-out"]) {
       this.wires[id].style.display = showAts ? "" : "none";
       this.wires[id].toggleAttribute("data-selected", fromGrid);
@@ -251,6 +301,26 @@ class SmartEnergySolar extends HTMLElement {
     this.wires["eps-direct"].style.display = showAts ? "none" : "";
     this.wires["bypass-out"].style.display = showAts && fromGrid ? "" : "none";
     root.querySelector(".house").toggleAttribute("data-grid", fromGrid);
+    // Icon colour follows the state of each part: grey is idle, colour means energy is flowing.
+    const flows = (value) => Number.isFinite(value) && value > 0;
+    const alarmStatus = data.inverter_alarm === true ? "fault" : data.inverter_alarm_status;
+    const tones = {
+      ".pv": flows(pv) ? "solar" : "idle",
+      ".grid": (fromGrid && flows(bypass)) || flows(grid) ? "grid" : grid < 0 ? "export" : "idle",
+      ".inverter": alarmStatus === "fault" ? "alert" : alarmStatus === "warning" || alarmStatus === "unknown" ? "warn"
+        : flows(pv) || flows(eps) || flows(battery) ? "inverter" : "idle",
+      ".battery": Number.isFinite(data.battery_soc) && data.battery_soc < 10 ? "fault"
+        : Number.isFinite(data.battery_soc) && data.battery_soc < 20 ? "warn"
+          : flows(battery) ? "solar" : battery < 0 ? "discharge" : "idle",
+      ".house": fromGrid ? "grid" : fromInverter ? "inverter" : "idle",
+    };
+    for (const [selector, value] of Object.entries(tones)) root.querySelector(selector).dataset.tone = value;
+    const ats = root.querySelector(".ats");
+    ats.dataset.position = fromGrid ? "grid" : fromInverter ? "inverter" : "unknown";
+    ats.toggleAttribute("data-flow", fromGrid ? bypass > 0 : fromInverter && eps > 0);
+    ats.querySelector(".ats-switch").setAttribute("aria-label", fromGrid
+      ? "ATS: dům je napájený ze sítě přes bypass" : fromInverter
+        ? "ATS: dům je napájený z výstupu měniče EPS" : "Poloha ATS není potvrzená");
     const inverter = root.querySelector(".inverter");
     inverter.dataset.alarm = data.inverter_alarm_status ?? "";
     const alarmLabel = { fault:"Porucha", warning:"Varování", normal:"Bez alarmu",
@@ -265,23 +335,31 @@ class SmartEnergySolar extends HTMLElement {
     inverter.querySelector(".inverter-status").title = data.inverter_status || alarmLabel;
     inverter.querySelector(".inverter-alarm").title = alarmInfo;
     updateFields(root, {
+      "chip-pv": flows(pv) ? power(pv) : "",
+      "chip-grid": flows(Math.abs(grid)) ? power(Math.abs(grid)) : "",
+      "chip-battery": flows(Math.abs(battery)) ? power(Math.abs(battery)) : "",
+      "chip-house": flows(houseWatts) ? power(houseWatts) : "",
       pv: power(pv),
       "pv-today": Number.isFinite(data.pv_statistics?.today_kwh)
-        ? energy(data.pv_statistics.today_kwh, data.pv_statistics.estimated) : "",
+        ? "Dnes " + energy(data.pv_statistics.today_kwh, data.pv_statistics.estimated) : "",
+      "pv-forecast": Number.isFinite(data.pv_forecast_today_kwh) ? "Odhad " + energy(data.pv_forecast_today_kwh, false) : "",
       grid: power(Number.isFinite(grid) ? Math.abs(grid) : null),
-      "grid-detail": grid < 0 ? "Dodávka z měniče" : "Vstup měniče",
+      "grid-detail": Number.isFinite(data.grid_statistics?.today_kwh)
+        ? "Dnes " + energy(data.grid_statistics.today_kwh, data.grid_statistics.estimated) : "",
+      "house-today": Number.isFinite(data.house_statistics?.today_kwh)
+        ? "Dnes " + energy(data.house_statistics.today_kwh, data.house_statistics.estimated) : "",
       "inverter-status": data.inverter_status || alarmLabel || "Stav neznámý",
       "inverter-alarm": alarmInfo || (data.inverter_status && data.inverter_alarm_status !== "normal" ? alarmLabel : ""),
       soc: display(data.battery_soc, "%"),
-      battery: Number.isFinite(battery) ? (battery > 0 ? "Nabíjí " : battery < 0 ? "Vybíjí " : "") + power(Math.abs(battery)) : "Výkon neznámý",
-      "battery-plus": Number.isFinite(data.battery_charge_today_kwh) ? "+" + energy(data.battery_charge_today_kwh, false) : "",
-      "battery-minus": Number.isFinite(data.battery_discharge_today_kwh) ? "−" + energy(data.battery_discharge_today_kwh, false) : "",
+      battery: Number.isFinite(battery) ? (battery > 0 ? "▲ " : battery < 0 ? "▼ " : "") + power(Math.abs(battery)) : "Výkon neznámý",
+      "battery-plus": Number.isFinite(data.battery_charge_today_kwh) ? "↑ " + energy(data.battery_charge_today_kwh, false) : "",
+      "battery-minus": Number.isFinite(data.battery_discharge_today_kwh) ? "↓ " + energy(data.battery_discharge_today_kwh, false) : "",
       ats: inferredGrid ? "Bypass · odhad" : fromGrid ? "Bypass · síť" : position === "FVE" ? "Měnič / EPS" : "—",
       house: power(houseWatts),
       "house-source": inferredGrid ? "Ze sítě · odhad" : fromGrid ? "Ze sítě" : fromInverter ? "Z výstupu EPS" : "—",
-      eps: Number.isFinite(eps) ? "EPS " + power(eps) + (hasLoad ? " / " + power(limit) : "") : "",
+      eps: "",
       limit: hasLoad && !fromGrid
-        ? (eps > limit ? "Překročen limit EPS" : "Rezerva " + power(limit - eps)) : "",
+        ? (eps > limit ? "Překročen limit EPS" : "") : "",
     });
   }
 }
@@ -351,7 +429,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="215" cy="129" rx="136" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.4.0" x="77" y="24" width="270" height="106"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.4.1" x="77" y="24" width="270" height="106"/>
           <rect x="17" y="24" width="38" height="59" rx="9" fill="#111e2c" opacity=".8"/>
           <rect x="14" y="21" width="38" height="59" rx="9" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".6"/>
           <rect x="17" y="29" width="32" height="26" rx="4" fill="#101c2a"/>
