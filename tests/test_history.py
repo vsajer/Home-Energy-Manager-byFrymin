@@ -74,3 +74,11 @@ def test_charge_away_from_home_is_estimated():
     history.observe_car(at(0), 30, False, False, False, 60)
     history.observe_car(at(10), 60, False, False, False, 60)
     assert history.total_kwh("ev", "away") == 20.0
+
+
+def test_runtime_counts_only_working_intervals():
+    history = make()
+    assert history.runtime("switch.a", at(0), True) == 0
+    assert history.runtime("switch.a", at(10), False) == 10
+    assert history.runtime("switch.a", at(20), True) == 10
+    assert history.runtime("switch.a", at(100), True) == 10  # a gap is not counted

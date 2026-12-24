@@ -114,6 +114,18 @@ class EnergyHistory:
         self.data["soc"] = max(min(expected, 100), soc if soc is not None else session["start"])
         self.data["seen"] = soc
 
+    def runtime(self, entity, now, active):
+        """Add up how long an appliance was working and return the total in seconds."""
+        totals = self.data.setdefault("runtime", {})
+        key = f"run:{entity}"
+        previous = self.samples.get(key)
+        self.samples[key] = (now, active)
+        if previous and previous[1]:
+            elapsed = now.timestamp() - previous[0].timestamp()
+            if 0 < elapsed <= MAX_INTERVAL_SECONDS:
+                totals[entity] = totals.get(entity, 0) + elapsed
+        return totals.get(entity, 0)
+
     def capacity(self):
         return round(median(self.data["estimates"]), 1) if self.data["estimates"] else None
 

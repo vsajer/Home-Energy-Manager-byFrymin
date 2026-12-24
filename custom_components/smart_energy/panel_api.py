@@ -11,6 +11,7 @@ from homeassistant.core import Context, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers import entity_registry as er
 
+from .device_rules import DEVICES, valid_device_rules
 from .const import (
     CONTROL_DEFAULTS, CONTROL_RANGES, DEVICE_CONTROLS, DOMAIN, ENTITY_DOMAINS, INDICATOR_OUTLET_RANGES, OPTIONAL_ENTITIES,
     OUTLET_DEFAULTS, OUTLET_RANGES, valid_control_limits,
@@ -43,6 +44,8 @@ CONTROLS_SCHEMA = vol.Schema({
 def async_register_commands(hass):
     websocket_api.async_register_command(hass, read_outlets)
     websocket_api.async_register_command(hass, write_outlet)
+    websocket_api.async_register_command(hass, ignore_found)
+    websocket_api.async_register_command(hass, device_rules)
     websocket_api.async_register_command(hass, manual_appliance)
     websocket_api.async_register_command(hass, read_controls)
     websocket_api.async_register_command(hass, write_controls)
@@ -66,12 +69,14 @@ def _result(entry):
     return {
         "outlets": entry.options.get("outlets", []),
         "defaults": OUTLET_DEFAULTS,
+        "ignored": entry.options.get("discovery_ignored", []),
         "excluded": [entity for key in ("source", "session") if (entity := entry.data.get(key))],
     }
 
 
 def _controls(entry):
-    return {key: entry.options.get(key, default) for key, default in CONTROL_DEFAULTS.items()}
+    values = {key: entry.options.get(key, default) for key, default in CONTROL_DEFAULTS.items()}
+    return {**values, "control_outlets": True}
 
 
 def _entity_settings(entry):
@@ -378,6 +383,8 @@ def write_outlet(hass, connection, msg):
                 if entity == entry.data.get("boiler") and any(
                         rule["action"]["kind"] not in {"preset", "notify"} for rule in automation.get("rules", [])):
                     raise ValueError("U bojleru nastav presety a vypnutí nastav v části Blokace a limity.")
+                if entity == entry.data.get("boiler") and automation.get("sentences"):
+                    raise ValueError("Pravidla větou nelze použít pro bojler řízený HEM.")
                 settings["enabled"] = automation["mode"] in {"solar", "rules", "protection"}
                 settings["protection_only"] = automation["mode"] == "protection"
             if settings["protection_only"]:
@@ -401,7 +408,9 @@ def write_outlet(hass, connection, msg):
             return
         updated.append(replacement)
     blocked = entry.options.get("outlet_restart_blocked", [])
-    if settings is None or not settings["enabled"] or settings["restart_after_overload"]:
+    # Pressing ON again also releases an appliance held off after an overload.
+    pressed = (settings or {}).get("automation", {}).get("override") != ((current or {}).get("automation") or {}).get("override")
+    if settings is None or not settings["enabled"] or settings["restart_after_overload"] or pressed:
         blocked = [identifier for identifier in blocked if identifier != entity]
     options = {**entry.options, "outlets": updated, "outlet_restart_blocked": blocked}
     if entity in options.get("appliance_deadlines", {}) and (settings is None or
@@ -412,6 +421,42 @@ def write_outlet(hass, connection, msg):
         action = "outlet_remove" if settings is None else "outlet_edit" if current else "outlet_add"
         entry.runtime_data.audit.record("settings", action, entity, details=settings)
     connection.send_result(msg["id"], _result(entry))
+
+
+@callback
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/discovery/ignore", vol.Required("entry_id"): str, vol.Required("entity"): str,
+})
+def ignore_found(hass, connection, msg):
+    """Stop offering a found device."""
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    ignored = sorted({*entry.options.get("discovery_ignored", []), msg["entity"]})[:500]
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "discovery_ignored": ignored})
+    connection.send_result(msg["id"], _result(entry))
+
+
+@callback
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/device_rules", vol.Required("entry_id"): str,
+    vol.Optional("device"): vol.In(DEVICES), vol.Optional("settings"): dict,
+})
+def device_rules(hass, connection, msg):
+    """Read, or save for one device, the sentence rules of the charger and the boiler."""
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    saved = dict(entry.options.get("device_rules", {}))
+    if "device" in msg and "settings" in msg:
+        if not valid_device_rules(msg["settings"]):
+            connection.send_error(msg["id"], "invalid_format", "Zkontroluj pravidla.")
+            return
+        saved[msg["device"]] = msg["settings"]
+        if hass.config_entries.async_update_entry(entry, options={**entry.options, "device_rules": saved}):
+            entry.runtime_data.apply_device_rules()
+            entry.runtime_data.audit.record("settings", "mode_change", details={msg["device"]: msg["settings"]})
+    connection.send_result(msg["id"], {"rules": saved})
 
 
 @websocket_api.require_admin

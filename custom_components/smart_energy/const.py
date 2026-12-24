@@ -3,7 +3,7 @@
 from re import fullmatch
 
 DOMAIN = "smart_energy"
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
@@ -78,7 +78,8 @@ CONTROL_DEFAULTS = {
     "has_ats": True,
     "has_boiler": True,
     "control_boiler": False,
-    "control_outlets": False,
+    # No switch in the panel: the master control and each appliance mode decide.
+    "control_outlets": True,
     "priority_fixed_order": False,
     "ev_priority": -1,
     "boiler_priority": -2,

@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from math import isfinite
 from re import fullmatch
 
+from .sentences import SentenceMemory, sentence_references, valid_sentences
+
 DOMAINS = {"switch", "climate", "humidifier", "fan", "light"}
 ACTIONS = {"on", "off", "preset", "timer", "finish", "restart", "follow", "notify"}
 TESTS = {"eq", "ne", "lt", "le", "gt", "ge", "missing"}
@@ -57,6 +59,18 @@ def validate_automation(value, entity):
     require(number(value.get("max_on_s", 0), 604800))
     require(number(value.get("service_hours", 0), 1000000))
     require(type(value.get("solar_only", True)) is bool)
+    require(value.get("override") in {None, "on", "off"})
+    require(value.get("overload", "normal") in {"first", "normal", "never"})
+    require(isinstance(value.get("kind", ""), str) and len(value.get("kind", "")) <= 20)
+    require(value.get("hours_source", "on") in {"on", "power"})
+    require(number(value.get("hours_w", 10), 100000))
+    require(number(value.get("hours_offset", 0), 10 ** 10))
+    require(valid_sentences(value.get("sentences", [])))
+    phases = value.get("power_states", [])
+    require(isinstance(phases, list) and len(phases) <= 10)
+    for phase in phases:
+        require(isinstance(phase, dict) and number(phase.get("above"), 100000)
+                and text(phase.get("label"), 40) and bool(phase["label"]))
     blocks = value.get("blocks", [])
     require(isinstance(blocks, list) and len(blocks) <= 8)
     for block in blocks:
@@ -117,6 +131,7 @@ def references(config):
     for key in ("timer", "energy", "program", "hours"):
         if config.get(key):
             yield config[key]
+    yield from sentence_references(config.get("sentences", []))
     for block in config.get("blocks", []):
         if block["when"]["kind"] == "state":
             yield block["when"]["entity"]
@@ -172,6 +187,11 @@ class ApplianceRun:
     limit_hit: bool = False
     was_on: bool | None = None
     reason: str = ""
+    sentences: SentenceMemory = field(default_factory=SentenceMemory)
+    sentence_rule: int | None = None
+    sentence_wanted: bool = False
+    winner: int | None = None
+    override: str | None = None
 
     def select(self, config, states, local, clock, surplus, *, controlling):
         selected = None

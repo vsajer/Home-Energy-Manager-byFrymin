@@ -78,6 +78,13 @@ def outlet_requirement(item):
     return None
 
 
+def shed_choice(running):
+    """Pick what to switch off in an overload; `running` is ordered from most to least important."""
+    choice = [item for item in running if (item.automation or {}).get("overload") != "never"]
+    first = [item for item in choice if (item.automation or {}).get("overload") == "first"]
+    return (first or choice)[-1].entity if choice else None
+
+
 def plan_outlets(outlets: list[Outlet], pv_w: float | None, eps_w: float | None,
                  reserve_w: int, limit_w: int) -> OutletPlan:
     ranked = ranked_outlets(outlets)

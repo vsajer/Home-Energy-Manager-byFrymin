@@ -1,6 +1,16 @@
 # Home Energy Manager by Frymin
 
-## Aktualizace na 1.5.0
+## Aktualizace na 1.6.0
+
+- **Pravidla větou** pro spotřebiče, auto i bojler: kdy zapnout, vypnout nebo poslat oznámení. Oznámení má volbu, na který telefon přijde.
+- **ON / AUTO / OFF** u spotřebičů, auta a bojleru. Při ON a OFF pravidla spotřebiče neběží, ochrany platí dál.
+- **Typy spotřebičů:** výběr typu vyplní pravidla, stavy podle příkonu a chování při přetížení.
+- **Při přetížení** vypnout první, vypnout až po nich, nebo nevypínat.
+- **Nalezená nová zařízení:** vypínače se senzorem příkonu HEM nabídne a přidá jako Jen sledovat.
+- **Motohodiny** si HEM počítá sám.
+- Auto a bojler bez pravidel se chovají jako dosud.
+- Panel **Automatika spotřebičů** a přepínač **Po vypnutí kvůli přetížení znovu zapnout** byly zrušeny. Uložené hodnoty platí dál.
+## Změny ve verzi 1.5.0
 
 - **Nastavení systému:** vyber, co máš (domácí baterie, ATS, EV, bojler). Vypnuté zařízení zmizí a HEM ho neřídí.
 - Záložka **Solární systém** je rozdělená na FVE, baterii, EPS, síť a tarif, ATS a stav měniče. Auto a wallbox jsou společně v záložce **EV**, oznámení patří pod ni.
@@ -23,7 +33,7 @@
 - Rozbalené seznamy jsou nahrazeny běžnými rozbalovacími nabídkami.
 - Přepínač **Řízení HEM** je na záložce Solár a měnič. V záhlaví je jediná ikona, která přepíná mezi Přehledem a Nastavením.
 - Karty Solár a Auto a wallbox mají na Přehledu stejnou výšku.
-- Sledované entity jsou na záložce Spotřebiče. Staré adresy `/nastaveni/limity` a `/nastaveni/entity` dál fungují.
+- Staré adresy `/nastaveni/limity` a `/nastaveni/entity` dál fungují.
 ## Změny ve verzi 1.4.1
 
 - Schéma **Solár, měnič a ATS** je přehlednější. Zůstal jediný rámeček u měniče, ostatní uzly mají jen ikonu a hodnotu.
@@ -88,7 +98,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.5.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.6.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card
@@ -125,7 +135,7 @@ type: custom:smart-energy-boiler-card
 - V **Nastavení → Spotřebiče** lze rozbalit kartu zásuvky, spínače, termostatu, odvlhčovače, ventilátoru nebo světla. Karta používá přiřazený příkon, stav programu, denní energii a motohodiny z Home Assistantu podle dostupných entit.
 - Režimy jsou **Jen sledovat**, **Ručně**, **Podle přebytků FVE**, **Podle pravidel** a **Jen ochrana EPS**. V pravidlech nastavíš spouštěče, podmínky, akci a chování při běžícím časovači. Pro bazénový časovač přiřaď existující entitu `timer`, která přes automatizaci ovládá spínač čerpadla.
 - Blokace může pozdržet start, ukončit běh nebo povolit návrat po uvolnění podmínky. Při ochraně EPS smí HEM zátěž odstavit podle nastavení a dostupných měření.
-- Při přidělování výkonu rozhoduje dostupná rezerva a při souběhu má přednost běžící zátěž. Dobu potvrzení přebytku najdeš v části **Automatika spotřebičů**.
+- Při přidělování výkonu rozhoduje dostupná rezerva a při souběhu má přednost běžící zátěž.
 - Přepínač **Aktivní řízení HEM** je nahoře v Nastavení. Spotřebiče dříve vyňaté z řízení prioritou +3 se převedou do režimu **Jen sledovat**.
 - Klimatizaci auta lze přiřadit jako entitu `climate` nebo `binary_sensor`. HEM zobrazuje stav. Měřicí role v panelu filtrují odpovídající veličinu podle jednotky a dostupné třídy zařízení.
 - U staršího měření zásuvky Přehled zobrazuje poslední hodnotu a její stáří. Pro automatické rozhodování dál platí kontrola čerstvosti.

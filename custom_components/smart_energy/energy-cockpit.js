@@ -429,7 +429,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="215" cy="129" rx="136" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.5.0" x="77" y="24" width="270" height="106"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.6.0" x="77" y="24" width="270" height="106"/>
           <rect x="17" y="24" width="38" height="59" rx="9" fill="#111e2c" opacity=".8"/>
           <rect x="14" y="21" width="38" height="59" rx="9" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".6"/>
           <rect x="17" y="29" width="32" height="26" rx="4" fill="#101c2a"/>
@@ -736,7 +736,7 @@ const applianceStyles = [
   [/topink|toaster/i, "mdi:toaster", "#ffcb81"], [/bazen|pool|cerpadl|pump/i, "mdi:pump", "#78dfde"],
 ];
 
-function applianceLook(name, attributes) {
+export function applianceLook(name, attributes) {
   const hint = name.normalize("NFD").replace(/\p{M}/gu, "");
   const matched = applianceStyles.find(([pattern]) => pattern.test(hint));
   const icon = typeof attributes.icon === "string" && /^mdi:[a-z0-9-]+$/.test(attributes.icon) ? attributes.icon : null;
@@ -751,7 +751,12 @@ const outletModes = {
   "Jen ochrana EPS": ["Jen ochrana měniče", "Zásuvku zapínáš sám. Při přetížení nebo poruše ji HEM může odstavit, pokud dům napájí měnič."],
 };
 
-export function applianceProgram(config, states) {
+export function applianceProgram(config, states, watts) {
+  if (!config.program) {
+    const phase = Number.isFinite(watts) && [...(config.power_states ?? [])]
+      .sort((a, b) => b.above - a.above).find((item) => watts >= item.above);
+    return phase ? phase.label : null;
+  }
   const raw = config.program && states[config.program]?.state;
   if (!raw || raw === "unknown" || raw === "unavailable") return null;
   for (const pair of (config.program_labels ?? "").split(",")) {
@@ -991,7 +996,7 @@ class SmartEnergyAppliances extends HTMLElement {
       const look = applianceLook(name, attributes);
       if (config.icon) look[0] = config.icon;
       entries.push({
-        id: device.entity, name, device, look, program: applianceProgram(config, states),
+        id: device.entity, name, device, look, program: applianceProgram(config, states, device.on ? device.measured_w : null),
         indicator: device.indicator ?? { active: Boolean(device.on), glow: Boolean(device.on) },
         watts: device.measured_w ?? device.last_measured_w, stats: device.statistics, sensor: device.power_sensor,
         meterStatus: device.meter_status, age: device.power_age_s,

@@ -95,6 +95,440 @@ function defaults(kind) {
   return { kind, seconds: kind === "restart" ? 5 : 0 };
 }
 
+// Sentence rules: "switch on from a source, when conditions hold, until something happens".
+const sourceLabels = { solar: "solár", low: "nízký tarif", solar_low: "solár nebo nízký tarif", high: "vysoký tarif", any: "cokoli" };
+const operatorLabels = { ge: "≥", le: "≤", gt: ">", lt: "<", eq: "=", ne: "≠" };
+const numberCondition = (group, label, unit, value, op = "ge") => ({ group, label, unit, value, op });
+const stateCondition = (group, label, states) => ({ group, label, states });
+const sentenceConditions = {
+  surplus: numberCondition("Energie", "přebytek FVE", "W", 500),
+  pv: numberCondition("Energie", "výroba FVE", "W", 3000),
+  eps: numberCondition("Energie", "odběr EPS", "W", 4000),
+  grid: numberCondition("Energie", "odběr ze sítě", "W", 100, "le"),
+  forecast: numberCondition("Energie", "dnešní odhad FVE", "kWh", 8),
+  soc: numberCondition("Baterie a měnič", "domácí baterie", "%", 40),
+  invtemp: numberCondition("Baterie a měnič", "teplota měniče", "°C", 60, "le"),
+  inverter: stateCondition("Baterie a měnič", "měnič", { normal: "je v pořádku", warning: "hlásí výstrahu", fault: "hlásí poruchu" }),
+  tariff: stateCondition("Síť", "tarif", { low: "je nízký", high: "je vysoký" }),
+  ats: stateCondition("Síť", "zdroj (ATS)", { solar: "je FVE", grid: "je síť" }),
+  car: numberCondition("Auto a bojler", "nabití auta", "%", 80, "lt"),
+  charger: stateCondition("Auto a bojler", "auto", { connected: "je připojené", disconnected: "je odpojené" }),
+  climate: stateCondition("Auto a bojler", "klimatizace auta", { on: "běží", off: "neběží" }),
+  temp: numberCondition("Auto a bojler", "teplota vody", "°C", 50, "lt"),
+  boiler: stateCondition("Auto a bojler", "bojler", { heating: "topí", idle: "netopí" }),
+  device: stateCondition("Zařízení", "toto zařízení", { on: "je zapnuté", off: "je vypnuté" }),
+  running: numberCondition("Zařízení", "doba zapnutí", "min", 60),
+  power: numberCondition("Zařízení", "příkon zařízení", "W", 10, "lt"),
+  entity: { group: "Zařízení", label: "jiná entita" },
+  time: { group: "Čas a dům", label: "čas je mezi" },
+  days: stateCondition("Čas a dům", "den", { work: "je pracovní", weekend: "je víkend" }),
+  season: stateCondition("Čas a dům", "období", { summer: "je léto (duben–září)", winter: "je zima (říjen–březen)" }),
+  home: stateCondition("Čas a dům", "někdo", { yes: "je doma", no: "není doma" }),
+};
+const untilLabels = { conditions: "podmínky přestanou platit", minutes: "uplyne (minut)", time: "bude (čas)",
+  car: "auto má (%)", temp: "voda má (°C)", tariff_end: "skončí nízký tarif", sunset: "zapadne slunce" };
+const untilDefaults = { minutes: 60, time: "06:00", car: 80, temp: 55 };
+
+function newCondition(kind) {
+  const spec = sentenceConditions[kind];
+  if (kind === "time") return { kind, from: "22:00", to: "06:00" };
+  if (kind === "entity") return { kind, entity: "", op: "eq", value: "on" };
+  if (spec.states) return { kind, value: Object.keys(spec.states)[0] };
+  return { kind, op: spec.op, value: spec.value };
+}
+
+function describeCondition(item) {
+  const spec = sentenceConditions[item.kind];
+  if (item.kind === "time") return "čas je mezi " + item.from + " a " + item.to;
+  if (item.kind === "entity") return (item.entity || "entita") + " " + operatorLabels[item.op] + " " + item.value;
+  if (spec.states) return spec.label + " " + spec.states[item.value];
+  return spec.label + " " + operatorLabels[item.op] + " " + item.value + " " + spec.unit;
+}
+
+const aloneActions = { monitor: "Jen sledovat", manual: "Ručně", protection: "Jen ochrana EPS" };
+const aloneTexts = { monitor: "Jen sledovat, HEM zařízení nespíná.", manual: "Ručně, spínáš sám, automaticky se nic neděje.",
+  protection: "Jen ochrana EPS, HEM ho jen vypne při přetížení." };
+
+const span = (minutes) => minutes % 60 ? minutes + " min" : minutes / 60 + " h";
+
+const phoneName = (service) => service.replace(/^notify\.mobile_app_/, "").replaceAll("_", " ");
+
+export function describeRule(rule, index, verbs = { on: "Zapni", off: "Vypni" }) {
+  if (rule.action in aloneTexts) return "Pravidlo " + (index + 1) + ": " + aloneTexts[rule.action];
+  const conditions = (rule.when ?? []).map(describeCondition).join(rule.match === "any" ? " nebo " : " a ");
+  const until = rule.until ?? "conditions";
+  const end = { minutes: "uplyne " + rule.until_value + " min", time: "bude " + rule.until_value,
+    car: "auto má " + rule.until_value + " %", temp: "voda má " + rule.until_value + " °C" }[until] ?? untilLabels[until];
+  if (rule.action === "notify") {
+    return "Pravidlo " + (index + 1) + ": Pošli oznámení „" + (rule.text ?? "") + "“" + (rule.to ? " na telefon " + phoneName(rule.to) : "") + (conditions ? ", když " + conditions : "")
+      + (rule.hold ? " aspoň " + span(rule.hold) : "") + (rule.after_w ? " po předchozím provozu" : "") + (rule.repeat ? ", opakuj po " + span(rule.repeat) : "")
+      + "." + (rule.paused ? " (pozastaveno)" : "");
+  }
+  return "Pravidlo " + (index + 1) + ": " + (rule.action === "off" ? verbs.off : verbs.on + " v režimu " + sourceLabels[rule.source])
+    + (conditions ? ", když " + conditions : " vždy")
+    + (rule.hold ? " aspoň " + span(rule.hold) : "")
+    + (rule.action === "off" ? ", a drž vypnuté, dokud ne " : ", dokud ne ") + end + "."
+    + (rule.paused ? " (pozastaveno)" : "");
+}
+
+// Starting rules for common appliances; everything stays editable after it is filled in.
+const notice = (text, when, hold, extra = {}) => ({ action: "notify", text, match: "all", hold, repeat: 0, until: "conditions", when, ...extra });
+const below = (watts) => [{ kind: "device", value: "on" }, { kind: "power", op: "lt", value: watts }];
+const switchOn = (source, when, extra = {}) => ({ action: "on", source, match: "all", hold: 0, until: "conditions", when, ...extra });
+const over = (watts) => ({ kind: "surplus", op: "ge", value: watts });
+const finished = (text, hold = 5, above = 100) => notice(text, below(5), hold, { after_w: above });
+const stopped = (text, hold = 5) => notice(text, below(1), hold);
+const runsLong = (text, watts, hold) => notice(text, [{ kind: "power", op: "gt", value: watts }], hold);
+const solar = (watts, extra = [], more = {}) => switchOn("solar", [over(watts), ...extra], { hold: 5, ...more });
+const season = (value) => ({ kind: "season", value });
+const manual = (...notices) => [{ action: "manual" }, ...notices];
+const monitor = (...notices) => [{ action: "monitor" }, ...notices];
+const type = (group, label, match, icon, watts, overload, states, rules) =>
+  ({ group, label, match, icon: "mdi:" + icon, watts, overload, states, rules });
+
+// The order matters for guessing: the more specific name comes first.
+export const applianceTypes = {
+  washer: type("Prádlo a nádobí", "Pračka", /prack|washer|washing/, "washing-machine", 2000, "never",
+    [[5, "Pere"], [300, "Ždímá"], [1200, "Ohřívá vodu"]], manual(finished("Prádlo je vyprané"))),
+  tumbler: type("Prádlo a nádobí", "Sušička prádla", /susick|tumble|dryer/, "tumble-dryer", 2000, "never",
+    [[5, "Dochlazuje"], [200, "Suší"]], manual(finished("Prádlo je usušené"))),
+  dishwasher: type("Prádlo a nádobí", "Myčka", /mycka|dishwash/, "dishwasher", 1800, "never",
+    [[5, "Myje"], [1000, "Ohřívá vodu"]], manual(finished("Nádobí je umyté", 10))),
+  iron: type("Prádlo a nádobí", "Žehlička", /zehli|\biron\b/, "iron", 2000, "first",
+    [[50, "Hřeje"]], manual(runsLong("Žehlička je dlouho zapnutá", 50, 60))),
+
+  coffee: type("Kuchyň", "Kávovar", /kavovar|espress|coffee/, "coffee-maker", 1200, "first",
+    [[5, "Udržuje teplo"], [500, "Vaří kávu"]], manual(runsLong("Kávovar je dlouho zapnutý", 5, 120))),
+  kettle: type("Kuchyň", "Rychlovarná konvice", /konvic|kettle/, "kettle", 2000, "first",
+    [[500, "Vaří vodu"]], manual(finished("Voda se uvařila", 1, 500))),
+  toaster: type("Kuchyň", "Topinkovač", /topink|toast/, "toaster", 900, "first", [[100, "Opéká"]], manual()),
+  oven: type("Kuchyň", "Trouba", /trouba|\boven\b/, "stove", 2500, "normal",
+    [[100, "Peče"]], manual(runsLong("Trouba je dlouho zapnutá", 100, 180))),
+  hob: type("Kuchyň", "Varná deska", /deska|sporak|cooktop|cooker|\bhob\b/, "pot-steam", 3000, "normal",
+    [[100, "Vaří"]], manual(runsLong("Varná deska běží dlouho", 100, 120))),
+  microwave: type("Kuchyň", "Mikrovlnka", /mikrovln|microwave/, "microwave", 1200, "normal", [[100, "Ohřívá jídlo"]], manual()),
+  airfryer: type("Kuchyň", "Horkovzdušná fritéza", /fritez|fryer/, "pot-steam-outline", 1500, "first",
+    [[100, "Fritéza peče"]], manual(finished("Jídlo je hotové", 1, 500))),
+
+  fridge: type("Chlazení", "Lednice", /ledni|fridge|refrig/, "fridge", 150, "never",
+    [[30, "Chladí"]], monitor(notice("Lednice nechladí", below(5), 180))),
+  freezer: type("Chlazení", "Mrazák", /mraz|freezer/, "fridge-industrial", 150, "never",
+    [[30, "Mrazí"]], monitor(notice("Mrazák nemrazí, zkontroluj potraviny", below(5), 120))),
+
+  heater: type("Topení a klima", "Ohřívač vody", /ohriv|bojler|boiler|water heater/, "water-boiler", 2000, "first",
+    [[100, "Ohřívá vodu"]], [solar(2000), switchOn("low", [{ kind: "time", from: "22:00", to: "06:00" }])]),
+  ac: type("Topení a klima", "Klimatizace", /klima|air ?con/, "air-conditioner", 1000, "first",
+    [[10, "Větrá"], [300, "Chladí"]], [solar(1000, [season("summer")])]),
+  heatpump: type("Topení a klima", "Tepelné čerpadlo", /tepeln|heat ?pump/, "heat-pump", 2000, "normal",
+    [[20, "Pohotovost"], [300, "Topí"]], monitor()),
+  heating: type("Topení a klima", "Přímotop", /primotop|topen|heating|radiator/, "radiator", 1500, "first",
+    [[100, "Topí"]], [solar(1500, [season("winter")])]),
+  dehumidifier: type("Topení a klima", "Odvlhčovač", /odvlh|dehumid/, "air-humidifier-off", 500, "normal",
+    [[50, "Odvlhčuje"]], [solar(500, [{ kind: "soc", op: "ge", value: 60 }], { until: "minutes", until_value: 60 })]),
+  humidifier: type("Topení a klima", "Zvlhčovač", /zvlhc|humidif/, "air-humidifier", 50, "normal",
+    [[10, "Zvlhčuje"]], manual()),
+  fan: type("Topení a klima", "Ventilátor", /ventil|\bfan\b/, "fan", 60, "normal", [[5, "Fouká"]], manual()),
+  recuperation: type("Topení a klima", "Rekuperace", /rekuper/, "hvac", 100, "never",
+    [[5, "Větrá dům"]], monitor(stopped("Rekuperace se zastavila"))),
+  circulation: type("Topení a klima", "Oběhové čerpadlo", /obehov|cirkul/, "pump", 100, "never",
+    [[5, "Cirkuluje"]], monitor()),
+
+  pool: type("Voda a zahrada", "Bazénové čerpadlo", /bazen|pool/, "pool", 600, "normal",
+    [[50, "Filtruje"]], [{ action: "off", match: "all", hold: 0, until: "conditions", when: [{ kind: "soc", op: "lt", value: 30 }] },
+      solar(600, [season("summer")])]),
+  spa: type("Voda a zahrada", "Vířivka", /virivk|jacuzzi|whirlpool/, "hot-tub", 2000, "first",
+    [[50, "Filtruje"], [1000, "Ohřívá vodu"]], [solar(2000, [], { hold: 10 })]),
+  sauna: type("Voda a zahrada", "Sauna", /saun/, "heat-wave", 4000, "first",
+    [[500, "Topí"]], manual(runsLong("Sauna běží dlouho", 500, 180))),
+  well: type("Voda a zahrada", "Domácí vodárna", /vodarn|studn/, "water-pump", 800, "never",
+    [[50, "Čerpá vodu"]], monitor(runsLong("Vodárna čerpá dlouho, zkontroluj únik vody", 50, 30))),
+  sump: type("Voda a zahrada", "Kalové čerpadlo", /kalov|sump/, "water-pump-off", 800, "never",
+    [[50, "Odčerpává"]], monitor(runsLong("Kalové čerpadlo běží dlouho", 50, 30))),
+  irrigation: type("Voda a zahrada", "Závlaha", /zavlah|zahradni cerp|irrigat/, "sprinkler", 500, "first",
+    [[50, "Zalévá"]], [solar(500, [season("summer")], { until: "minutes", until_value: 30 })]),
+  mower: type("Voda a zahrada", "Robotická sekačka", /sekack|mower/, "robot-mower", 100, "normal",
+    [[20, "Nabíjí sekačku"]], monitor()),
+
+  ebike: type("Nabíjení", "Elektrokolo, koloběžka", /kolo|bike|kolobez|scooter/, "bicycle-electric", 300, "first",
+    [[10, "Nabíjí"]], [solar(300), switchOn("low", [])]),
+  tools: type("Nabíjení", "Nářadí a baterie", /nabij|charger|naradi|akku/, "battery-charging", 200, "first",
+    [[10, "Nabíjí"]], [solar(200), switchOn("low", [])]),
+  vacuum: type("Nabíjení", "Robotický vysavač", /vysav|vacuum|roborock/, "robot-vacuum", 80, "normal",
+    [[10, "Nabíjí"]], monitor()),
+
+  tv: type("Elektronika", "Televize", /\btv\b|televiz/, "television", 150, "normal", [[30, "Hraje"]], manual()),
+  audio: type("Elektronika", "Audio", /audio|repro|zesil/, "speaker", 100, "normal", [[10, "Hraje"]], manual()),
+  console: type("Elektronika", "Herní konzole", /konzol|playstation|xbox|nintendo/, "controller", 200, "normal",
+    [[30, "Hraje se"]], manual()),
+  computer: type("Elektronika", "Počítač", /\bpc\b|pocitac|notebook|computer/, "desktop-classic", 300, "never",
+    [[30, "Pracuje"]], manual()),
+  printer: type("Elektronika", "Tiskárna, 3D tiskárna", /tiskarn|printer/, "printer-3d", 250, "never",
+    [[20, "Tiskne"]], manual(finished("Tisk je hotový"))),
+  router: type("Elektronika", "Router, síť", /router|wifi|modem/, "router-network", 30, "never", [],
+    monitor(stopped("Router přestal brát proud, internet nejede"))),
+  server: type("Elektronika", "Server, úložiště", /server|\bnas\b/, "server", 80, "never", [],
+    monitor(stopped("Server přestal brát proud"))),
+  security: type("Elektronika", "Alarm, kamery", /alarm|kamer|camera|zabezpec/, "cctv", 30, "never", [],
+    monitor(stopped("Zabezpečení přestalo brát proud"))),
+
+  aquarium: type("Ostatní", "Akvárium, terárium", /akvar|terar/, "fish", 100, "never", [],
+    monitor(stopped("Akvárium přestalo brát proud", 15))),
+  light: type("Ostatní", "Světla", /svetl|lamp|light/, "lightbulb", 60, "normal", [[1, "Svítí"]], manual()),
+  other: type("Ostatní", "Jiný spotřebič", null, "power-socket-eu", 500, "normal", [], manual()),
+};
+export function typeOptions(select) {
+  for (const group of new Set(Object.values(applianceTypes).map((item) => item.group))) {
+    const options = create("optgroup", { label: group });
+    for (const [key, item] of Object.entries(applianceTypes)) {
+      if (item.group === group) options.append(new Option(item.label, key));
+    }
+    select.append(options);
+  }
+}
+export function guessType(name) {
+  const plain = String(name ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replaceAll("_", " ");
+  return Object.keys(applianceTypes).find((key) => applianceTypes[key].match?.test(plain)) ?? "other";
+}
+export function typeSettings(kind) {
+  const type = applianceTypes[kind];
+  return { kind, overload: type.overload, sentences: structuredClone(type.rules),
+    power_states: type.states.map(([above, label]) => ({ above, label })) };
+}
+
+// The charger and the boiler use the same editor with their own verbs and fewer choices.
+export class SentenceEditor {
+  constructor(box, getEntities, getPhones, device = null) {
+    this.device = device;
+    this.getPhones = getPhones;
+    this.box = box;
+    this.getEntities = getEntities;
+    this.open = new Set();
+  }
+
+  load(model) {
+    this.model = model;
+    this.open.clear();
+    this.savedMode = null;
+    this.draw();
+  }
+
+  // The first mode after loading is the saved one; show it as a rule when a rule can express it.
+  adopt(mode) {
+    if (this.savedMode !== null) return;
+    this.savedMode = mode;
+    if (!this.model.sentences.length && (mode === "manual" || mode === "protection")) {
+      this.model.sentences.push({ action: mode });
+    }
+    this.draw();
+  }
+
+  select(label, choices, value, change) {
+    const element = create("select");
+    element.setAttribute("aria-label", label);
+    for (const [key, text] of Object.entries(choices)) element.append(new Option(text, key));
+    element.value = value;
+    element.addEventListener("change", () => change(element.value));
+    return element;
+  }
+
+  input(label, type, value, change) {
+    const element = create("input", { type, value });
+    element.setAttribute("aria-label", label);
+    if (type === "number") element.step = "any";
+    if (type !== "text") element.required = true;
+    element.addEventListener("input", () => change(type === "number" ? element.valueAsNumber : element.value.trim()));
+    return element;
+  }
+
+  line(title, ...children) {
+    const row = create("div", { className: "sentence-line" });
+    row.append(create("b", { textContent: title }), ...children);
+    return row;
+  }
+
+  // The rules decide the appliance mode, there is no separate switch for it.
+  syncMode() {
+    const rules = this.model.sentences;
+    const alone = rules.find((rule) => rule.action in aloneActions);
+    const switching = rules.some((rule) => rule.action === "on" || rule.action === "off");
+    const mode = alone ? alone.action : switching || this.model.rules.length ? "rules"
+      : this.savedMode === "solar" ? "solar" : "monitor";
+    this.box.dispatchEvent(new CustomEvent("rule-mode", { detail: mode, bubbles: true }));
+  }
+
+  draw() {
+    const rules = this.model.sentences;
+    const entities = create("datalist", { id: "sentence-entities" });
+    entities.append(...this.getEntities().map((id) => new Option(id)));
+    const add = button("+ Přidat pravidlo", () => {
+      if (rules.length >= 30) return;
+      // Next to "monitor only" and similar, the one thing left to add is a notification.
+      rules.push(rules.some((rule) => rule.action in aloneActions)
+        ? { action: "notify", text: "Spotřeba je dlouho nízká", match: "all", hold: 720, repeat: 0, until: "conditions",
+          when: [newCondition("device"), { kind: "power", op: "lt", value: 100 }] }
+        : { action: "on", source: "solar", match: "all", when: [newCondition("surplus")], hold: 0,
+          until: "conditions", ...this.device?.start() });
+      this.open.add(rules[rules.length - 1]);
+      this.syncMode();
+      this.draw();
+    });
+
+    const hint = create("p", { className: "hint", textContent: rules.length
+      ? "Pravidla se čtou shora, platí první, které sedí."
+      : this.savedMode === "solar" ? "Teď se spíná podle přebytků FVE. Přidáním pravidla to nahradíš."
+      : "Bez pravidla HEM zařízení nespíná." });
+    if (this.device && !rules.length) hint.textContent = this.device.empty;
+    this.box.replaceChildren(entities, hint, ...rules.map((rule, index) => this.rule(rule, index)), add);
+  }
+
+  rule(rule, index) {
+    const rules = this.model.sentences;
+    const item = create("details", { className: "sentence-rule", open: this.open.has(rule) });
+    item.dataset.action = rule.action;
+    const verbs = this.device?.verbs;
+    const summary = create("summary", { textContent: describeRule(rule, index, verbs) });
+    item.addEventListener("toggle", () => { if (item.open) this.open.add(rule); else this.open.delete(rule); });
+    const describe = () => { summary.textContent = describeRule(rule, index, verbs); };
+    item.addEventListener("input", describe);
+    item.addEventListener("change", describe);
+    const off = rule.action === "off";
+    const others = rules.filter((other) => other !== rule && other.action !== "notify");
+    const actions = this.device ? { on: this.device.verbs.on, off: this.device.verbs.off, notify: "Oznam" }
+      : others.some((other) => other.action in aloneActions) ? { notify: "Oznam" }
+      : { on: "Zapni", off: "Vypni", notify: "Oznam", ...(others.length ? {} : aloneActions) };
+
+    const action = this.line("Akce", this.select("Akce", actions, rule.action, (value) => {
+      rule.action = value;
+      if (value === "on") rule.source ??= "solar";
+      if (value === "notify") { rule.text ??= "Podmínka nastala"; rule.until = "conditions"; delete rule.until_value; }
+      if (!(value in aloneActions)) { rule.when ??= []; rule.until ??= "conditions"; }
+      this.syncMode();
+      this.draw();
+    }));
+    const remove = button("Smazat", () => { rules.splice(index, 1); this.syncMode(); this.draw(); });
+    if (rule.action in aloneActions) {
+      const only = create("div", { className: "buttons" });
+      only.append(remove);
+      item.append(summary, action, only);
+      return item;
+    }
+    if (rule.action === "on") action.append("z:", this.select("Zdroj", this.device ? Object.fromEntries(["solar", "low", "solar_low"].map((key) => [key, sourceLabels[key]]))
+      : sourceLabels, rule.source, (value) => { rule.source = value; }));
+    if (rule.action === "notify") {
+      const text = this.input("Text oznámení", "text", rule.text ?? "", (value) => { rule.text = value; });
+      Object.assign(text, { required: true, maxLength: 250 });
+      action.append(text);
+    }
+
+    let target = [];
+    if (rule.action === "notify") {
+      const { all, preferred } = this.getPhones();
+      const choices = { "": preferred ? "výchozí telefon (" + phoneName(preferred) + ")" : "výchozí telefon (nevybraný)",
+        ...Object.fromEntries([...all, ...(rule.to && !all.includes(rule.to) ? [rule.to] : [])]
+          .map((service) => [service, phoneName(service)])) };
+      const line = this.line("Komu", this.select("Komu poslat", choices, rule.to ?? "", (value) => {
+        rule.to = value;
+        this.draw();
+      }));
+      if (!rule.to && !preferred) {
+        line.append(create("span", { className: "hint", textContent: all.length
+          ? "Vyber telefon, jinak se nic nepošle."
+          : "Home Assistant nemá žádný telefon s mobilní aplikací, nic se nepošle." }));
+      }
+      target = [line];
+    }
+
+    const when = this.line("Když", this.select("Spojení podmínek", { all: "platí všechny", any: "platí kterákoli" },
+      rule.match, (value) => { rule.match = value; this.draw(); }));
+    rule.when.forEach((condition, position) => when.append(this.condition(rule, condition, position)));
+
+    const adder = create("select");
+    adder.setAttribute("aria-label", "Přidat podmínku");
+    adder.append(new Option("+ podmínka", ""));
+    for (const group of new Set(Object.values(sentenceConditions).map((spec) => spec.group))) {
+      const options = create("optgroup", { label: group });
+      for (const [kind, spec] of Object.entries(sentenceConditions)) {
+        if (spec.group === group) options.append(new Option(spec.label, kind));
+      }
+      adder.append(options);
+    }
+    adder.addEventListener("change", () => {
+      if (adder.value && rule.when.length < 12) rule.when.push(newCondition(adder.value));
+      this.draw();
+    });
+
+    const hold = this.duration(rule, "hold", "Jak dlouho musí podmínky platit", 1440);
+
+    const until = this.line(off ? "Drž" : "Dokud", off ? "vypnuté, dokud ne" : "ne",
+      this.select("Konec", untilLabels, rule.until ?? "conditions", (value) => {
+        rule.until = value;
+        if (value in untilDefaults) rule.until_value = untilDefaults[value];
+        else delete rule.until_value;
+        this.draw();
+      }));
+    if (rule.until in untilDefaults) {
+      until.append(this.input("Hodnota konce", rule.until === "time" ? "time" : "number", rule.until_value,
+        (value) => { rule.until_value = value; }));
+    }
+
+    const earlier = button("↑", () => { [rules[index - 1], rules[index]] = [rules[index], rules[index - 1]]; this.draw(); });
+    earlier.disabled = index === 0;
+    earlier.setAttribute("aria-label", "Posunout pravidlo výš");
+    const tools = create("div", { className: "buttons" });
+    tools.append(earlier,
+      button(rule.paused ? "Obnovit pravidlo" : "Pozastavit", () => { rule.paused = !rule.paused; this.draw(); }),
+      remove);
+
+    item.append(summary, action, ...target, when, this.line("", adder), this.line("Trvá", "alespoň", ...hold),
+      ...(rule.action === "notify" ? [this.line("Opakuj", "po", ...this.duration(rule, "repeat", "Opakovat oznámení po", 10080), "(0 = jen jednou)")] : []),
+      ...(rule.action === "notify" ? [] : [until]), tools);
+    return item;
+  }
+
+  // Minutes are stored; long waits are easier to enter in hours.
+  duration(rule, key, label, max) {
+    const minutes = rule[key] ?? 0;
+    let factor = minutes && minutes % 60 === 0 ? 60 : 1;
+    const amount = this.input(label, "number", minutes / factor, (value) => {
+      rule[key] = Number.isFinite(value) ? Math.round(value * factor) : 0;
+    });
+    Object.assign(amount, { min: 0, max: max / factor });
+    const unit = this.select(label + ", jednotka", { 1: "min", 60: "hodin" }, String(factor), (value) => {
+      factor = Number(value);
+      amount.max = max / factor;
+      rule[key] = Math.round((amount.valueAsNumber || 0) * factor);
+    });
+    return [amount, unit];
+  }
+
+  condition(rule, condition, position) {
+    const spec = sentenceConditions[condition.kind];
+    const chip = create("span", { className: "sentence-chip" });
+    const join = position ? (rule.match === "any" ? "nebo " : "a ") : "";
+    chip.append(join + spec.label);
+    const change = (key) => (value) => { condition[key] = value; };
+    if (condition.kind === "time") {
+      chip.append(this.input("Od", "time", condition.from, change("from")), "a",
+        this.input("Do", "time", condition.to, change("to")));
+    } else if (condition.kind === "entity") {
+      const entity = this.input("Entita", "text", condition.entity, change("entity"));
+      entity.setAttribute("list", "sentence-entities");
+      entity.required = true;
+      chip.append(entity, this.select("Porovnání", operatorLabels, condition.op, change("op")),
+        this.input("Hodnota", "text", condition.value, change("value")));
+    } else if (spec.states) {
+      chip.append(this.select(spec.label, spec.states, condition.value, change("value")));
+    } else {
+      chip.append(this.select("Porovnání " + spec.label, operatorLabels, condition.op, change("op")),
+        this.input(spec.label, "number", condition.value, change("value")), spec.unit);
+    }
+    const remove = button("×", () => { rule.when.splice(position, 1); this.draw(); });
+    remove.setAttribute("aria-label", "Odebrat podmínku " + spec.label);
+    chip.append(remove);
+    return chip;
+  }
+}
+
 export class ApplianceEditor {
   constructor(form, getStates, getEntity, isLinkedBoiler) {
     this.form = form;
@@ -104,6 +538,9 @@ export class ApplianceEditor {
     this.settings = form.querySelector(".appliance-fields");
     this.rules = form.querySelector(".appliance-rules");
     this.ruleList = form.querySelector(".appliance-rule-list");
+    this.sentenceBox = form.querySelector(".appliance-sentences");
+    this.sentenceEditor = new SentenceEditor(this.sentenceBox, () => this.entityIds,
+      () => this.getPhones?.() ?? { all: [], preferred: "" });
     form.querySelector(".add-appliance-rule").addEventListener("click", () => {
       if (this.model.rules.length >= 30) return;
       this.model.rules.push({ name: "Nové pravidlo", enabled: true, match: "all", running: "keep",
@@ -113,7 +550,7 @@ export class ApplianceEditor {
   }
 
   load(saved) {
-    this.model = structuredClone({ mode: "monitor", solar_only: true, max_on_s: 0, rules: [], blocks: [], ...saved });
+    this.model = structuredClone({ mode: "monitor", solar_only: true, max_on_s: 0, rules: [], blocks: [], sentences: [], power_states: [], ...saved });
     this.entityIds = Object.keys(this.getStates()).sort();
     this.settings.replaceChildren();
     const identity = this.group(this.settings, "Zařízení a měření");
@@ -122,12 +559,36 @@ export class ApplianceEditor {
       ["Energie dnes · entita", "energy", { entities: this.entityIds, maxLength: 255 }],
       ["Fáze programu · entita", "program", { entities: this.entityIds, maxLength: 255 }],
       ["Popisky fází (např. 10=Doprala, 2=Pere)", "program_labels", { maxLength: 500 }],
-      ["Motohodiny · entita", "hours", { entities: this.entityIds, maxLength: 255 }],
     ]) control(identity, label, this.model, key, options);
+    this.hoursFields(identity);
     control(identity, "Servis po (h, 0 bez oznámení)", this.model, "service_hours",
       { type: "number", max: 1000000, initial: 0 });
+    this.phaseList = create("div", { className: "appliance-phase-list" });
+    const phases = create("details", { className: "fold appliance-phases" });
+    phases.append(create("summary", { textContent: "Stavy podle příkonu" }),
+      create("p", { className: "hint", textContent: "Zobrazí se stav s nejvyšší mezí, kterou naměřený příkon dosáhl. Potřebuje senzor příkonu." }),
+      this.phaseList, button("+ Přidat stav", () => {
+        if (this.model.power_states.length >= 10) return;
+        this.model.power_states.push({ above: 10, label: "" });
+        this.drawPhases();
+      }));
+    identity.parentElement.append(phases);
+    this.drawPhases();
+    // A program entity names the phases itself; without one they come from the measured power.
+    const rows = [...identity.children];
+    const labels = rows.find((row) => row.textContent.startsWith("Popisky fází"));
+    const program = rows.find((row) => row.textContent.startsWith("Fáze programu"));
+    const phaseParts = [...identity.parentElement.children].slice(1);
+    const choose = () => {
+      labels.hidden = !this.model.program;
+      for (const part of phaseParts) part.hidden = Boolean(this.model.program);
+    };
+    program.addEventListener("input", choose);
+    program.addEventListener("change", choose);
+    choose();
     const limits = this.group(this.settings, "Blokace a limity");
     this.limits = limits.parentElement;
+    this.limits.hidden = true; // Saved limits and blocks keep applying; the panel no longer edits them.
     control(limits, "Max. doba zapnutí (s, 0 bez limitu)", this.model, "max_on_s", { type: "number", max: 604800 });
     control(limits, "Časovač Home Assistantu", this.model, "timer",
       { entities: this.entityIds.filter((id) => id.startsWith("timer.")), maxLength: 255 })
@@ -144,6 +605,32 @@ export class ApplianceEditor {
     }));
     this.drawBlocks();
     this.drawRules();
+    this.sentenceEditor.load(this.model);
+    this.typeBox ??= create("div", { className: "form-grid appliance-type" });
+    this.typeBox.replaceChildren();
+    this.typeBox.hidden = Boolean(this.isLinkedBoiler());
+    this.typeFields(this.typeBox);
+    this.sentenceBox.before(this.typeBox);
+  }
+
+  applyType(kind) {
+    if (!applianceTypes[kind]) return;
+    Object.assign(this.model, typeSettings(kind));
+    this.model.icon ||= applianceTypes[kind].icon;
+    this.load(this.model);
+    this.sentenceEditor.savedMode = "monitor";
+    this.sentenceEditor.syncMode();
+    this.form.dispatchEvent(new CustomEvent("appliance-type", { detail: applianceTypes[kind].watts }));
+  }
+
+  typeFields(parent) {
+    const picker = { value: this.model.kind ?? "" };
+    const select = control(parent, "Typ spotřebiče", picker, "value", { choices: { "": "Vyber typ" } });
+    typeOptions(select);
+    select.value = picker.value;
+    select.addEventListener("change", () => this.applyType(picker.value));
+    control(parent, "Při přetížení", this.model, "overload",
+      { choices: { first: "vypnout první", normal: "vypnout až po nich", never: "nevypínat" }, initial: "normal" });
   }
 
   group(parent, title) {
@@ -155,8 +642,41 @@ export class ApplianceEditor {
     return fields;
   }
 
+  // HEM counts the operating hours itself; an already assigned sensor stays editable.
+  hoursFields(parent) {
+    if (this.model.hours) control(parent, "Motohodiny · entita", this.model, "hours", { entities: this.entityIds, maxLength: 255 });
+    const source = control(parent, "Motohodiny počítat", this.model, "hours_source",
+      { choices: { on: "když je sepnutý", power: "když odběr přesáhne" }, initial: "on" });
+    const limit = control(parent, "Odběr nad (W)", this.model, "hours_w", { type: "number", max: 100000, initial: 10 });
+    const show = () => { limit.parentElement.hidden = source.value !== "power"; };
+    source.addEventListener("input", show);
+    show();
+    const total = () => this.getRuntime?.() ?? 0;
+    const text = create("span");
+    const write = () => {
+      text.textContent = "Napočítáno " + (Math.max(0, total() - (this.model.hours_offset ?? 0)) / 3600).toFixed(1) + " h";
+    };
+    write();
+    const row = create("div", { className: "form-row" });
+    row.append(text, button("Vynulovat", () => { this.model.hours_offset = Math.round(total()); write(); }));
+    parent.append(row);
+  }
+
+  drawPhases() {
+    this.phaseList.replaceChildren(...this.model.power_states.map((phase, index) => {
+      const fields = create("div", { className: "form-grid appliance-test" });
+      control(fields, "Od příkonu (W)", phase, "above", { type: "number", max: 100000 });
+      control(fields, "Zobraz stav (např. Pere)", phase, "label", { required: true, maxLength: 40 });
+      fields.append(button("Odebrat stav", () => { this.model.power_states.splice(index, 1); this.drawPhases(); }));
+      return fields;
+    }));
+  }
+
   updateMode(mode) {
     this.model.mode = mode;
+    this.sentenceEditor.adopt(mode);
+    this.showOldRules();
+    this.sentenceBox.hidden = Boolean(this.isLinkedBoiler());
   }
 
   drawBlocks() {
@@ -219,8 +739,16 @@ export class ApplianceEditor {
       row.append(task, actions);
       return row;
     });
+    this.showOldRules();
     this.ruleList.replaceChildren(...(panels.length ? [tabs, ...panels] : []));
     if (panels.length) tabStrip(tabs, panels, currentTab);
+  }
+
+  // Rules with triggers stay editable where they already exist; the HEM boiler needs them for presets.
+  showOldRules() {
+    const linked = Boolean(this.isLinkedBoiler());
+    this.rules.hidden = !linked && !this.model.rules.length;
+    this.rules.querySelector(".add-appliance-rule").hidden = !linked;
   }
 
   tests(rule, index, key) {
