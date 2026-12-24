@@ -1,7 +1,7 @@
-import { ApplianceEditor, tabStrip } from "./appliance-editor.js?v=1.4.2";
+import { ApplianceEditor, tabStrip } from "./appliance-editor.js?v=1.4.3";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceProgram, boilerActionLabels, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles } from "./energy-cockpit.js?v=1.4.2";
+import { applianceProgram, boilerActionLabels, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles } from "./energy-cockpit.js?v=1.4.3";
 
 const layout = `
   <style>
@@ -149,19 +149,33 @@ const layout = `
     .settings-links a { flex:none; }
     .settings-links a[data-missing]::after { content:" ●"; color:#d98a00; font-size:11px; }
     .entity-lines { display:grid; gap:6px; margin-top:10px; }
-    .entity-line { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 10px; align-items:center;
+    .entity-line { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px 12px; align-items:start;
       padding:9px 10px; border:1px solid var(--energy-line); border-radius:10px; }
     .entity-line[data-missing] { border-style:dashed; border-color:#d98a00; }
     .entity-line strong { font-size:13px; font-weight:600; }
-    .entity-line .entity-state { grid-column:1; font-size:13px; color:var(--secondary-text-color); overflow-wrap:anywhere; }
-    .entity-line .action { grid-row:1 / span 2; grid-column:2; min-height:40px; }
+    .entity-line .entity-state { display:block; font-size:13px; color:var(--secondary-text-color); overflow-wrap:anywhere; }
+    .entity-line .message { margin-top:4px; font-size:12px; }
+    @container (max-width:540px) { .entity-line { grid-template-columns:minmax(0,1fr); } }
     .missing-banner { display:flex; align-items:center; gap:10px; margin-top:10px; padding:9px 12px; border-radius:10px;
       background:color-mix(in srgb, #d98a00 16%, transparent); font-size:13px; }
     .missing-banner span { flex:1; }
     .optional-entities { margin-top:10px; }
-    .optional-entities > summary, details.settings-group > summary { cursor:pointer; font-weight:650; font-size:15px; padding:8px 0; }
-    .optional-entities > summary { font-size:13px; font-weight:500; color:var(--secondary-text-color); }
+    details.fold, .device-entities, .optional-entities, details.settings-group { border:1px solid var(--energy-line); border-radius:8px; padding:0 12px; }
+    details.fold, .device-entities, details.settings-group { margin-top:12px; }
+    .tuning > details:first-of-type { margin-top:0; }
+    details.fold > summary, .device-entities > summary, .optional-entities > summary, details.settings-group > summary { display:flex; align-items:center; justify-content:space-between;
+      gap:12px; min-height:48px; cursor:pointer; font-weight:650; font-size:14px; list-style:none; }
+    summary::-webkit-details-marker { display:none; }
+    details.fold > summary::after, .device-entities > summary::after, .optional-entities > summary::after, details.settings-group > summary::after { content:""; flex:none; width:7px; height:7px;
+      margin-right:4px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:translateY(-2px) rotate(45deg); }
+    details.fold[open], .device-entities[open], .optional-entities[open], details.settings-group[open] { padding-bottom:12px; }
+    details.fold[open] > summary::after, .device-entities[open] > summary::after, .optional-entities[open] > summary::after, details.settings-group[open] > summary::after { transform:translateY(2px) rotate(225deg); }
+    
     .entity-slot .entity-form { margin-top:10px; }
+    .combo-list { display:grid; max-height:240px; overflow:auto; margin-top:4px; border:1px solid var(--energy-line); border-radius:8px; }
+    .combo-list button { min-height:40px; padding:8px 10px; border:0; background:transparent; color:inherit; text-align:start; overflow-wrap:anywhere; }
+    .combo-list button:hover, .combo-list button:focus-visible, .combo-list button[aria-pressed=true] { background:var(--energy-tint); }
+    .combo-list span { padding:10px; font-size:13px; color:var(--secondary-text-color); }
     @media (max-width:720px) { .settings-top { margin:0 0 12px; padding:8px 10px 4px; } }
     .reading-note { display:block; font-size:12px; color:var(--secondary-text-color); }
     [id] { scroll-margin-top:70px; }
@@ -339,9 +353,29 @@ const layout = `
     </div>
   <main class="settings-page" hidden>
     <div class="detail">
-      <section class="card full" data-settings-view="spotrebice">
+      <section class="card full tuning" data-settings-view="solar wallbox auto bojler spotrebice notifikace">
+      <details class="fold mode-setting" data-settings-view="solar">
+          <summary>Řízení HEM</summary>
         <div class="outlet-heading">
-          <div class="panel-heading"><ha-icon icon="mdi:power-socket-eu"></ha-icon><h2>Zásuvky a spínače</h2></div>
+          <div>
+            <p class="hint">Zapnuté řízení povolí povely podle nastavení zařízení a spotřebičů.</p>
+          </div>
+          <div class="mode-buttons" role="group" aria-label="Zásahy integrace">
+            <span class="hem-switch-row"><span>Aktivní řízení HEM</span>
+              <button type="button" class="hem-switch" role="switch" aria-label="Aktivní řízení HEM" aria-checked="false" data-mode="interventions_active">${switchFace}</button></span>
+          </div>
+        </div>
+        <p class="message global-mode-message" role="status"></p>
+      </details>
+        <details class="device-entities" data-settings-view="solar wallbox auto bojler">
+          <summary>Entity zařízení</summary>
+          <div class="missing-banner" role="status" hidden><span></span> <button type="button" class="action missing-fix">Doplnit</button></div>
+          <div class="entity-lines required-lines"></div>
+          <details class="optional-entities"><summary></summary><div class="entity-lines optional-lines"></div></details>
+        </details>
+      <details class="fold outlets-panel" data-settings-view="spotrebice">
+          <summary>Zásuvky a spínače</summary>
+        <div class="outlet-heading">
           <button type="button" class="action primary add-outlet">Přidat spotřebič</button>
         </div>
         <div class="form-grid appliance-filters">
@@ -398,41 +432,10 @@ const layout = `
         </form>
         </div>
         <p class="message outlet-message" role="status"></p>
-      </section>
-      <section class="card full mode-setting" data-settings-view="solar" aria-label="Zásahy integrace">
+      </details>
+      <details class="fold watched-card" data-settings-view="spotrebice">
+          <summary>Sledované entity</summary>
         <div class="outlet-heading">
-          <div>
-            <h2>Řízení HEM</h2>
-            <p class="hint">Zapnuté řízení povolí povely podle nastavení zařízení a spotřebičů.</p>
-          </div>
-          <div class="mode-buttons" role="group" aria-label="Zásahy integrace">
-            <span class="hem-switch-row"><span>Aktivní řízení HEM</span>
-              <button type="button" class="hem-switch" role="switch" aria-label="Aktivní řízení HEM" aria-checked="false" data-mode="interventions_active">${switchFace}</button></span>
-          </div>
-        </div>
-        <p class="message global-mode-message" role="status"></p>
-      </section>
-      <section class="card full device-entities" data-settings-view="solar wallbox auto bojler">
-        <div class="panel-heading"><ha-icon icon="mdi:lan-connect"></ha-icon><h2>Entity zařízení</h2></div>
-        <div class="missing-banner" role="status" hidden><span></span> <button type="button" class="action missing-fix">Doplnit</button></div>
-        <div class="entity-lines required-lines"></div>
-        <details class="optional-entities"><summary></summary><div class="entity-lines optional-lines"></div></details>
-        <div class="entity-slot-home"></div>
-      </section>
-      <section class="card full tuning" data-settings-view="solar wallbox auto bojler spotrebice notifikace">
-        <h2 class="settings-title">Spotřebiče</h2>
-        <form class="tuning-form" hidden>
-          <div class="tuning-fields"></div>
-          <p class="hint" data-settings-view="solar wallbox auto bojler">Původní automatizace mohou ovládat stejné entity. Ruční povely jsou dostupné při vypnutém automatickém řízení daného zařízení v tomto regulátoru.</p>
-          <p class="hint" data-settings-view="solar">Kódy a celé texty alarmů odděluj středníkem.</p>
-          <p class="hint" data-settings-view="notifikace">Vyber telefon s aplikací Home Assistant. Tlačítka platí 10 minut a pouze pro stejné připojení auta.</p>
-          <p class="hint">Změny se ukládají samy.</p>
-        </form>
-        <p class="message tuning-message" role="status"></p>
-      </section>
-      <section class="card full watched-card" data-settings-view="spotrebice">
-        <div class="outlet-heading">
-          <div class="panel-heading"><ha-icon icon="mdi:eye-outline"></ha-icon><h2>Sledované entity</h2></div>
           <button type="button" class="action primary add-entity" disabled>Přidat sledovanou entitu</button>
         </div>
         <p class="hint">Hodnoty těchto entit slouží jen ke sledování.</p>
@@ -444,7 +447,7 @@ const layout = `
           <h3 class="entity-form-title"></h3>
           <div class="picker">
             <label class="form-row"><span>Vyhledat entitu</span> <input type="search" name="search" placeholder="Název nebo ID entity"></label>
-            <label class="form-row"><span>Vyber entitu (uloží se hned)</span> <select name="entity" required></select></label>
+            <label class="form-row"><span>Entita</span> <select name="entity" required></select></label>
           </div>
           <div class="form-footer">
             <button class="action cancel-entity" type="button">Zavřít</button>
@@ -453,6 +456,15 @@ const layout = `
         </form>
         <p class="message entity-message" role="status"></p>
         </div></div>
+      </details>
+        <form class="tuning-form" hidden>
+          <div class="tuning-fields"></div>
+          <p class="hint" data-settings-view="solar wallbox auto bojler">Původní automatizace mohou ovládat stejné entity. Ruční povely jsou dostupné při vypnutém automatickém řízení daného zařízení v tomto regulátoru.</p>
+          <p class="hint" data-settings-view="solar">Kódy a celé texty alarmů odděluj středníkem.</p>
+          <p class="hint" data-settings-view="notifikace">Vyber telefon s aplikací Home Assistant. Tlačítka platí 10 minut a pouze pro stejné připojení auta.</p>
+          <p class="hint">Změny se ukládají samy.</p>
+        </form>
+        <p class="message tuning-message" role="status"></p>
       </section>
     </div>
   </main>
@@ -539,7 +551,7 @@ const settingGroups = [
     ev_indicator_w: "Rozsvícení od (W)",
     ev_indicator_hold_s: "Dosvit (s)",
   }, "wallbox", true],
-  ["Wallbox", {
+  ["Oznámení wallboxu", {
     ev_notify_service: "Telefon",
     ev_notify_connected: "Připojení auta", ev_notify_session: "Začátek a konec nabíjení",
     ev_notify_preheat: "Začátek a konec předehřevu", ev_notify_protection: "Porucha nebo omezení měniče",
@@ -629,8 +641,7 @@ const dateFormat = new Intl.DateTimeFormat("cs-CZ", { dateStyle: "short", timeSt
 function entityMatches(id, name, query) {
   const normalize = (value) => value.toLocaleLowerCase("cs").normalize("NFD").replace(/\p{M}/gu, "");
   const searchable = normalize(id + " " + name);
-  const prefixes = [normalize(id), normalize(name), ...searchable.split(/[\s._-]+/)];
-  return normalize(query.trim()).split(/\s+/).every((part) => prefixes.some((prefix) => prefix.startsWith(part)));
+  return normalize(query.trim()).split(/\s+/).every((part) => searchable.includes(part));
 }
 
 function entityOption(id, name) {
@@ -712,6 +723,63 @@ function toggleButtons(container, caption, input, labels, values, onChange) {
   return { input, select, buttons };
 }
 
+// One field for both searching and choosing; the select stays as the hidden value holder.
+function comboBox(input, select) {
+  const row = input.closest("label");
+  const source = select.closest("label");
+  const box = document.createElement("div");
+  box.className = "combo";
+  const list = document.createElement("div");
+  list.className = "combo-list";
+  list.hidden = true;
+  row.firstElementChild.textContent = source.firstElementChild.textContent;
+  row.before(box);
+  box.append(row, list, source);
+  source.hidden = true;
+  select.required = false;
+  const sync = () => {
+    const chosen = select.value && select.options[select.selectedIndex];
+    input.placeholder = chosen ? chosen.textContent : "Vyber nebo napiš název";
+  };
+  const render = () => {
+    const items = [...select.options].filter((option) => option.value).map((option) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = option.textContent;
+      button.setAttribute("aria-pressed", String(option.value === select.value));
+      button.addEventListener("click", () => {
+        select.value = option.value;
+        list.hidden = true;
+        input.value = "";
+        input.dispatchEvent(new Event("input"));
+        select.dispatchEvent(new Event("change"));
+      });
+      return button;
+    });
+    const note = select.options[0] && !select.options[0].value ? select.options[0].textContent : "";
+    if (!items.length || note.startsWith("Nic nenalezeno")) {
+      const empty = document.createElement("span");
+      empty.textContent = note;
+      items.unshift(empty);
+    }
+    list.replaceChildren(...items);
+    sync();
+  };
+  const value = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+  Object.defineProperty(select, "value", {
+    get() { return value.get.call(this); },
+    set(next) { value.set.call(this, next); sync(); },
+  });
+  new MutationObserver(render).observe(select, { childList: true });
+  const open = () => { render(); list.hidden = false; };
+  input.addEventListener("focus", open);
+  input.addEventListener("click", open);
+  input.addEventListener("input", () => { if (input.getRootNode().activeElement === input) list.hidden = false; });
+  list.addEventListener("mousedown", (event) => event.preventDefault());
+  box.addEventListener("focusout", (event) => { if (!box.contains(event.relatedTarget)) list.hidden = true; });
+  box.addEventListener("keydown", (event) => { if (event.key === "Escape") list.hidden = true; });
+}
+
 class SmartEnergyPanel extends HTMLElement {
   constructor() {
     super();
@@ -774,6 +842,7 @@ class SmartEnergyPanel extends HTMLElement {
     this.addEntity.addEventListener("click", () => this.openEntity(null, null));
     this.entityForm.elements.search.addEventListener("input", () => this.fillEntityPicker());
     this.entitySlot = root.querySelector(".entity-slot");
+    comboBox(this.entityForm.elements.search, this.entityForm.elements.entity);
     this.allEntitiesHome = root.querySelector(".watched-card .entity-slot-home");
     this.saveStatus = root.querySelector(".autosave-status");
     this.entityForm.addEventListener("submit", (event) => event.preventDefault());
@@ -802,6 +871,8 @@ class SmartEnergyPanel extends HTMLElement {
       () => Boolean(this.entities.boiler && this.entities.boiler === (this.selectedOutlet?.entity ?? this.controls.entity.value)));
     this.restartToggle = toggleButtons(root.querySelector(".outlet-restart"), "Automatická obnova po odstavení",
       Object.assign(document.createElement("input"), { name: "restart_after_overload" }));
+    comboBox(this.controls.search, this.controls.entity);
+    comboBox(this.controls.meter_search, this.controls.power_sensor);
     this.suggestion = root.querySelector(".meter-suggestion");
     this.tuningForm = root.querySelector(".tuning-form");
     this.tuningFields = root.querySelector(".tuning-fields");
@@ -926,7 +997,6 @@ class SmartEnergyPanel extends HTMLElement {
       if (this.entityEdit && !this.entityBusy) this.closeEntityForm(false);
       this.queueUpdate();
     }
-    this.shadowRoot.querySelector(".settings-title").textContent = settingsTitles[view];
     this.shadowRoot.querySelectorAll("[data-settings-view]").forEach((section) => {
       section.hidden = !section.dataset.settingsView.split(" ").includes(view);
       if (section.classList.contains("settings-group")) {
@@ -984,6 +1054,7 @@ class SmartEnergyPanel extends HTMLElement {
     this.addOutlet.disabled = true;
     this.report(this.message, "Načítám nastavení spotřebiče…");
     try {
+      this.shadowRoot.querySelector(".outlets-panel").open = true;
       this.settings = await this.callSettings("smart_energy/outlets");
       const selected = this.settings.outlets.find((item) => item.entity === entity) ?? null;
       if (entity && !selected) throw new Error("Zásuvka už není v seznamu.");
@@ -1065,12 +1136,15 @@ class SmartEnergyPanel extends HTMLElement {
   drawControls({ values, ranges }) {
     this.controlSnapshot = values;
     this.controlRanges = ranges;
+    const opened = new Map([...this.tuningFields.children].map((item) => [item.dataset.title, item.open]));
     const sections = settingGroups.map(([title, entries, view, advanced]) => {
-      const group = document.createElement(advanced ? "details" : "section");
+      const group = document.createElement("details");
       group.className = "settings-group rule-group";
       group.dataset.settingsView = view;
-      const heading = document.createElement(advanced ? "summary" : "h3");
-      heading.textContent = advanced ? title + " (pokročilé)" : title;
+      group.dataset.title = title;
+      group.open = opened.get(title) ?? false;
+      const heading = document.createElement("summary");
+      heading.textContent = title;
       const fields = document.createElement("div");
       fields.className = "form-grid";
       const switches = document.createElement("div");
@@ -1621,48 +1695,118 @@ class SmartEnergyPanel extends HTMLElement {
       link?.toggleAttribute("data-missing", missing.length > 0);
     }
     if (!roles) return;
-    if (this.entityEdit && this.shadowRoot.querySelector(".device-entities").contains(this.entitySlot)) return;
-    const line = (role) => {
-      const [, id, name, value] = byRole[role];
-      const row = document.createElement("div");
-      row.className = "entity-line";
-      row.toggleAttribute("data-missing", !id && !optional.includes(role));
-      const title = document.createElement("strong");
-      title.textContent = inputRoles[role];
-      const state = document.createElement("span");
-      state.className = "entity-state";
-      state.textContent = id ? (name || id) + (value ? " · " + value : "") : "Nepřiřazeno";
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "action";
-      button.textContent = id ? "Změnit" : "Přiřadit";
-      button.dataset.entityEdit = role;
-      button.setAttribute("aria-label", button.textContent + " · " + inputRoles[role]);
-      button.disabled = !this.entitySettings;
-      button.addEventListener("click", () => this.openEntity(role, id, row));
-      const text = document.createElement("div");
-      text.append(title);
-      row.append(text, button, state);
-      text.style.gridColumn = "1";
-      state.style.gridRow = "2";
-      return row;
-    };
-    if (this.entitySlot.closest(".device-entities")) this.allEntitiesHome.append(this.entitySlot);
+    const card = this.shadowRoot.querySelector(".device-entities");
+    // Do not rebuild the rows under an open list.
+    if (card.contains(this.shadowRoot.activeElement) && this.shadowRoot.activeElement.tagName !== "SUMMARY") {
+      this.inputSignature = null;
+      return;
+    }
     const required = roles.filter((role) => !optional.includes(role));
     const extra = roles.filter((role) => optional.includes(role));
-    this.shadowRoot.querySelector(".required-lines").replaceChildren(...required.map(line));
-    this.shadowRoot.querySelector(".optional-lines").replaceChildren(...extra.map(line));
+    const line = (role) => this.entityLine(byRole[role], optional.includes(role));
+    card.querySelector(".required-lines").replaceChildren(...required.map(line));
+    card.querySelector(".optional-lines").replaceChildren(...extra.map(line));
     const assigned = extra.filter((role) => byRole[role]?.[1]).length;
-    const details = this.shadowRoot.querySelector(".optional-entities");
+    const details = card.querySelector(".optional-entities");
     details.hidden = !extra.length;
     details.firstElementChild.textContent = "Volitelné entity (přiřazeno " + assigned + " z " + extra.length + ")";
     const absent = this.entitySettings ? required.filter((role) => !byRole[role]?.[1]) : [];
-    const banner = this.shadowRoot.querySelector(".missing-banner");
+    const banner = card.querySelector(".missing-banner");
     banner.hidden = !absent.length;
+    if (absent.length) card.open = true;
     banner.firstElementChild.textContent = "Chybí povinná entita: " + absent.map((role) => inputRoles[role]).join(", ") + ".";
-    const fix = banner.querySelector(".missing-fix");
-    fix.onclick = () => this.openEntity(absent[0], null,
-      this.shadowRoot.querySelector(`.required-lines [data-entity-edit="${absent[0]}"]`)?.closest(".entity-line"));
+    banner.querySelector(".missing-fix").onclick = () => card.querySelector(`[data-entity-edit="${absent[0]}"]`)?.focus();
+  }
+
+  entityLine([role, id, name, value], removable) {
+    const row = document.createElement("div");
+    row.className = "entity-line";
+    row.toggleAttribute("data-missing", !id && !removable);
+    const text = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = inputRoles[role];
+    const state = document.createElement("span");
+    state.className = "entity-state";
+    state.textContent = id ? id + (value ? " · " + value : "") : "Nepřiřazeno";
+    text.append(title, state);
+    const box = document.createElement("div");
+    box.className = "combo";
+    const input = document.createElement("input");
+    const current = id ? name || id : "";
+    input.type = "search";
+    input.value = current;
+    input.placeholder = current || "Vyber nebo napiš název";
+    input.disabled = !this.entitySettings;
+    input.dataset.entityEdit = role;
+    input.setAttribute("aria-label", inputRoles[role]);
+    const list = document.createElement("div");
+    list.className = "combo-list";
+    list.hidden = true;
+    const message = document.createElement("p");
+    message.className = "message";
+    message.setAttribute("role", "status");
+    const choose = async (entity) => {
+      list.hidden = true;
+      if (entity === id) { input.blur(); return; }
+      input.disabled = true;
+      try {
+        await this.callSettings("smart_energy/entities/save", { role, expected: id, entity });
+        this.showSaveStatus("Uloženo");
+        input.blur();
+        this.inputSignature = null;
+        this.queueUpdate();
+      } catch (err) {
+        input.disabled = false;
+        input.value = current;
+        this.report(message, err.message || "Entitu se nepodařilo uložit.", true);
+      }
+    };
+    const option = (label, entity) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.setAttribute("aria-pressed", String(entity === id));
+      button.addEventListener("click", () => choose(entity));
+      return button;
+    };
+    const render = (query) => {
+      const found = this.entityCandidates(role, id, query);
+      const items = found.map((item) => option(entityOption(item, this.outletLabel(item)).textContent, item));
+      if (!found.length) {
+        const empty = document.createElement("span");
+        empty.textContent = query.trim() ? "Nic nenalezeno, zkus jiný výraz" : "Žádné odpovídající entity";
+        items.push(empty);
+      }
+      if (id && removable) items.unshift(option("Bez entity", null));
+      list.replaceChildren(...items);
+      list.hidden = false;
+    };
+    input.addEventListener("focus", () => { input.value = ""; this.report(message, ""); render(""); });
+    input.addEventListener("click", () => { if (list.hidden) render(input.value); });
+    input.addEventListener("input", () => render(input.value));
+    list.addEventListener("mousedown", (event) => event.preventDefault());
+    box.addEventListener("focusout", (event) => {
+      if (box.contains(event.relatedTarget)) return;
+      list.hidden = true;
+      input.value = current;
+    });
+    box.addEventListener("keydown", (event) => { if (event.key === "Escape") input.blur(); });
+    box.append(input, list, message);
+    row.append(text, box);
+    return row;
+  }
+
+  entityCandidates(role, expected, query) {
+    const configured = this.entitySettings.domains[role];
+    const domains = Array.isArray(configured) ? configured : configured ? [configured] : [];
+    const measurement = this.entitySettings.measurements?.[role];
+    const excluded = new Set(role ? [] : this.entitySettings.watched.filter((id) => id !== expected));
+    return Object.keys(this.currentHass.states)
+      .filter((id) => !excluded.has(id)
+        && (!domains.length || domains.includes(id.split(".")[0]))
+        && (!measurement || this.matchesMeasurement(id, measurement))
+        && entityMatches(id, this.outletLabel(id), query))
+      .sort((a, b) => this.outletLabel(a).localeCompare(this.outletLabel(b), "cs") || a.localeCompare(b));
   }
 
   openEntity(role, id, anchor = null) {
@@ -1685,16 +1829,8 @@ class SmartEnergyPanel extends HTMLElement {
   fillEntityPicker(previous = this.entityForm.elements.entity.value) {
     const { role, expected } = this.entityEdit;
     const fields = this.entityForm.elements;
-    const configured = this.entitySettings.domains[role];
-    const domains = Array.isArray(configured) ? configured : configured ? [configured] : [];
     const measurement = this.entitySettings.measurements?.[role];
-    const excluded = new Set(role ? [] : this.entitySettings.watched.filter((id) => id !== expected));
-    const candidates = Object.keys(this.currentHass.states)
-      .filter((id) => !excluded.has(id)
-        && (!domains.length || domains.includes(id.split(".")[0]))
-        && (!measurement || this.matchesMeasurement(id, measurement))
-        && entityMatches(id, this.outletLabel(id), fields.search.value))
-      .sort((a, b) => this.outletLabel(a).localeCompare(this.outletLabel(b), "cs") || a.localeCompare(b));
+    const candidates = this.entityCandidates(role, expected, fields.search.value);
     const found = candidates.length;
     if (previous && !candidates.includes(previous)) candidates.unshift(previous);
     const empty = fields.search.value.trim() ? "Nic nenalezeno, zkus jiný výraz"

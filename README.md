@@ -1,6 +1,12 @@
 # Home Energy Manager by Frymin
 
-## Aktualizace na 1.4.2
+## Aktualizace na 1.4.3
+
+- Všechny záložky Nastavení mají stejný vzhled: rozbalovací panely, na začátku zavřené. Patří mezi ně i **Entity zařízení**, zásuvky, sledované entity a **Řízení HEM**.
+- Entita se vybírá přímo v řádku: napiš část názvu nebo ID a klepni na výsledek. Tlačítko Změnit zmizelo.
+- Hledání entit najde i část slova, například `ev_`.
+- Nadpis zařízení nad panely zmizel, ukazuje ho vybraná záložka.
+## Změny ve verzi 1.4.2
 
 - **Nastavení je přestavěné podle zařízení.** Záložky Solár a měnič, Wallbox, Auto, Bojler, Spotřebiče, Oznámení a Protokol jsou vždy nahoře. Entity zařízení jsou přímo na stránce zařízení, chybějící povinná entita je označená oranžovou tečkou a tlačítkem Doplnit.
 - **Změny se ukládají samy.** Tlačítko Uložit zmizelo. Nahoře se zobrazí „Uloženo“ a hodnoty mimo rozsah se neuloží.
@@ -73,7 +79,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.4.2` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.4.3` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card

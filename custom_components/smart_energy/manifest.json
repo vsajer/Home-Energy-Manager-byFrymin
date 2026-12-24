@@ -18,5 +18,5 @@
   "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/vsajer/Home-Energy-Manager-byFrymin/issues",
-  "version": "1.4.2"
+  "version": "1.4.3"
 }
