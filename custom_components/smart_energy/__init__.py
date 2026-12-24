@@ -12,6 +12,7 @@ from homeassistant.helpers.start import async_at_started
 from .audit import AuditLog
 from .const import DOMAIN, NAME, SHORT_NAME, VERSION
 from .controller import EnergyController
+from .history import EnergyHistory
 from .panel_api import async_register_commands
 from .priority import migrate_priorities, migrate_priority_range
 from .statistics import EnergyStatistics
@@ -83,7 +84,9 @@ async def async_setup_entry(hass, entry):
     await audit.load()
     statistics = EnergyStatistics(hass, entry.entry_id)
     await statistics.load()
-    controller = entry.runtime_data = EnergyController(hass, entry, audit, statistics)
+    history = EnergyHistory(hass, entry.entry_id)
+    await history.load()
+    controller = entry.runtime_data = EnergyController(hass, entry, audit, statistics, history)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     registry = er.async_get(hass)
     diagnostics = {
@@ -117,4 +120,5 @@ async def async_unload_entry(hass, entry):
     await entry.runtime_data.stop()
     await entry.runtime_data.audit.flush()
     await entry.runtime_data.statistics.flush()
+    await entry.runtime_data.history.flush()
     return True

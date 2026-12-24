@@ -1,6 +1,15 @@
 # Home Energy Manager by Frymin
 
-## Aktualizace na 1.4.3
+## Aktualizace na 1.5.0
+
+- **Nastavení systému:** vyber, co máš (domácí baterie, ATS, EV, bojler). Vypnuté zařízení zmizí a HEM ho neřídí.
+- Záložka **Solární systém** je rozdělená na FVE, baterii, EPS, síť a tarif, ATS a stav měniče. Auto a wallbox jsou společně v záložce **EV**, oznámení patří pod ni.
+- Entity jsou v panelu, ke kterému patří, a za výběrem je vidět aktuální hodnota. Chybějící důležitá entita má vykřičník.
+- **Stav měniče:** provozní stavy a číselné kódy se hodnotí jako v normě, výstraha nebo porucha. Nově lze přiřadit entity výstrah. **Text alarmu už o stavu nerozhoduje**, jen se zobrazuje; poruchu hlídej kódem, provozním stavem nebo binárním alarmem.
+- **Statistiky** nabíjení auta (solár, NT, VT, mimo wallbox) a bojleru (solár, NT, VT) po měsících. Sbírají se od instalace této verze.
+- **Skutečná kapacita baterie auta** se počítá z nabíjení aspoň o 20 %, s odhadovanou účinností 90 %. Nabíjení mimo domov je odhad z procent baterie.
+- Nové senzory v kWh (`sensor.smart_energy_ev_energy_*`, `sensor.smart_energy_boiler_energy_*`) můžeš přidat v panelu **Energie** mezi jednotlivá zařízení.
+## Změny ve verzi 1.4.3
 
 - Všechny záložky Nastavení mají stejný vzhled: rozbalovací panely, na začátku zavřené. Patří mezi ně i **Entity zařízení**, zásuvky, sledované entity a **Řízení HEM**.
 - Entita se vybírá přímo v řádku: napiš část názvu nebo ID a klepni na výsledek. Tlačítko Změnit zmizelo.
@@ -79,7 +88,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.4.3` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.5.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card

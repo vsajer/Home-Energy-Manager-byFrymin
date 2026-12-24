@@ -1,0 +1,136 @@
+"""Long-term charging and heating energy by source, and the real capacity of the car battery."""
+
+from statistics import median
+
+from homeassistant.helpers.storage import Store
+
+from .const import DOMAIN
+
+CATEGORIES = {"ev": ("solar", "nt", "vt", "away"), "boiler": ("solar", "nt", "vt")}
+MAX_INTERVAL_SECONDS = 20
+CHARGING_MIN_W = 50
+# Share of the energy measured at the wall that ends up in the car battery.
+CHARGING_EFFICIENCY = 0.9
+# A car reports its battery level late, so a session is closed some time after charging stops.
+SESSION_CLOSE_SECONDS = 600
+MIN_CAPACITY_DELTA = 20
+MIN_AWAY_DELTA = 5
+KEPT_ESTIMATES = 20
+KEPT_MONTHS = 24
+
+
+def source_category(source_solar, tariff_low, has_tariff):
+    """Return solar, nt, vt, or None when the source of the energy is not known."""
+    if source_solar is None:
+        return None
+    if source_solar:
+        return "solar"
+    if not has_tariff:
+        return "vt"
+    if tariff_low is None:
+        return None
+    return "nt" if tariff_low else "vt"
+
+
+class EnergyHistory:
+    def __init__(self, hass, entry_id):
+        self.store = Store(hass, 1, f"{DOMAIN}.history.{entry_id}", private=True)
+        self.data = {"total": {}, "months": {}, "estimates": [], "soc": None, "seen": None, "session": None}
+        self.samples = {}
+        self.next_save = 0
+
+    async def load(self):
+        self.data.update(await self.store.async_load() or {})
+
+    async def flush(self):
+        await self.store.async_save(self.data)
+
+    def add(self, device, category, wh, month):
+        key = f"{device}_{category}"
+        months = self.data["months"]
+        row = months.setdefault(month, {})
+        row[key] = row.get(key, 0) + wh
+        self.data["total"][key] = self.data["total"].get(key, 0) + wh
+        for old in sorted(months)[:-KEPT_MONTHS]:
+            del months[old]
+
+    def record(self, device, now, watts, category):
+        """Integrate power between two samples; the earlier sample decides the category."""
+        previous = self.samples.get(device)
+        self.samples[device] = (now, watts, category)
+        if previous is None:
+            return
+        then, prev_watts, prev_category = previous
+        elapsed = now.timestamp() - then.timestamp()
+        if not 0 < elapsed <= MAX_INTERVAL_SECONDS or prev_watts is None or watts is None or prev_category is None:
+            return
+        if max(prev_watts, watts) < CHARGING_MIN_W:
+            return
+        wh = (prev_watts + watts) / 2 * elapsed / 3600
+        self.add(device, prev_category, wh, then.strftime("%Y-%m"))
+        session = self.data["session"]
+        if device == "ev" and session:
+            session["wh"] += wh
+
+    def observe_car(self, now, soc, charging, connected, climate, configured_kwh):
+        """Follow the car battery level to estimate capacity and energy charged elsewhere."""
+        stamp = now.timestamp()
+        session = self.data["session"]
+        if charging:
+            if session is None and soc is not None:
+                session = self.data["session"] = {"start": soc, "wh": 0, "climate": False, "idle": None}
+            if session:
+                session["idle"] = None
+                session["climate"] = session["climate"] or climate is True
+        elif session:
+            if session["idle"] is None:
+                session["idle"] = stamp
+            if connected is False or stamp - session["idle"] >= SESSION_CLOSE_SECONDS:
+                self._close_session(soc, configured_kwh)
+                return
+        # Only a new reading says something: a car that is away or asleep repeats an old one.
+        if soc is None or soc == self.data.get("seen"):
+            return
+        self.data["seen"] = soc
+        baseline = self.data["soc"]
+        if self.data["session"] is not None or baseline is None or soc < baseline:
+            self.data["soc"] = soc
+        elif soc - baseline >= MIN_AWAY_DELTA:
+            capacity = self.capacity() or configured_kwh
+            if capacity:
+                wh = (soc - baseline) / 100 * capacity * 1000 / CHARGING_EFFICIENCY
+                self.add("ev", "away", wh, now.strftime("%Y-%m"))
+            self.data["soc"] = soc
+    def _close_session(self, soc, configured_kwh):
+        session, self.data["session"] = self.data["session"], None
+        if soc is not None:
+            delta = soc - session["start"]
+            if delta >= MIN_CAPACITY_DELTA and session["wh"] > 0 and not session["climate"]:
+                estimate = session["wh"] * CHARGING_EFFICIENCY / 1000 / delta * 100
+                self.data["estimates"] = (self.data["estimates"] + [round(estimate, 1)])[-KEPT_ESTIMATES:]
+        # A level that arrives late must not count the same charge again as charged elsewhere.
+        capacity = self.capacity() or configured_kwh
+        expected = session["start"] + session["wh"] * CHARGING_EFFICIENCY / 10 / capacity if capacity else 0
+        self.data["soc"] = max(min(expected, 100), soc if soc is not None else session["start"])
+        self.data["seen"] = soc
+
+    def capacity(self):
+        return round(median(self.data["estimates"]), 1) if self.data["estimates"] else None
+
+    def total_kwh(self, device, category):
+        return round(self.data["total"].get(f"{device}_{category}", 0) / 1000, 3)
+
+    def save_later(self, now):
+        if now.timestamp() >= self.next_save:
+            self.next_save = now.timestamp() + 60
+            self.store.async_delay_save(lambda: self.data, 2)
+
+    def summary(self, device):
+        """Return the last twelve months, newest first, and the running totals in kWh."""
+        def row(values):
+            return {category: round(values.get(f"{device}_{category}", 0) / 1000, 1)
+                    for category in CATEGORIES[device]}
+
+        months = [{"month": month, **row(self.data["months"][month])}
+                  for month in sorted(self.data["months"], reverse=True)[:12]]
+        return {"months": months, "total": row(self.data["total"])}

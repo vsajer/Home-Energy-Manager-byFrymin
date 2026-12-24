@@ -12,9 +12,10 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from homeassistant.util import dt as dt_util
 
 from .allocation import allocate
-from .alarms import alarm_status
+from .alarms import active_warning, alarm_status
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS
 from .departure import plan_departure
+from .history import CHARGING_MIN_W, source_category
 from .entity_roles import quantity_value, vehicle_climate_active
 from .indicator import Indicator
 from .manual import manual_service
@@ -35,11 +36,12 @@ CURRENT_ATTEMPTS = 3
 EVALUATION_GAP_SECONDS = 1.0
 
 class EnergyController:
-    def __init__(self, hass, entry, audit, statistics=None):
+    def __init__(self, hass, entry, audit, statistics=None, history=None):
         self.hass = hass
         self.entry = entry
         self.audit = audit
         self.statistics = statistics
+        self.history = history
         self.entities = {role: entry.data.get(role) for role in ENTITY_DOMAINS}
         self.config = {**CONTROL_DEFAULTS, **entry.options}
         self.outlet_settings = self._allowed_outlets(entry.options.get("outlets", []))
@@ -494,11 +496,38 @@ class EnergyController:
         return self.statistics.record(key, dt_util.now(), watts, drawing,
                                       daily_meter=self._energy_today(meter) if meter else None)
 
+    def _energy_category(self):
+        return source_category(self.source_solar(), self._flag("tariff"), bool(self.entities["tariff"]))
+
+    def _record_car(self, data, climate):
+        """Store where the charging energy came from and what the car battery did."""
+        if self.history is None:
+            return {}
+        now = dt_util.now()
+        self.history.record("ev", now, data.ev_w, self._energy_category())
+        charging = data.status == "charging" or (data.ev_w or 0) >= CHARGING_MIN_W
+        self.history.observe_car(now, self._measurement("ev_soc", "percent"), charging, data.connected, climate,
+                                 self.config["vehicle_battery_capacity_kwh"])
+        self.history.save_later(now)
+        return self.history.summary("ev")
+
+    def _record_boiler(self, power, heating):
+        if self.history is None:
+            return {}
+        now = dt_util.now()
+        if not self.entities["boiler_power"]:
+            # Without a meter the nominal heater power is the best available estimate.
+            power = None if heating is None else self.config["boiler_w"] if heating else 0
+        self.history.record("boiler", now, power, self._energy_category())
+        self.history.save_later(now)
+        return self.history.summary("boiler")
+
     def alarm_state(self):
         return alarm_status(
             self.entities["inverter_alarm"], self._flag("inverter_alarm"),
             self.entities["inverter_alarm_code"], self._value("inverter_alarm_code"),
-            self.entities["inverter_alarm_text"], self._value("inverter_alarm_text"), self.config,
+            self.entities["inverter_status"], self._value("inverter_status"),
+            (self._value("inverter_warning_code"), self._value("inverter_warning_text")), self.config,
         )
 
     def _check_eps_recovery(self, eps, alarm, now):
@@ -688,6 +717,7 @@ class EnergyController:
                           and vehicle_soc is not None and vehicle_soc >= self.config["vehicle_target_soc"])
         climate = vehicle_climate_active(self._state("vehicle_climate"), self.entities["vehicle_climate"] or "")
         self._auto_preheat(data, climate)
+        ev_history = self._record_car(data, climate)
         window = self.departure
         if window and not window["started"]:
             if not window["until"] or now >= window["until"] or data.connected is False:
@@ -915,6 +945,8 @@ class EnergyController:
             "inverter_alarm_status": alarm,
             "inverter_alarm_code": self._value("inverter_alarm_code"),
             "inverter_alarm_text": self._value("inverter_alarm_text"),
+            "inverter_warning": " · ".join(value for value in (self._value("inverter_warning_code"),
+                                                              self._value("inverter_warning_text")) if active_warning(value)),
             "ats_manual_available": bool(self.config["ats_switching_verified"] and self.entities["ats_feedback"]
                                          and self.entities["source"] and self.source_ready()),
             "ats_has_relay": bool(self.entities["source"]),
@@ -931,6 +963,8 @@ class EnergyController:
             "ats_command_solar": (self._flag("source") == self.config["ats_on_is_solar"]
                                   if self._flag("source") is not None else None),
             "vehicle_climate": climate,
+            "history": ev_history,
+            "battery_capacity_measured_kwh": self.history.capacity() if self.history else None,
             "battery_eta_min": self._measurement("eta", "duration"),
             "statistics": self._statistics("ev", data.ev_w, True if ev_running else (
                 None if data.status is None or data.session is None else False), "ev_energy_today"),
@@ -1566,6 +1600,7 @@ class EnergyController:
             "power_sensor": self.entities["boiler_power"],
             "heating": heating,
             "statistics": self._statistics("boiler", power, heating, "boiler_energy_today"),
+            "history": self._record_boiler(power, heating),
             "indicator": self._indicator("boiler", power, False if mode == "off" else True if heating else None,
                                          self.config["boiler_indicator_w"], self.config["boiler_indicator_hold_s"]),
             "last_error": self._errors.get("boiler"),

@@ -15,11 +15,20 @@ def _normalise(value, numeric):
         return None
 
 
-def alarm_status(legacy_configured, legacy, code_configured, code, text_configured, text, settings):
-    statuses = []
+def active_warning(value):
+    """A dedicated warning entity reports a warning whenever it says anything but "nothing"."""
+    return value is not None and _normalise(value, False) not in {"", "0", "0.0", "none", "unknown", "unavailable"}
+
+
+def alarm_status(legacy_configured, legacy, code_configured, code, status_configured, state, warnings, settings):
+    statuses = ["warning"] if any(active_warning(value) for value in warnings) else []
     if legacy_configured:
         statuses.append({True: "fault", False: "normal"}.get(legacy, "unknown"))
-    for configured, kind, value in ((code_configured, "code", code), (text_configured, "text", text)):
+    # The operating status counts only once the user has listed at least one value for it,
+    # so an installation that merely displays it keeps working unchanged.
+    status_configured = status_configured and any(
+        settings[f"alarm_status_{level}"].strip() for level in ("fault", "warning", "normal"))
+    for configured, kind, value in ((code_configured, "code", code), (status_configured, "status", state)):
         if not configured:
             continue
         numeric = kind == "code"

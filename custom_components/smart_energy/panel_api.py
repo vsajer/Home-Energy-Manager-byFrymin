@@ -12,7 +12,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dis
 from homeassistant.helpers import entity_registry as er
 
 from .const import (
-    CONTROL_DEFAULTS, CONTROL_RANGES, DOMAIN, ENTITY_DOMAINS, INDICATOR_OUTLET_RANGES, OPTIONAL_ENTITIES,
+    CONTROL_DEFAULTS, CONTROL_RANGES, DEVICE_CONTROLS, DOMAIN, ENTITY_DOMAINS, INDICATOR_OUTLET_RANGES, OPTIONAL_ENTITIES,
     OUTLET_DEFAULTS, OUTLET_RANGES, valid_control_limits,
 )
 from .entity_roles import QUANTITIES, ROLE_QUANTITIES, quantity_spec, unit_factor
@@ -230,6 +230,9 @@ async def write_controls(hass, connection, msg):
     except (vol.Invalid, ValueError):
         connection.send_error(msg["id"], "invalid_format", "Zkontroluj hodnoty a jejich rozsahy.")
         return
+    for device, controls in DEVICE_CONTROLS.items():
+        if not settings[device]:
+            settings.update(dict.fromkeys(controls, False))
     if settings["control_source"] and not settings["control_ev"]:
         connection.send_error(msg["id"], "invalid_format", "Přepínání přes IN Grid relé vyžaduje automatiku nabíječky EV.")
         return
@@ -274,6 +277,10 @@ async def write_mode(hass, connection, msg):
             connection.send_error(msg["id"], "blocked", "Nejprve ukonči přípravu vozidla a počkej na potvrzení wallboxu.")
             return
         options = {**entry.options, key: enabled}
+        if enabled and any(key in controls and not _controls(entry)[device]
+                           for device, controls in DEVICE_CONTROLS.items()):
+            connection.send_error(msg["id"], "blocked", "Toto zařízení je v nastavení systému vypnuté.")
+            return
         if key == "control_source" and enabled and (not options.get("control_ev") or not entry.data.get("source")):
             connection.send_error(msg["id"], "blocked", "Automatika ATS vyžaduje přiřazený ATS a automatický wallbox.")
             return

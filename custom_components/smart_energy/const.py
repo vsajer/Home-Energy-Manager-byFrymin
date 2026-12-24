@@ -3,7 +3,7 @@
 from re import fullmatch
 
 DOMAIN = "smart_energy"
-VERSION = "1.4.3"
+VERSION = "1.5.0"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
@@ -41,6 +41,8 @@ ENTITY_DOMAINS = {
     "boiler_power": "sensor",
     "inverter_alarm_code": "sensor",
     "inverter_alarm_text": "sensor",
+    "inverter_warning_code": "sensor",
+    "inverter_warning_text": "sensor",
     "ats_feedback": "binary_sensor",
     "vehicle_climate": ("climate", "binary_sensor"),
     "pv_energy_today": "sensor",
@@ -57,6 +59,13 @@ ENTITY_DOMAINS = {
 }
 OPTIONAL_ENTITIES = frozenset(ENTITY_DOMAINS) - {"pv", "eps"}
 
+# Automations that must stay off when the household does not have the device.
+DEVICE_CONTROLS = {
+    "has_ats": ("control_source",),
+    "has_wallbox": ("control_ev", "control_source", "ev_auto_preheat"),
+    "has_boiler": ("control_boiler",),
+}
+
 CONTROL_DEFAULTS = {
     "control_ev": False,
     "ev_auto_preheat": False,
@@ -65,6 +74,9 @@ CONTROL_DEFAULTS = {
     "ats_on_is_solar": True,
     "fixed_source_solar": True,
     "has_battery": True,
+    "has_wallbox": True,
+    "has_ats": True,
+    "has_boiler": True,
     "control_boiler": False,
     "control_outlets": False,
     "priority_fixed_order": False,
@@ -114,9 +126,9 @@ CONTROL_DEFAULTS = {
     "alarm_code_normal": "0",
     "alarm_code_warning": "",
     "alarm_code_fault": "",
-    "alarm_text_normal": "",
-    "alarm_text_warning": "",
-    "alarm_text_fault": "",
+    "alarm_status_normal": "",
+    "alarm_status_warning": "",
+    "alarm_status_fault": "",
     "priority_solar_enabled": True,
     **dict.fromkeys(("priority_solar_ev", "priority_solar_boiler", "priority_solar_outlets"), True),
     "priority_solar_points": 1,
