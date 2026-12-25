@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 
-from hem.thermostats import boosted, overload_hold, target_call, valid_thermostat, window_of, window_open
+from hem.sentences import valid_sentences
+from hem.thermostats import (boosted, command_calls, overload_hold, rule_command, target_call, valid_thermostat,
+                             window_of, window_open)
 
 CONFIG = {"thermostat": "humidifier.detsky", "thermostat_normal": 65, "thermostat_boost": 55}
 
@@ -46,3 +48,32 @@ def test_window():
     assert window_open(state("on"))
     assert not window_open(state("off"))
     assert not window_open(None)
+
+def test_rule_command():
+    usual = {"off": False, "value": 65, "mode": None}
+    assert rule_command(None, CONFIG) == usual
+    assert rule_command({"action": "off"}, CONFIG) == usual
+    assert rule_command({"action": "on"}, CONFIG) == {"off": False, "value": 55, "mode": None}
+    assert rule_command({"action": "on", "reg_value": 60}, CONFIG) == {"off": False, "value": 60, "mode": None}
+    assert rule_command({"action": "on", "reg_mode": "eco"}, CONFIG) == {"off": False, "value": None, "mode": "eco"}
+    assert rule_command({"action": "on", "reg_off": True, "reg_value": 60}, CONFIG)["off"] is True
+
+
+def test_command_calls_only_what_differs():
+    device = state("on", humidity=65, mode="normal", available_modes=["normal", "eco"])
+    command = {"off": False, "value": 65, "mode": None}
+    assert command_calls("humidifier.detsky", device, command) == []
+    assert command_calls("humidifier.detsky", device, {**command, "mode": "unknown"}) == []
+    assert command_calls("humidifier.detsky", device, {**command, "mode": "eco"}) == [
+        ("set_mode", {"mode": "eco"}), ("set_humidity", {"humidity": 65})]
+    room = state("heat", temperature=20, preset_modes=["eco"], preset_mode="none")
+    assert command_calls("climate.room", room, {"off": False, "value": None, "mode": "eco"}) == [
+        ("set_preset_mode", {"preset_mode": "eco"})]
+
+
+def test_rule_values_are_validated_and_count_as_raised():
+    rule = {"action": "on", "source": "low", "reg_value": 60, "reg_mode": "eco", "reg_off": False}
+    assert valid_sentences([rule])
+    assert not valid_sentences([{**rule, "reg_value": 120}])
+    assert not valid_sentences([{**rule, "reg_off": "yes"}])
+    assert boosted("humidifier.detsky", state("on", humidity=60), {**CONFIG, "sentences": [rule]}) is True

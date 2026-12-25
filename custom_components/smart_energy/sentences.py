@@ -61,6 +61,13 @@ def valid_sentences(rules):
         # What a thermostat should be set to while the rule heats.
         if any(not (isinstance(rule.get(key, ""), str) and len(rule.get(key, "")) <= 50) for key in ("mode", "preset")):
             return False
+        # What a regulator does while the rule decides.
+        if type(rule.get("reg_off", False)) is not bool or not (
+                isinstance(rule.get("reg_mode", ""), str) and len(rule.get("reg_mode", "")) <= 50):
+            return False
+        level = rule.get("reg_value")
+        if level is not None and not (type(level) in (int, float) and 0 <= level <= 100):
+            return False
         heat_to = rule.get("target")
         if heat_to is not None and not (type(heat_to) in (int, float) and 5 <= heat_to <= 95):
             return False

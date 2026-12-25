@@ -1,7 +1,7 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=1.9.1";
+import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=2.1.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceLook, applianceProgram, boilerActionLabels, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=1.9.1";
+import { applianceLook, applianceProgram, boilerActionLabels, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.1.0";
 
 const layout = `
   <style>
@@ -150,6 +150,8 @@ const layout = `
     .sentence-rule { border:1px solid var(--energy-line); border-radius:10px; padding:10px; margin:8px 0; }
     .sentence-rule summary { cursor:pointer; line-height:1.45; }
     .sentence-rule[open] summary { font-weight:700; margin-bottom:8px; }
+    .sentence-rule.paused { border-style:dashed; }
+    .sentence-rule.paused summary { opacity:.45; }
     .sentence-line, .sentence-chip { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
     .sentence-line { margin:6px 0; }
     .sentence-line > b:not(:empty) { min-width:56px; }
@@ -829,8 +831,8 @@ const auditKeys = {
   indicator_w: "Práh rozsvícení (W)", indicator_hold_s: "Dosvit po vypnutí (s)",
   reason: "Důvod", device: "Zařízení", sentences: "Pravidla", override: "Ruční volba", mode: "Režim",
   protection_only: "Jen ochrana", name: "Název", room: "Místnost", icon: "Ikona", solar_only: "Jen ze soláru",
-  max_on_s: "Max. doba běhu (s)", power_states: "Stavy podle příkonu", thermostat: "Termostat",
-  thermostat_normal: "Termostat · jinak", thermostat_boost: "Termostat · z přebytku", thermostat_window: "Čidlo okna",
+  max_on_s: "Max. doba běhu (s)", power_states: "Stavy podle příkonu", thermostat: "Regulátor",
+  thermostat_normal: "Regulátor · jinak", thermostat_boost: "Regulátor · nastav", thermostat_window: "Čidlo okna", thermostat_normal_mode: "Regulátor · režim jinak",
   battery: "Domácí baterie", boiler: "Bojler", ev: "Auto", rules: "Starší pravidla", blocks: "Blokace",
   ev_solar: "SOLAR", ev_night: "NT",
 };

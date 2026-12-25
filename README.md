@@ -1,6 +1,14 @@
 # Home Energy Manager by Frymin
 
-## Aktualizace na 1.9.1
+## Aktualizace na 2.1.0
+
+- **Regulátor v pravidlech:** v „Akce“ je nová volba Regulátor (termostat, hygrostat a další). Každé pravidlo může nastavit vlastní hodnotu, přepnout režim (např. ECO) nebo regulátor vypnout. „Jinak“ platí, když žádné pravidlo neplatí.
+- **Ruční změna zůstane:** HEM pošle hodnotu jen při změně pravidla. Otevřené okno a přetížení mají přednost.
+- **Pozastavené pravidlo** je zašedlé.
+- **Jen ochrana měniče:** volba „Při přetížení“ je přímo v pravidle, už se neukazuje dvakrát.
+
+Dosavadní nastavení termostatu funguje dál. Po aktualizaci restartuj Home Assistant a u ručně přidaného zdroje karty změň `?v=` na `2.1.0`.
+## Změny ve verzi 1.9.1
 
 - **Senzor příkonu:** seznam ukazuje celé názvy místo jednoho písmene, senzor jde vybrat a u nového spotřebiče se sám navrhne.
 - **Výběr entity:** seznam se po výběru zavře.
@@ -140,7 +148,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.9.1` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=2.1.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card

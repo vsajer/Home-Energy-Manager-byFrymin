@@ -207,7 +207,9 @@ export function describeRule(rule, index, verbs = { on: "Zapni", off: "Vypni" })
       + "." + (rule.paused ? " (pozastaveno)" : "");
   }
   const heat = [rule.mode, rule.preset, rule.target != null && rule.target + " °C"].filter(Boolean).join(", ");
-  return "Pravidlo " + (index + 1) + ": " + (rule.action === "off" ? verbs.off : verbs.on + " v režimu " + sourceLabels[rule.source]
+  const level = [rule.reg_value != null && "na " + rule.reg_value, rule.reg_mode && "do režimu " + rule.reg_mode].filter(Boolean).join(" a ");
+  const regulator = rule.reg_off ? "Regulátor vypnout" : level && "Regulátor " + level + " v režimu " + sourceLabels[rule.source];
+  return "Pravidlo " + (index + 1) + ": " + (rule.action === "off" ? verbs.off : regulator || verbs.on + " v režimu " + sourceLabels[rule.source]
     + (heat ? " (termostat " + heat + ")" : ""))
     + (conditions ? ", když " + conditions : " vždy")
     + (rule.hold ? " aspoň " + span(rule.hold) : "")
@@ -423,35 +425,103 @@ export class SentenceEditor {
       : this.savedMode === "solar" ? "Teď se spíná podle přebytků FVE. Přidáním pravidla to nahradíš."
       : "Bez pravidla HEM zařízení nespíná." });
     if (this.device && !rules.length) hint.textContent = this.device.empty;
-    this.box.replaceChildren(entities, hint, ...rules.map((rule, index) => this.rule(rule, index)),
-      ...(this.overload?.thermostat || this.thermostatDraft ? [this.thermostatRule(this.overload, rules.length)] : []),
-      ...(this.overload ? [this.overloadRule(this.overload)] : []), add);
+    // The thermostat values belong to the appliance; the first thermostat rule edits them.
+    const thermostat = this.thermostatUsed();
+    const host = thermostat ? rules.findIndex((rule) => rule.action === "on") : -1;
+    const block = this.overload?.thermostat && host < 0 ? this.thermostatRule(this.overload) : null;
+    // "Protection only" already is the overload rule, so it is not listed twice.
+    const guarded = rules.some((rule) => rule.action === "protection");
+    this.box.replaceChildren(entities, hint, ...rules.map((rule, index) => this.rule(rule, index, index === host)),
+      ...(block ? [block] : []), ...(this.overload && !guarded ? [this.overloadRule(this.overload)] : []), add);
+  }
+
+  thermostatUsed() {
+    return Boolean(this.overload?.thermostat || this.thermostatDraft);
+  }
+
+  thermostatName(id) {
+    return this.getStates?.()[id]?.attributes.friendly_name ?? id;
+  }
+
+  // What a thermostat rule does, in words.
+  thermostatText(model, rule) {
+    if (!model.thermostat) return "Regulátor (vyber entitu)";
+    const name = "Regulátor " + this.thermostatName(model.thermostat);
+    if (rule.reg_off) return name + " vypnout";
+    const unit = model.thermostat.startsWith("climate.") ? " °C" : " %";
+    const value = rule.reg_value ?? (rule.reg_mode ? null : model.thermostat_boost);
+    return name + " " + [value != null && "na " + value + unit, rule.reg_mode && "do režimu " + rule.reg_mode].filter(Boolean).join(" a ")
+      + " (jinak " + (model.thermostat_normal ?? "?") + unit + ")";
+  }
+
+  thermostatModes(model) {
+    const attributes = this.getStates?.()[model.thermostat]?.attributes ?? {};
+    return (model.thermostat.startsWith("climate.") ? attributes.preset_modes : attributes.available_modes) ?? [];
+  }
+
+  modeSelect(label, model, object, key) {
+    const modes = [...new Set([...this.thermostatModes(model), ...(object[key] ? [object[key]] : [])])];
+    if (!modes.length) return [];
+    return [this.line(label, this.select(label, { "": "beze změny", ...Object.fromEntries(modes.map((mode) => [mode, mode])) },
+      object[key] ?? "", (value) => {
+        if (value) object[key] = value;
+        else delete object[key];
+      }))];
+  }
+
+  // What this one rule asks of the regulator.
+  commandFields(model, rule) {
+    if (!model.thermostat) return [];
+    const what = this.line("Udělá", this.select("Udělá", { set: "nastaví", off: "vypne regulátor" }, rule.reg_off ? "off" : "set", (value) => {
+      if (value === "off") {
+        rule.reg_off = true;
+        rule.source = "any";
+      } else {
+        delete rule.reg_off;
+        rule.source = "solar";
+      }
+      this.draw();
+    }));
+    if (rule.reg_off) return [what];
+    const input = this.input("Nastav", "number", rule.reg_value ?? (rule.reg_mode ? "" : model.thermostat_boost), (number) => {
+      if (Number.isFinite(number)) rule.reg_value = number;
+      else delete rule.reg_value;
+      this.syncRaised();
+    });
+    Object.assign(input, { min: 0, max: 100, step: "0.5", required: false, placeholder: "beze změny" });
+    return [what, this.line("Nastav", input, model.thermostat.startsWith("climate.") ? "°C" : "% vlhkosti"),
+      ...this.modeSelect("Režim", model, rule, "reg_mode")];
+  }
+
+  // The ON button and the surplus plan use the value of the first rule that sets one.
+  syncRaised() {
+    const first = this.model.sentences.find((rule) => rule.action === "on" && !rule.reg_off && rule.reg_value != null);
+    if (first && this.overload?.thermostat) this.overload.thermostat_boost = first.reg_value;
+  }
+
+  removeThermostat() {
+    for (const key of ["thermostat", "thermostat_normal", "thermostat_normal_mode", "thermostat_boost", "thermostat_window"]) delete this.overload[key];
+    for (const rule of this.model.sentences) {
+      for (const key of ["reg_off", "reg_value", "reg_mode"]) delete rule[key];
+      if (rule.action === "on" && rule.source === "any") rule.source = "solar";
+    }
+    this.thermostatDraft = false;
   }
 
   // With its own thermostat the plug is left alone and HEM only moves the target value.
-  thermostatRule(model, position) {
+  thermostatFields(model) {
     const states = this.getStates?.() ?? {};
-    const item = create("details", { className: "sentence-rule", open: Boolean(this.thermostatOpen) });
-    const summary = create("summary");
-    const name = (id) => states[id]?.attributes.friendly_name ?? id;
-    const describe = () => {
-      summary.textContent = "Pravidlo " + (position + 1) + ": " + (!model.thermostat ? "Termostat – vyber entitu."
-        : "Termostat " + name(model.thermostat) + ": z přebytku " + (model.thermostat_boost ?? "?")
-          + ", jinak " + (model.thermostat_normal ?? "?")
-          + (model.thermostat_window ? ", při otevřeném okně nic nepřidává." : "."));
-    };
-    describe();
-    item.addEventListener("toggle", () => { this.thermostatOpen = item.open; });
     const entities = (label, none, key, domains) => {
       const ids = this.getEntities().filter((id) => domains.includes(id.split(".")[0]));
       if (model[key] && !ids.includes(model[key])) ids.unshift(model[key]);
-      const choices = { "": none, ...Object.fromEntries(ids.map((id) => [id, name(id) + " (" + id + ")"])) };
+      const choices = { "": none, ...Object.fromEntries(ids.map((id) => [id, this.thermostatName(id) + " (" + id + ")"])) };
       return this.select(label, choices, model[key] ?? "", () => {});
     };
-    const thermostat = entities("Termostat", "nemá", "thermostat", ["humidifier", "climate"]);
+    const thermostat = entities("Regulátor", "vyber entitu", "thermostat", ["humidifier", "climate"]);
     thermostat.addEventListener("change", () => {
       if (!thermostat.value) {
         for (const key of ["thermostat", "thermostat_normal", "thermostat_boost", "thermostat_window"]) delete model[key];
+        this.thermostatDraft = true;
       } else {
         model.thermostat = thermostat.value;
         // Start from what the thermostat aims at now; the surplus value asks for a bit more work.
@@ -464,33 +534,34 @@ export class SentenceEditor {
       }
       this.draw();
     });
-    item.append(summary, this.line("Entita", thermostat));
-    if (model.thermostat) {
-      const unit = model.thermostat.startsWith("climate.") ? "°C" : "% vlhkosti";
-      const value = (label, key) => {
-        const input = this.input(label, "number", model[key], (number) => { model[key] = number; describe(); });
-        Object.assign(input, { min: 0, max: 100, step: "0.5" });
-        return this.line(label, input, unit);
-      };
-      const window = entities("Čidlo okna", "žádné", "thermostat_window", ["binary_sensor"]);
-      window.addEventListener("change", () => {
-        if (window.value) model.thermostat_window = window.value;
-        else delete model.thermostat_window;
-        describe();
-      });
-      item.append(value("Z přebytku", "thermostat_boost"), value("Jinak", "thermostat_normal"), this.line("Okno", window),
-        create("p", { className: "hint", textContent: "Zásuvku dál spíná termostat. HEM mu jen mění cílovou hodnotu a při vypnutí nebo přetížení ho vypne. Kdy použít hodnotu z přebytku, říkají pravidla nahoře." }));
-    }
-    const tools = create("div", { className: "buttons" });
-    tools.append(button("Smazat", () => {
-      for (const key of ["thermostat", "thermostat_normal", "thermostat_boost", "thermostat_window"]) delete model[key];
-      this.thermostatDraft = false;
-      this.draw();
-    }));
-    item.append(tools);
-    return item;
+    const lines = [this.line("Regulátor", thermostat)];
+    if (!model.thermostat) return lines;
+    const unit = model.thermostat.startsWith("climate.") ? "°C" : "% vlhkosti";
+    const value = (label, key) => {
+      const input = this.input(label, "number", model[key], (number) => { model[key] = number; });
+      Object.assign(input, { min: 0, max: 100, step: "0.5" });
+      return this.line(label, input, unit);
+    };
+    const window = entities("Čidlo okna", "žádné", "thermostat_window", ["binary_sensor"]);
+    window.addEventListener("change", () => {
+      if (window.value) model.thermostat_window = window.value;
+      else delete model.thermostat_window;
+    });
+    return [...lines, value("Jinak", "thermostat_normal"), ...this.modeSelect("Režim jinak", model, model, "thermostat_normal_mode"),
+      this.line("Okno", window),
+      create("p", { className: "hint", textContent: "Zásuvku dál spíná regulátor (termostat, hygrostat…), HEM mu jen nastavuje hodnotu a režim. „Jinak“ platí, když žádné pravidlo neplatí nebo je otevřené okno." })];
   }
 
+  // Left over when no rule uses the thermostat any more.
+  thermostatRule(model) {
+    const item = create("details", { className: "sentence-rule", open: Boolean(this.thermostatOpen) });
+    item.addEventListener("toggle", () => { this.thermostatOpen = item.open; });
+    const tools = create("div", { className: "buttons" });
+    tools.append(button("Odebrat regulátor", () => { this.removeThermostat(); this.draw(); }));
+    item.append(create("summary", { textContent: "Regulátor nemá žádné pravidlo, zůstává na hodnotě „Jinak“." }),
+      ...this.thermostatFields(model), tools);
+    return item;
+  }
   // What happens in an overload reads like one more rule; it always wins over the rules above.
   overloadRule(model) {
     const choices = { first: "vypnout první", normal: "vypnout jako další", never: "nevypínat" };
@@ -507,14 +578,24 @@ export class SentenceEditor {
     return item;
   }
 
-  rule(rule, index) {
+  rule(rule, index, host) {
     const rules = this.model.sentences;
     const item = create("details", { className: "sentence-rule", open: this.open.has(rule) });
     item.dataset.action = rule.action;
+    item.classList.toggle("paused", Boolean(rule.paused));
     const verbs = this.device?.verbs;
-    const summary = create("summary", { textContent: describeRule(rule, index, verbs) });
+    const moves = rule.action === "on" && this.thermostatUsed();
+    const text = () => {
+      const sentence = describeRule(rule, index, verbs);
+      if (!moves) return sentence;
+      const command = this.thermostatText(this.overload, rule);
+      // Replace whatever stands before the conditions with the full regulator wording.
+      const source = rule.reg_off ? "" : " v režimu " + sourceLabels[rule.source];
+      return sentence.replace(/^(Pravidlo \d+: ).*?(?=, když| vždy)/, "$1" + command + source);
+    };
+    const summary = create("summary", { textContent: text() });
     item.addEventListener("toggle", () => { if (item.open) this.open.add(rule); else this.open.delete(rule); });
-    const describe = () => { summary.textContent = describeRule(rule, index, verbs); };
+    const describe = () => { summary.textContent = text(); };
     item.addEventListener("input", describe);
     item.addEventListener("change", describe);
     const off = rule.action === "off";
@@ -523,20 +604,23 @@ export class SentenceEditor {
       : others.some((other) => other.action in aloneActions) ? { notify: "Oznam" }
       : { on: "Zapni", off: "Vypni", notify: "Oznam", ...(others.length ? {} : aloneActions) };
 
-    if (this.overload && !this.overload.thermostat && !this.thermostatDraft && !(rule.action in aloneActions)) actions.thermostat = "Termostat";
-    const action = this.line("Akce", this.select("Akce", actions, rule.action, (value) => {
+    if (this.overload && !(rule.action in aloneActions)) actions.thermostat = "Regulátor";
+    const action = this.line("Akce", this.select("Akce", actions, moves ? "thermostat" : rule.action, (value) => {
       if (value === "thermostat") {
-        // The thermostat needs a rule that says when to use the surplus value; keep this one if it is the only one.
-        if (rules.some((other) => other !== rule && other.action === "on")) rules.splice(index, 1);
-        this.thermostatDraft = this.thermostatOpen = true;
-        this.syncMode();
-        this.draw();
-        return;
+        rule.action = "on";
+        rule.source ??= "solar";
+        rule.when ??= [];
+        rule.until ??= "conditions";
+        this.thermostatDraft = true;
+        this.open.add(rule);
+      } else {
+        if (value in aloneActions) this.thermostatDraft = false;
+        if (value === "on" && moves) this.removeThermostat();
+        rule.action = value;
+        if (value === "on") rule.source ??= this.device?.sources?.[0] ?? "solar";
+        if (value === "notify") { rule.text ??= "Podmínka nastala"; rule.until = "conditions"; delete rule.until_value; }
+        if (!(value in aloneActions)) { rule.when ??= []; rule.until ??= "conditions"; }
       }
-      rule.action = value;
-      if (value === "on") rule.source ??= this.device?.sources?.[0] ?? "solar";
-      if (value === "notify") { rule.text ??= "Podmínka nastala"; rule.until = "conditions"; delete rule.until_value; }
-      if (!(value in aloneActions)) { rule.when ??= []; rule.until ??= "conditions"; }
       this.syncMode();
       this.draw();
     }));
@@ -544,10 +628,18 @@ export class SentenceEditor {
     if (rule.action in aloneActions) {
       const only = create("div", { className: "buttons" });
       only.append(remove);
-      item.append(summary, action, only);
+      const order = [];
+      if (rule.action === "protection" && this.overload) {
+        const model = this.overload;
+        if (model.overload === "never") model.overload = "normal";
+        const select = this.select("Při přetížení", { first: "vypnout první", normal: "vypnout jako další" },
+          model.overload ?? "normal", (value) => { model.overload = value; });
+        order.push(this.line("Při přetížení", select));
+      }
+      item.append(summary, action, ...order, only);
       return item;
     }
-    if (rule.action === "on") action.append("z:", this.select("Zdroj", this.device ? Object.fromEntries((this.device.sources ?? ["solar", "low", "solar_low"]).map((key) => [key, sourceLabels[key]]))
+    if (rule.action === "on" && !(moves && rule.reg_off)) action.append("z:", this.select("Zdroj", this.device ? Object.fromEntries((this.device.sources ?? ["solar", "low", "solar_low"]).map((key) => [key, sourceLabels[key]]))
       : sourceLabels, rule.source, (value) => { rule.source = value; }));
     if (rule.action === "notify") {
       const text = this.input("Text oznámení", "text", rule.text ?? "", (value) => { rule.text = value; });
@@ -616,7 +708,11 @@ export class SentenceEditor {
       button(rule.paused ? "Obnovit pravidlo" : "Pozastavit", () => { rule.paused = !rule.paused; this.draw(); }),
       remove);
 
-    item.append(summary, action, ...target, when, this.line("", adder), this.line("Trvá", "alespoň", ...hold),
+    // The entity, the usual value and the window belong to the appliance and show in the first rule.
+    const shared = moves && host ? this.thermostatFields(this.overload) : [];
+    const own = !moves ? [] : host ? [shared[0], ...this.commandFields(this.overload, rule), ...shared.slice(1)]
+      : this.commandFields(this.overload, rule);
+    item.append(summary, action, ...own, ...target, when, this.line("", adder), this.line("Trvá", "alespoň", ...hold),
       ...(rule.action === "notify" ? [this.line("Opakuj", "po", ...this.duration(rule, "repeat", "Opakovat oznámení po", 10080), "(0 = jen jednou)")] : []),
       ...(rule.action === "notify" ? [] : [until]), tools);
     return item;

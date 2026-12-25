@@ -9,6 +9,8 @@ from math import isclose, isfinite
 
 # Domain: (attribute that holds the target, service that sets it).
 KINDS = {"humidifier": ("humidity", "set_humidity"), "climate": ("temperature", "set_temperature")}
+# Domain: (attribute that holds the mode, service that sets it, attribute of the service).
+MODES = {"humidifier": ("mode", "set_mode", "mode"), "climate": ("preset_mode", "set_preset_mode", "preset_mode")}
 
 
 def _finite(value):
@@ -27,6 +29,9 @@ def valid_thermostat(automation):
     window = automation.get("thermostat_window")
     if window and not (isinstance(window, str) and len(window) <= 255 and window.startswith("binary_sensor.")):
         return False
+    mode = automation.get("thermostat_normal_mode", "")
+    if not (isinstance(mode, str) and len(mode) <= 50):
+        return False
     entity = automation.get("thermostat")
     if not entity:
         return True
@@ -36,13 +41,53 @@ def valid_thermostat(automation):
 
 
 def boosted(entity, state, automation):
-    """True while the surplus value is set, None when the thermostat cannot be read."""
+    """True while a rule value or the ON value is set, None when the thermostat cannot be read."""
     if state is None or state.state in {"unknown", "unavailable"}:
         return None
     if state.state == "off":
         return False
     target = _finite(state.attributes.get(KINDS[entity.partition(".")[0]][0]))
-    return target is not None and isclose(target, automation["thermostat_boost"], abs_tol=0.05)
+    if target is None:
+        return False
+    normal = automation.get("thermostat_normal")
+    raised = [automation["thermostat_boost"], *(rule.get("reg_value") for rule in automation.get("sentences", []))]
+    return any(value is not None and value != normal and isclose(target, value, abs_tol=0.05) for value in raised)
+
+
+def usual_command(automation):
+    """What applies while no rule decides."""
+    return {"off": False, "value": automation["thermostat_normal"], "mode": automation.get("thermostat_normal_mode") or None}
+
+
+def rule_command(rule, automation):
+    """What the winning rule asks of the regulator; a "switch off" rule returns it to the usual value."""
+    if rule is None or rule.get("action") != "on":
+        return usual_command(automation)
+    if rule.get("reg_off"):
+        return {"off": True, "value": None, "mode": None}
+    value, mode = rule.get("reg_value"), rule.get("reg_mode") or None
+    if value is None and mode is None:
+        value = automation["thermostat_boost"]
+    return {"off": False, "value": value, "mode": mode}
+
+
+def command_calls(entity, state, command):
+    """Services still needed to reach the value and mode; switching on and off is decided elsewhere."""
+    domain = entity.partition(".")[0]
+    calls = []
+    attribute, service, name = MODES[domain]
+    mode = command["mode"]
+    offered = state.attributes.get("preset_modes" if domain == "climate" else "available_modes") or []
+    if mode and mode in offered and state.attributes.get(attribute) != mode:
+        calls.append((service, {name: mode}))
+    # The value goes last: a preset may carry a value of its own.
+    attribute, service = KINDS[domain]
+    value = command["value"]
+    if value is not None:
+        current = _finite(state.attributes.get(attribute))
+        if calls or current is None or not isclose(current, value, abs_tol=0.05):
+            calls.append((service, {attribute: value}))
+    return calls
 
 
 def window_of(automation):

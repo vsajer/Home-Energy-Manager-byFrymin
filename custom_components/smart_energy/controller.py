@@ -24,7 +24,8 @@ from .indicator import Indicator
 from .manual import manual_service
 from .outlets import Outlet, OutletPlan, START_MARGIN_W, ranked_outlets, shed_choice
 from .appliance_rules import ApplianceRun, DOMAINS, conditions_hold, finite, matches, references
-from .thermostats import boosted, overload_hold, target_call, thermostat_of, window_of, window_open
+from .thermostats import (boosted, command_calls, overload_hold, rule_command, target_call, thermostat_of,
+                          window_of, window_open)
 from .notify_out import send_notice
 from .sentences import SentenceMemory, sentence_references
 from .priority import PriorityScores, ranking_key
@@ -62,6 +63,8 @@ class EnergyController:
         self._device_memory = {"ev": SentenceMemory(), "boiler": SentenceMemory(), "battery": SentenceMemory()}
         self._device_index = {}
         self._thermostat_holds = {}
+        self._regulator_sent = {}  # last rule command per appliance, so a manual change stays
+        self._regulator_context = None  # measurements of this round for _follow_regulators
         self._ev_forced = None
         self._ev_stop = False
         self._outlet_generation = 0
@@ -1406,6 +1409,7 @@ class EnergyController:
         return available >= (0 if item.on else item.watts + START_MARGIN_W)
 
     async def _appliance_actions(self, outlets, data, protection_hold):
+        self._regulator_context = (data, protection_hold)
         if not any(item.automation for item in outlets):
             return None
         clock = monotonic()
@@ -1565,6 +1569,12 @@ class EnergyController:
             self._notify_in_background(item, rules[index]["text"], rules[index].get("to"))
         run.winner = winner
         rule = None if winner is None else rules[winner]
+        if thermostat_of(item.automation):
+            # A regulator is set to the value of the rule, see _follow_regulators.
+            run.sentence_rule, run.pending, run.pending_rule = None, None, None
+            run.reason = "Žádné pravidlo" if winner is None else f"Pravidlo {winner + 1}"
+            solar_only = bool(rule) and rule.get("source") == "solar"
+            return replace(item, automation={**item.automation, "solar_only": solar_only})
         if rule and rule["action"] == "on":
             # One request per activation, so a manual switch-off stays off.
             if run.sentence_rule != winner:
@@ -1701,6 +1711,67 @@ class EnergyController:
         state = self.hass.states.get(item.entity)
         return None if state is None or state.state in {"unknown", "unavailable"} else state.state != "off"
 
+    def _steered(self, item):
+        """True while the rules, not ON/OFF, decide what a regulator is set to."""
+        config = item.automation or {}
+        return bool(thermostat_of(config) and config.get("mode") == "rules" and not config.get("override")
+                    and item.priority != 3 and item.entity != self.entities["boiler"])
+
+    def _regulator_command(self, item):
+        rules = item.automation.get("sentences", [])
+        run = self._appliance_runs.get(item.entity)
+        winner = None if run is None else run.winner
+        rule = None if winner is None or winner >= len(rules) else rules[winner]
+        if self._appliance_blocks(item.automation, dt_util.as_local(dt_util.utcnow())):
+            rule = None
+        return rule, rule_command(rule, item.automation)
+
+    async def _follow_regulators(self, outlets, data, protection_hold):
+        """Set each regulator to what its winning rule says, once per change."""
+        for item in outlets:
+            if not self._steered(item):
+                self._regulator_sent.pop(item.entity, None)
+                continue
+            thermostat = thermostat_of(item.automation)
+            state = self.hass.states.get(thermostat)
+            if state is None or state.state in {"unknown", "unavailable"}:
+                continue
+            rule, command = self._regulator_command(item)
+            # An overload and an open window come first; the rule is applied again afterwards.
+            if (self._thermostat_holds.get(item.entity, (False, None))[0]
+                    or not command["off"] and self._window_open(item.automation)):
+                self._regulator_sent.pop(item.entity, None)
+                continue
+            signature = (thermostat, command["off"], command["value"], command["mode"])
+            if self._regulator_sent.get(item.entity) == signature:
+                continue
+            run = self._appliance_runs[item.entity]
+            if (rule and rule["action"] == "on" and not command["off"]
+                    and not self._appliance_start_allowed(item, data.source_solar, data.pv_w, data.eps_w,
+                                                          protection_hold)):
+                run.reason = "Čeká na potvrzený zdroj a výkonovou rezervu"
+                continue
+            self._why[item.entity] = run.reason
+            if command["off"]:
+                calls = [] if state.state == "off" else [("turn_off", {})]
+            else:
+                calls = command_calls(thermostat, state, command)
+                # Only what HEM switched off is switched on again.
+                if state.state == "off" and thermostat in self.entry.options.get("paused_thermostats", []):
+                    calls.insert(0, ("turn_on", {}))
+            done = True
+            for service, fields in calls:
+                if not await self._call(item.entity, service, entity=thermostat, **fields):
+                    done = False
+                    break
+                if service in {"turn_on", "turn_off"}:
+                    paused = set(self.entry.options.get("paused_thermostats", []))
+                    paused = paused | {thermostat} if service == "turn_off" else paused - {thermostat}
+                    self.hass.config_entries.async_update_entry(
+                        self.entry, options={**self.entry.options, "paused_thermostats": sorted(paused)})
+            if done:
+                self._regulator_sent[item.entity] = signature
+
     def _window_open(self, automation):
         window = window_of(automation)
         return bool(window) and window_open(self.hass.states.get(window))
@@ -1741,7 +1812,7 @@ class EnergyController:
                 # An open window takes the surplus value back and switches nothing on.
                 if boosted(thermostat, state, item.automation):
                     await self._switch_appliance(item, False)
-            elif thermostat in changed:
+            elif thermostat in changed and not (self._steered(item) and self._regulator_command(item)[1]["off"]):
                 # Only what HEM switched off is switched on again.
                 if state.state != "off" or await self._call(item.entity, "turn_on", entity=thermostat):
                     changed.discard(thermostat)
@@ -1828,6 +1899,8 @@ class EnergyController:
         control = self.active and self.config["control_outlets"]
         if control:
             await self._guard_thermostats(outlets, self._eps())
+            if self._regulator_context:
+                await self._follow_regulators(outlets, *self._regulator_context)
         if candidate and not plan.turn_off:
             item, operation = candidate
             legacy = next((outlet for outlet in outlets if outlet.entity == entity), None)
@@ -1845,8 +1918,14 @@ class EnergyController:
             self._outlet_last_command = now
             item = next((outlet for outlet in outlets if outlet.entity == entity), None)
             self._why[entity] = reason
-            applied = (await self._switch_appliance(item, service == "turn_on") if item
-                       else await self._call(entity, service, entity=entity))
+            if item and service == "turn_on" and self._steered(item):
+                applied = False  # its rules decide the value, not the surplus plan
+            else:
+                applied = (await self._switch_appliance(item, service == "turn_on") if item
+                           else await self._call(entity, service, entity=entity))
+            if applied and service == "turn_off":
+                # Shed by the plan: the winning rule applies again once there is room.
+                self._regulator_sent.pop(entity, None)
             if (applied and service == "turn_off" and plan.reason in {"Překročený limit EPS", "Alarm měniče"}
                     and item and (item.protection_only or not item.restart_after_overload)
                     and not thermostat_of(item.automation)
