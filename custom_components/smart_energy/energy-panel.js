@@ -1,7 +1,7 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=2.1.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=2.1.1";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceLook, applianceProgram, boilerActionLabels, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.1.0";
+import { applianceLook, applianceProgram, boilerActionLabels, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.1.1";
 
 const layout = `
   <style>

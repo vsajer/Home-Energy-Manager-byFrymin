@@ -1,0 +1,12 @@
+name: Nápad / Feature request
+description: Co by HEM měl umět / What HEM should do
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: Jakou situaci chceš řešit / What situation do you want to solve
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Jaká zařízení a entity máš / Which devices and entities you have

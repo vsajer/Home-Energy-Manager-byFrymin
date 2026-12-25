@@ -1,0 +1,153 @@
+# Změny
+
+## 2.1.1
+
+- **Instalační ZIP:** každé vydání má přiložený `smart_energy.zip`, Marketplace instaluje z něj a počítá stažení.
+- **Návody se snímky:** instalace, první nastavení, pravidla, karty a řešení problémů ve složce `docs`.
+- **Karta auta:** nastavený proud už na úzké kartě nepřetéká.
+
+Po aktualizaci restartuj Home Assistant a u ručně přidaného zdroje karty změň `?v=` na `2.1.1`.
+
+## 2.1.0
+
+- **Regulátor v pravidlech:** v „Akce“ je nová volba Regulátor (termostat, hygrostat a další). Každé pravidlo může nastavit vlastní hodnotu, přepnout režim (např. ECO) nebo regulátor vypnout. „Jinak“ platí, když žádné pravidlo neplatí.
+- **Ruční změna zůstane:** HEM pošle hodnotu jen při změně pravidla. Otevřené okno a přetížení mají přednost.
+- **Pozastavené pravidlo** je zašedlé.
+- **Jen ochrana měniče:** volba „Při přetížení“ je přímo v pravidle, už se neukazuje dvakrát.
+
+Dosavadní nastavení termostatu funguje dál. Po aktualizaci restartuj Home Assistant a u ručně přidaného zdroje karty změň `?v=` na `2.1.0`.
+
+## 1.9.1
+
+- **Senzor příkonu:** seznam ukazuje celé názvy místo jednoho písmene, senzor jde vybrat a u nového spotřebiče se sám navrhne.
+- **Výběr entity:** seznam se po výběru zavře.
+- **Formulář spotřebiče:** méně používaná pole jsou sbalená v „Další nastavení“ a „Rozsvícení ikony“.
+- **Oznámení:** každý telefon se nabízí jen jednou.
+- **Protokol:** u bojleru píše „Ohřívej“, u auta a baterie „Nabíjej“.
+
+Po aktualizaci restartuj Home Assistant a u ručně přidaného zdroje karty změň `?v=` na `1.9.1`.
+
+## 1.9.0
+
+- **Oznámení i nahlas:** vedle telefonů jde vybrat reproduktory (přes převod textu na řeč) a ostatní služby a entity `notify`. Noční klid HEM nehlídá.
+- **Protokol:** změny nastavení ukazují jen to, co se změnilo (stará → nová hodnota, pravidla větami), a u povelů automatiky je uvedený důvod.
+- **Karta auta:** větší wallbox s 3D ukazatelem stavu a viditelným nabíjecím kabelem.
+- **Karta spotřebičů:** při větším počtu se roluje uvnitř, odebírající spotřebiče jsou nahoře.
+- **Nastavení:** nabíjení baterie ze sítě, pravidla EV a pravidla ohřevu se sbalují jako ostatní bloky.
+- **Opravy:** okno auta už neukazuje staré ignorované pravidlo; tečky pro přetahování karet neprosvítají přes horní lištu.
+
+Po aktualizaci restartuj Home Assistant a u ručně přidaného zdroje karty změň `?v=` na `1.9.0`.
+
+## 1.8.0
+
+- **Termostat u spotřebiče:** odvlhčovač, zvlhčovač nebo klimatizaci přidáš jako pravidlo („+ Přidat pravidlo → Termostat“). Z přebytku se nastaví jedna cílová hodnota, jinak druhá; otevřené okno nic nepřidává. Při přetížení HEM zařízení vypne a později zase zapne.
+- **Přehled:** schéma s kontaktem relé GRID a s odběry Auto, Bojler a Ostatní, nové karty auta a bojleru s ovládáním, spotřebiče jako čtvrtá karta. Karty jde přetahovat, pořadí se ukládá v prohlížeči.
+- **Detail:** klepnutím na kartu se otevře okno se stejným vzhledem, větami pravidel a rychlou volbou režimu.
+- **Spotřebiče:** u ikony je vidět aktuální → cílová hodnota, při odběru ikona bliká. Režim AUTO se nově jmenuje RULES, změny se ukládají samy.
+
+Po aktualizaci restartuj Home Assistant a u ručně přidaného zdroje karty změň `?v=` na `1.8.0`. Termostat si před zapnutím HEM zkontroluj: automatizace, která mění stejnou cílovou hodnotu, se s HEM bude přebíjet.
+
+## 1.7.0
+
+- **Pravidla nabíjení auta:** tři pevná pravidla SOLAR, NT a ON, tlačítka ON / SOLAR / NT / OFF (SOLAR a NT mohou běžet zároveň). Pomocníky `input_boolean` nahradily přepínače `switch.smart_energy_ev_solar` a `switch.smart_energy_ev_night`; stav se z pomocníků převezme. Pravidla větou u auta se už nepoužívají.
+- **SOLAR a domácí baterie:** start od zadaného nabití nebo když bude nabitá do zadaného času, stop pod mezí. Proud se může řídit podle vybíjení baterie po 1 A.
+- **Nabíjení solární baterie ze sítě** podle vlastních pravidel. Ovládá přepínač, výběr režimu nebo proud nabíjení na měniči. Zapíná se v sekci Domácí baterie.
+- **Baterie bude nabitá za:** vlastní výpočet a senzor `sensor.smart_energy_battery_eta`. Vyplň kapacitu baterie.
+- **Stav měniče:** tři signály (provozní stav, varování, alarm), vlastní texty ke kódům a porovnání jako `>0`. Přiřazení varování a alarmu si po aktualizaci zkontroluj.
+- **Bojler:** pravidlo může nastavit režim, preset a teplotu termostatu. Bojler může být i obyčejné relé.
+- **Cíl nabití auta** lze číst z entity auta.
+- **Oznámení** jde poslat na více telefonů.
+- **Budík sítě** v přehledu s vlastním rozsahem.
+- Vypnutá zařízení se skryjí, hledání nových zařízení nenabízí nesmyslné vypínače a hlášení „Uloženo“ už neposouvá stránku.
+- Teplota měniče se přiřazuje v ochraně podle teploty na záložce EV.
+
+**Po aktualizaci:** restartuj Home Assistant a vypni vlastní automatizace, které ovládají stejný wallbox, bojler nebo nabíjení baterie.
+
+## 1.6.0
+
+- **Pravidla větou** pro spotřebiče, auto i bojler: kdy zapnout, vypnout nebo poslat oznámení. Oznámení má volbu, na který telefon přijde.
+- **ON / AUTO / OFF** u spotřebičů, auta a bojleru. Při ON a OFF pravidla spotřebiče neběží, ochrany platí dál.
+- **Typy spotřebičů:** výběr typu vyplní pravidla, stavy podle příkonu a chování při přetížení.
+- **Při přetížení** vypnout první, vypnout až po nich, nebo nevypínat.
+- **Nalezená nová zařízení:** vypínače se senzorem příkonu HEM nabídne a přidá jako Jen sledovat.
+- **Motohodiny** si HEM počítá sám.
+- Auto a bojler bez pravidel se chovají jako dosud.
+- Panel **Automatika spotřebičů** a přepínač **Po vypnutí kvůli přetížení znovu zapnout** byly zrušeny. Uložené hodnoty platí dál.
+
+## 1.5.0
+
+- **Nastavení systému:** vyber, co máš (domácí baterie, ATS, EV, bojler). Vypnuté zařízení zmizí a HEM ho neřídí.
+- Záložka **Solární systém** je rozdělená na FVE, baterii, EPS, síť a tarif, ATS a stav měniče. Auto a wallbox jsou společně v záložce **EV**, oznámení patří pod ni.
+- Entity jsou v panelu, ke kterému patří, a za výběrem je vidět aktuální hodnota. Chybějící důležitá entita má vykřičník.
+- **Stav měniče:** provozní stavy a číselné kódy se hodnotí jako v normě, výstraha nebo porucha. Nově lze přiřadit entity výstrah. **Text alarmu už o stavu nerozhoduje**, jen se zobrazuje; poruchu hlídej kódem, provozním stavem nebo binárním alarmem.
+- **Statistiky** nabíjení auta (solár, NT, VT, mimo wallbox) a bojleru (solár, NT, VT) po měsících. Sbírají se od instalace této verze.
+- **Skutečná kapacita baterie auta** se počítá z nabíjení aspoň o 20 %, s odhadovanou účinností 90 %. Nabíjení mimo domov je odhad z procent baterie.
+- Nové senzory v kWh (`sensor.smart_energy_ev_energy_*`, `sensor.smart_energy_boiler_energy_*`) můžeš přidat v panelu **Energie** mezi jednotlivá zařízení.
+
+## 1.4.3
+
+- Všechny záložky Nastavení mají stejný vzhled: rozbalovací panely, na začátku zavřené. Patří mezi ně i **Entity zařízení**, zásuvky, sledované entity a **Řízení HEM**.
+- Entita se vybírá přímo v řádku: napiš část názvu nebo ID a klepni na výsledek. Tlačítko Změnit zmizelo.
+- Hledání entit najde i část slova, například `ev_`.
+- Nadpis zařízení nad panely zmizel, ukazuje ho vybraná záložka.
+
+## 1.4.2
+
+- **Nastavení je přestavěné podle zařízení.** Záložky Solár a měnič, Wallbox, Auto, Bojler, Spotřebiče, Oznámení a Protokol jsou vždy nahoře. Entity zařízení jsou přímo na stránce zařízení, chybějící povinná entita je označená oranžovou tečkou a tlačítkem Doplnit.
+- **Změny se ukládají samy.** Tlačítko Uložit zmizelo. Nahoře se zobrazí „Uloženo“ a hodnoty mimo rozsah se neuloží.
+- Výběr entity se uloží hned po vybrání. Vyhledávání už vybranou entitu neskryje.
+- Rozbalené seznamy jsou nahrazeny běžnými rozbalovacími nabídkami.
+- Přepínač **Řízení HEM** je na záložce Solár a měnič. V záhlaví je jediná ikona, která přepíná mezi Přehledem a Nastavením.
+- Karty Solár a Auto a wallbox mají na Přehledu stejnou výšku.
+- Staré adresy `/nastaveni/limity` a `/nastaveni/entity` dál fungují.
+
+## 1.4.1
+
+- Schéma **Solár, měnič a ATS** je přehlednější. Zůstal jediný rámeček u měniče, ostatní uzly mají jen ikonu a hodnotu.
+- ATS je přepínač s kontakty **EPS** a **SÍŤ**. Vodiče na něj přesně navazují a animace ukazuje směr toku ze zdroje přes přepínač do domu.
+- Na aktivních vodičích jsou štítky s výkonem. Ikony a budíky mění barvu podle stavu: šedá bez toku, barva při toku. Hlášení měniče označené jako porucha je oranžové, červená zůstává jen pro velmi nízké nabití baterie.
+- FVE ukazuje dnešní výrobu a odhad výroby. Pro odhad přiřaď v **Entitách** volitelný senzor **Dnešní odhadovaná výroba FVE** (kWh nebo Wh, například z Forecast.Solar nebo Solcastu).
+- Síť a dům ukazují dnešní energii (`≈` značí odhad z okamžitého výkonu). Baterie ukazuje směr toku šipkami `▲` a `▼` a dnešní součty šipkami `↑` a `↓`.
+- Řádek EPS u domu zmizel. Při překročení limitu EPS se varování dál zobrazí.
+
+## 1.4.0
+
+- Regulátor slučuje série změn stavu do jednoho vyhodnocení za sekundu. Pravidelný cyklus po 5 sekundách zůstává. Zátěž Home Assistantu klesá a rozhodování se nemění.
+- Oznámení spotřebičů se odesílají na pozadí. Pomalá notifikační služba už nezdržuje regulaci wallboxu ani ochranu EPS.
+- Údaje o spotřebičích, statistiky a indikátory se neukládají do historie recorderu. Databáze roste pomaleji. Aktuální hodnoty zůstávají v atributech senzorů.
+- Statistiky odebraných zásuvek se čistí při změně nastavení, ne při každém cyklu. Napětí 230 V je jedna sdílená konstanta.
+- Nastavení preseta u odebraného spotřebiče už nespadne na chybějící stav.
+- Projekt obsahuje testy čisté logiky (`tests/`) a kontrolu v GitHub Actions (testy, `ruff`, `hassfest`, HACS).
+
+## 1.3.3
+
+- Formuláře mají popisek vlevo a zadávací pole vpravo, včetně nastavení spotřebičů, wallboxu, ATS, bojleru, pravidel, entit a notifikací.
+- Nastavení používá záložky a přímo viditelné volby místo rozbalovacích sekcí a nabídek.
+- Číselné priority už HEM nepoužívá. Spotřebiče dříve vyňaté hodnotou +3 se převedou do režimu Jen sledovat.
+- Vydání obsahuje univerzální karty, editor pravidel, časovače, blokace a oznámení.
+
+## 1.3.2
+
+- Nastavení spotřebičů používá kompaktní karty s úpravami přímo pod spotřebičem.
+- Editor přidává pravidla, časovače, blokace, oznámení a servisní údaje. Bojler používá vlastní presety termostatu.
+- Priority se nastavují přímo u zařízení. Nastavení wallboxu je pod jednou rozbalovací sekcí.
+- Opravuje otevření a uložení formuláře spotřebiče při přesunu uvnitř panelu.
+
+## 1.2.3
+
+- Solár má přednost před nízkým tarifem. Oba režimy lze povolit souběžně. Nabíjení ze sítě je možné při nízkém tarifu. Manuální režim spouští uživatel.
+- Solár, NT, předehřev a manuál mají vlastní maximální proud a interval mezi kroky. Nabíjení začíná na 6 A a proud roste po 1 A. Po zastavení, odpojení, poruše nebo změně zdroje HEM obnoví 6 A, jakmile je wallbox dostupný.
+- Nastavení wallboxu umožňuje upravit rezervu pro start ze soláru a zapnout ochranu podle teploty měniče. Pro teplotní ochranu přiřaď senzor a nastav teplotní meze.
+- V části **Nastavení → Notifikace** lze vybrat telefon s aplikací Home Assistant Companion. Oznámení po připojení kabelu může nabídnout volbu režimu.
+- Karta auta a wallboxu při krátkém výpadku měření zobrazuje označené poslední známé hodnoty.
+
+## 1.2.2
+
+- Formuláře mají dva sloupce a na úzkých obrazovkách jeden. Dvoupolohové přepínače jsou menší a vedle popisků.
+- Karta auta má barevnou baterii s deseti dílky a tlačítka **Manuál**, **Solár** a **NT**. Při výpadku údaje o nabití ukáže poslední známou hodnotu. Pro řízení a výpočet času do cíle používá čerstvé měření.
+- Karta bojleru přebírá režim, stav ohřevu a nabídku presetů z termostatu. Teplotu řídí termostat. HEM může pozastavit ohřev při nedostatku výkonu nebo zásahu ochrany EPS.
+- Ikona zobrazuje dům s bleskem. Širší logo přidává název **Home Energy Manager** a má variantu pro světlé i tmavé pozadí.
+
+## 1.2.0
+
+Dvoupolohové volby v HEM používají přepínače se zelenou polohou ON a černou OFF. V **Nastavení → Priority a reakce** lze zvolit **Pevné pořadí**. V tomto režimu rozhoduje základní priorita a dostupný výkon. Při vypnuté volbě se k základu dál přičítají body. Nastavení ochrany EPS, ATS a minimální časy zařízení platí v obou režimech. Při aktualizaci se ponechá dosavadní bodové řízení. Pro samostatné karty aktualizuj verzi zdroje podle postupu níže.

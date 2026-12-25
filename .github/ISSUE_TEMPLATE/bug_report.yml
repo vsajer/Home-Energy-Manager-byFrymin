@@ -1,0 +1,23 @@
+name: Chyba / Bug
+description: Něco nefunguje, jak má / Something does not work
+labels: [bug]
+body:
+  - type: input
+    attributes:
+      label: Verze HEM / HEM version
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Verze Home Assistantu / Home Assistant version
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Co se stalo a co jsi čekal / What happened and what you expected
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Protokol / Logs
+      description: Záznamy ze záložky Protokol nebo z logu Home Assistantu. Odstraň hesla, tokeny a adresy. / Remove passwords, tokens and addresses.

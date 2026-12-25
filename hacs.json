@@ -1,4 +1,6 @@
 {
   "name": "Home Energy Manager by Frymin",
-  "homeassistant": "2026.11.0"
+  "homeassistant": "2026.11.0",
+  "zip_release": true,
+  "filename": "smart_energy.zip"
 }
