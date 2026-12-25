@@ -1,7 +1,7 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.3.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.4.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.3.0";
+import { applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.4.0";
 
 const layout = `
   <style>
@@ -2194,7 +2194,7 @@ class SmartEnergyPanel extends HTMLElement {
     const ev = states[diagnostics.ev]?.attributes ?? {};
     const boiler = states[diagnostics.boiler]?.attributes ?? {};
     const outlets = states[diagnostics.outlets]?.attributes ?? {};
-    this.cockpit.readings = { ev, boiler, states, powerEntities: { thermostat: entities.boiler, climate: entities.vehicle_climate }, chargeProfiles: {
+    this.cockpit.readings = { ev, boiler, outlets, states, powerEntities: { thermostat: entities.boiler, climate: entities.vehicle_climate }, chargeProfiles: {
       available: Boolean(this.entitySettings), pending: this.commandPending,
       message: this.chargeProfileMessage,
     } };

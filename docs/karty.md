@@ -2,7 +2,9 @@
 
 Karty se načtou samy. V úpravách dashboardu zvol **Přidat kartu → Podle karty** a vyhledej **HEM**. V zobrazení typu **Sekce** jim na záložce **Rozvržení** změníš velikost.
 
-Karta má grafické nastavení: nadpis a podle typu tlačítka, údaje a dlaždice, u spotřebičů i výběr spotřebičů, schování v klidu, řazení, počet sloupců a šířku dlaždice.
+Karta má grafické nastavení: nadpis a podle typu tlačítka, údaje a dlaždice, u spotřebičů i záhlaví, výběr a skrytí spotřebičů, schování v klidu, řazení, počet sloupců a šířku dlaždice.
+
+Klepnutí na kartu otevře stejný detail jako v panelu HEM.
 
 Ovládací tlačítka vidí jen správce. Zdroj karty, který jsi dřív přidával ručně v **Nastavení → Panely → Zdroje**, můžeš smazat.
 

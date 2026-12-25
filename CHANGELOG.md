@@ -1,5 +1,21 @@
 # Změny
 
+## 2.4.0
+
+**Schéma toků**
+- Nová položka **Sledované**: součet výkonu a dnešní spotřeby spotřebičů z HEM. **Ostatní** ji už neobsahuje.
+- Tok od měniče nebo ze sítě přes ATS běží i tehdy, když HEM nezná spotřebu celého domu.
+- Popisky pod spodní řadou už nepřetékají.
+
+**Karty na dashboard**
+- Klepnutí otevře **stejný detail jako v panelu HEM**, bez přechodu jinam.
+- Karta Spotřebiče jde **bez záhlaví** a vybrané spotřebiče se dají **nezobrazovat vůbec**.
+
+**Auto**
+- Než vůz potvrdí zapnutí klimatizace, karta píše **Čeká na auto** místo „Vypnutá“.
+
+**Po aktualizaci** restartuj Home Assistant a obnov stránku.
+
 ## 2.3.0
 
 **Karty na dashboard**
