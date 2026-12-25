@@ -3,7 +3,7 @@
 from re import fullmatch
 
 DOMAIN = "smart_energy"
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
@@ -198,12 +198,13 @@ CONTROL_RANGES = {
 
 
 def notify_targets(value):
-    """The phones chosen for a notification, stored as one comma separated text."""
+    """The outputs chosen for a notification, stored as one comma separated text."""
     return [item for item in (value or "").split(",") if item]
 
 
 def valid_notify_targets(value):
-    return all(fullmatch(r"notify\.mobile_app_[a-z0-9_]+", item) is not None for item in notify_targets(value))
+    return all(fullmatch(r"(notify|media_player)\.[a-z0-9_]+", item) is not None and item != "notify.send_message"
+               for item in notify_targets(value))
 
 
 def valid_control_limits(settings):

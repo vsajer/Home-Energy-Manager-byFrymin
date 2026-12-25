@@ -1,6 +1,16 @@
 # Home Energy Manager by Frymin
 
-## Aktualizace na 1.8.0
+## Aktualizace na 1.9.0
+
+- **Oznámení i nahlas:** vedle telefonů jde vybrat reproduktory (přes převod textu na řeč) a ostatní služby a entity `notify`. Noční klid HEM nehlídá.
+- **Protokol:** změny nastavení ukazují jen to, co se změnilo (stará → nová hodnota, pravidla větami), a u povelů automatiky je uvedený důvod.
+- **Karta auta:** větší wallbox s 3D ukazatelem stavu a viditelným nabíjecím kabelem.
+- **Karta spotřebičů:** při větším počtu se roluje uvnitř, odebírající spotřebiče jsou nahoře.
+- **Nastavení:** nabíjení baterie ze sítě, pravidla EV a pravidla ohřevu se sbalují jako ostatní bloky.
+- **Opravy:** okno auta už neukazuje staré ignorované pravidlo; tečky pro přetahování karet neprosvítají přes horní lištu.
+
+Po aktualizaci restartuj Home Assistant a u ručně přidaného zdroje karty změň `?v=` na `1.9.0`.
+## Změny ve verzi 1.8.0
 
 - **Termostat u spotřebiče:** odvlhčovač, zvlhčovač nebo klimatizaci přidáš jako pravidlo („+ Přidat pravidlo → Termostat“). Z přebytku se nastaví jedna cílová hodnota, jinak druhá; otevřené okno nic nepřidává. Při přetížení HEM zařízení vypne a později zase zapne.
 - **Přehled:** schéma s kontaktem relé GRID a s odběry Auto, Bojler a Ostatní, nové karty auta a bojleru s ovládáním, spotřebiče jako čtvrtá karta. Karty jde přetahovat, pořadí se ukládá v prohlížeči.
@@ -121,7 +131,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.8.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.9.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card

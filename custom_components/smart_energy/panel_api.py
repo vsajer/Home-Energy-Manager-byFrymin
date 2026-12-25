@@ -12,6 +12,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dis
 from homeassistant.helpers import entity_registry as er
 
 from .device_rules import DEVICES, valid_device_rules
+from .changes import changed
 from .const import (
     CONTROL_DEFAULTS, CONTROL_RANGES, DEVICE_CONTROLS, DOMAIN, ENTITY_DOMAINS, INDICATOR_OUTLET_RANGES, OPTIONAL_ENTITIES,
     OUTLET_DEFAULTS, OUTLET_RANGES, valid_control_limits,
@@ -262,7 +263,7 @@ async def write_controls(hass, connection, msg):
             controller.apply_controls(settings)
             changes = {key: value for key, value in settings.items() if value != previous[key]}
             if changes:
-                controller.audit.record("settings", "controls_save", details=changes)
+                controller.audit.record("settings", "controls_save", details={"changed": changed(previous, {**previous, **changes})})
         connection.send_result(msg["id"], {"values": _controls(entry), "ranges": CONTROL_RANGES})
 
 
@@ -423,7 +424,8 @@ def write_outlet(hass, connection, msg):
     if hass.config_entries.async_update_entry(entry, options=options):
         entry.runtime_data.apply_outlets(updated)
         action = "outlet_remove" if settings is None else "outlet_edit" if current else "outlet_add"
-        entry.runtime_data.audit.record("settings", action, entity, details=settings)
+        details = {"changed": changed(current, replacement)} if action == "outlet_edit" else settings
+        entry.runtime_data.audit.record("settings", action, entity, details=details)
     connection.send_result(msg["id"], _result(entry))
 
 
@@ -456,10 +458,13 @@ def device_rules(hass, connection, msg):
         if not valid_device_rules(msg["settings"], msg["device"]):
             connection.send_error(msg["id"], "invalid_format", "Zkontroluj pravidla.")
             return
+        difference = changed(saved.get(msg["device"]), msg["settings"])
         saved[msg["device"]] = msg["settings"]
         if hass.config_entries.async_update_entry(entry, options={**entry.options, "device_rules": saved}):
             entry.runtime_data.apply_device_rules()
-            entry.runtime_data.audit.record("settings", "mode_change", details={msg["device"]: msg["settings"]})
+            if difference:
+                entry.runtime_data.audit.record("settings", "rules_save",
+                                                details={"device": msg["device"], "changed": difference})
     connection.send_result(msg["id"], {"rules": saved})
 
 

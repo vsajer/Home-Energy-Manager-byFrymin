@@ -25,6 +25,7 @@ from .manual import manual_service
 from .outlets import Outlet, OutletPlan, START_MARGIN_W, ranked_outlets, shed_choice
 from .appliance_rules import ApplianceRun, DOMAINS, conditions_hold, finite, matches, references
 from .thermostats import boosted, overload_hold, target_call, thermostat_of, window_of, window_open
+from .notify_out import send_notice
 from .sentences import SentenceMemory, sentence_references
 from .priority import PriorityScores, ranking_key
 from .wallbox_notifications import WallboxNotifications
@@ -45,6 +46,7 @@ class EnergyController:
         self.hass = hass
         self.entry = entry
         self.audit = audit
+        self._why = {}  # what the regulator was reacting to, per command, for the log
         self.statistics = statistics
         self.history = history
         self.entities = {role: entry.data.get(role) for role in ENTITY_DOMAINS}
@@ -669,7 +671,9 @@ class EnergyController:
                               details=data, error=str(err) or type(err).__name__)
             return False
         self._errors.pop(key, None)
-        self.audit.record("manual" if context else "automatic", service, entity_id, details=data)
+        reason = None if context else self._why.get(key)
+        self.audit.record("manual" if context else "automatic", service, entity_id,
+                          details={**data, "reason": reason} if reason else data)
         return True
 
     async def run_manual(self, command, value, context, *, mapping=None, notification_plug=None):
@@ -1112,6 +1116,7 @@ class EnergyController:
                 if manual_owned and key == "session" and service == "turn_on" and not self._manual_ev_dispatched:
                     self._manual_ev_dispatched = True
                     self._manual_ev_start = clock
+                self._why[key] = reason or plan.reason
                 await self._call(key, service, **fields)
         grid_w = self._signed_power("grid_power")
         house_w = (data.eps_w if data.source_solar is True else
@@ -1679,23 +1684,17 @@ class EnergyController:
         task.add_done_callback(self._background.discard)
 
     async def _appliance_notice(self, item, message, target=None):
-        for phone in notify_targets(target or self.config["ev_notify_service"]):
-            await self._send_appliance_notice(item, message, phone.partition(".")[2])
+        for output in notify_targets(target or self.config["ev_notify_service"]):
+            await self._send_appliance_notice(item, message, output)
 
-    async def _send_appliance_notice(self, item, message, service):
-        if not service or not self.hass.services.has_service("notify", service):
-            return
+    async def _send_appliance_notice(self, item, message, target):
         try:
             async with asyncio.timeout(8):
-                await self.hass.services.async_call("notify", service, {
-                    "title": (item.automation or {}).get("name") or item.entity,
-                    "message": message,
-                    "data": {"url": "/smart-energy", "clickAction": "/smart-energy"},
-                })
+                await send_notice(self.hass, target, (item.automation or {}).get("name") or item.entity, message,
+                                  {"url": "/smart-energy", "clickAction": "/smart-energy"})
         except (HomeAssistantError, TimeoutError):
             self.audit.record("automatic", "appliance_notification", item.entity,
-                              error="Mobilní notifikaci se nepodařilo odeslat.")
-
+                              error="Oznámení se nepodařilo odeslat.")
     def _plug_on(self, item):
         if not thermostat_of(item.automation):
             return item.on
@@ -1837,6 +1836,7 @@ class EnergyController:
             if chosen:
                 if now - self._outlet_last_command >= 8 and (stops or now - self._last_power_command >= 15):
                     self._outlet_last_command = now
+                    self._why[item.entity] = self._appliance_runs[item.entity].reason
                     await self._apply_appliance_action(item, operation)
                 entity = None
             elif budgeted:
@@ -1844,6 +1844,7 @@ class EnergyController:
         if control and entity and now - self._outlet_last_command >= 8:
             self._outlet_last_command = now
             item = next((outlet for outlet in outlets if outlet.entity == entity), None)
+            self._why[entity] = reason
             applied = (await self._switch_appliance(item, service == "turn_on") if item
                        else await self._call(entity, service, entity=entity))
             if (applied and service == "turn_off" and plan.reason in {"Překročený limit EPS", "Alarm měniče"}
@@ -1995,6 +1996,8 @@ class EnergyController:
         return value if value >= MIN_A else None
 
     async def _set_thermostat(self, wanted):
+        index = self._device_index.get("boiler")
+        self._why["boiler"] = "Pravidlo ohřevu" if index is None else f"Pravidlo {index + 1}"
         """Put a running thermostat into the mode, preset and temperature of the winning rule."""
         state = self._state("boiler")
         attributes = state.attributes
@@ -2054,6 +2057,7 @@ class EnergyController:
             reason = ("Přetížení EPS" if overload else (rule_block.get("name") or "Bojler je blokovaný")
                       if rule_block else "Čekám na volný výkon")
             if control and mode != "off" and self._boiler_pending is None:
+                self._why["boiler"] = reason
                 if await self._call("boiler", "set_hvac_mode", hvac_mode="off"):
                     cause = ("overload" if overload else "rule_stop" if rule_block and rule_block["effect"] == "stop"
                              else "rule_resume" if rule_block else "priority")
@@ -2068,6 +2072,7 @@ class EnergyController:
                         and now - self._last_power_command >= 15):
                     state = self._state("boiler")
                     if self._restore_mode in state.attributes.get("hvac_modes", []):
+                        self._why["boiler"] = "Odběr je stabilní, obnovuji ohřev"
                         await self._call("boiler", "set_hvac_mode", hvac_mode=self._restore_mode)
         elif control and wanted is not None and wanted.run:
             await self._set_thermostat(wanted)

@@ -1,7 +1,7 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=1.8.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=1.9.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceLook, applianceProgram, boilerActionLabels, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=1.8.0";
+import { applianceLook, applianceProgram, boilerActionLabels, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=1.9.0";
 
 const layout = `
   <style>
@@ -111,6 +111,8 @@ const layout = `
     .phone-picker label { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
     .phone-picker input { width:auto; min-height:0; margin:0; }
     .device-rules.absent { display:none; }
+    /* The rule cards fold away like the other settings groups. */
+    .device-rules:is([data-device], [data-fold]) { border:0; padding:0; margin:0; }
     .fixed-rules details { border:1px solid var(--energy-line); border-radius:8px; padding:0 12px; margin-top:8px; }
     .fixed-rules details[open] { padding-bottom:12px; }
     .fixed-rules summary { cursor:pointer; padding:10px 0; }
@@ -482,17 +484,17 @@ const layout = `
         </div>
         <p class="message global-mode-message" role="status"></p>
       </details>
-      <div class="device-rules" data-settings-view="wallbox" data-device="ev"></div>
-      <div class="device-rules" data-settings-view="wallbox">
-        <div class="device-head"><strong>Pravidla nabíjení</strong></div>
+      <div class="device-rules" data-settings-view="wallbox" data-fold>
+        <details class="settings-group"><summary>Pravidla nabíjení</summary>
+        <div class="device-rules" data-device="ev"></div>
         <div class="fixed-rules">
           <details data-rule="solar"><summary><strong>SOLAR</strong> Nabíjí z přebytku FVE</summary><div class="form-grid"></div></details>
           <details data-rule="night"><summary><strong>NT</strong> Nabíjí v nízkém tarifu</summary><div class="form-grid"></div></details>
           <details data-rule="on"><summary><strong>ON</strong> Nabíjí hned, ze sítě jen v nízkém tarifu</summary><div class="form-grid"></div></details>
         </div>
+        </details>
       </div>
       <div class="device-rules" data-settings-view="bojler" data-device="boiler"></div>
-      <div class="device-rules" data-settings-view="bojler" data-rules-for="boiler"></div>
       <div class="device-rules" data-settings-view="solar" data-device="battery"></div>
       <div class="outlets-panel" data-settings-view="spotrebice">
         <div class="form-grid appliance-filters">
@@ -584,7 +586,7 @@ const layout = `
         <form class="tuning-form" hidden>
           <div class="tuning-fields"></div>
           <p class="hint" data-settings-view="solar wallbox bojler">Původní automatizace mohou ovládat stejné entity. Ruční povely jsou dostupné při vypnutém automatickém řízení daného zařízení v tomto regulátoru.</p>
-          <p class="hint" data-settings-view="wallbox">Oznámení: vyber telefon s aplikací Home Assistant. Tlačítka platí 10 minut a pouze pro stejné připojení auta.</p>
+          <p class="hint" data-settings-view="wallbox">Oznámení: vyber telefony, reproduktory nebo jiné výstupy. Tlačítka umí jen telefon s aplikací Home Assistant, platí 10 minut a pouze pro stejné připojení auta.</p>
           <p class="hint" data-settings-view="solar wallbox bojler">Změny se ukládají samy.</p>
         </form>
         <p class="message tuning-message" role="status"></p>
@@ -733,7 +735,7 @@ const settingGroups = [
   }, "wallbox"],
   ["Statistika nabíjení", {}, "wallbox"],
   ["Oznámení", {
-    ev_notify_service: "Telefony",
+    ev_notify_service: "Kam oznamovat",
     ev_notify_connected: "Připojení auta", ev_notify_session: "Začátek a konec nabíjení",
     ev_notify_preheat: "Začátek a konec předehřevu", ev_notify_protection: "Porucha nebo omezení měniče",
     ev_notify_actions: "Tlačítka pro volbu režimu při připojení",
@@ -807,7 +809,9 @@ const auditActions = {
   mode_change: "Změna režimu", departure_start: "Povolena příprava před jízdou",
   departure_cancel: "Zrušeno povolení odběru", departure_finished: "Příprava před jízdou ukončena",
   departure_skipped: "Příprava přeskočena kvůli stavu wallboxu", outlet_restart_blocked: "Automatický návrat zásuvky blokován",
+  rules_save: "Změna pravidel", appliance_notification: "Oznámení", wallbox_notification: "Oznámení",
 };
+const auditDevices = { ev: "Auto", boiler: "Bojler", battery: "Domácí baterie" };
 const auditOrigins = { automatic: "Automatika", manual: "Ruční povel", settings: "Nastavení" };
 const auditKeys = {
   priority_solar_delay_s: "Doba stabilního přebytku (s)",
@@ -820,7 +824,36 @@ const auditKeys = {
   restart_after_overload: "Automatický návrat po odstavení",
   ev_indicator_w: "Wallbox · rozsvícení od (W)", boiler_indicator_w: "Bojler · rozsvícení od (W)",
   indicator_w: "Práh rozsvícení (W)", indicator_hold_s: "Dosvit po vypnutí (s)",
+  reason: "Důvod", device: "Zařízení", sentences: "Pravidla", override: "Ruční volba", mode: "Režim",
+  protection_only: "Jen ochrana", name: "Název", room: "Místnost", icon: "Ikona", solar_only: "Jen ze soláru",
+  max_on_s: "Max. doba běhu (s)", power_states: "Stavy podle příkonu", thermostat: "Termostat",
+  thermostat_normal: "Termostat · jinak", thermostat_boost: "Termostat · z přebytku", thermostat_window: "Čidlo okna",
+  battery: "Domácí baterie", boiler: "Bojler", ev: "Auto", rules: "Starší pravidla", blocks: "Blokace",
+  ev_solar: "SOLAR", ev_night: "NT",
 };
+// Turns stored log details, also nested ones, into readable Czech parts.
+function auditValue(key, value) {
+  if (value == null || value === "") return "—";
+  if (key === "role") return inputRoles[value] ?? value;
+  if (key === "device") return auditDevices[value] ?? value;
+  if (typeof value === "boolean") return value ? "Ano" : "Ne";
+  if (key === "sentences") {
+    const verbs = { on: "Zapni", off: "Vypni" };
+    return value.length ? value.map((rule, index) => describeRule(rule, index, verbs)).join(" ") : "bez pravidel";
+  }
+  if (Array.isArray(value)) return value.length ? value.map((entry) => auditValue("", entry)).join(", ") : "—";
+  if (typeof value === "object") return "{ " + auditLines(value).join(", ") + " }";
+  return value;
+}
+
+function auditLines(details) {
+  return Object.entries(details ?? {}).filter(([, value]) => value != null).flatMap(([key, value]) =>
+    key === "changed"
+      ? Object.entries(value).map(([name, [before, after]]) => (auditKeys[name] ?? name) + ": "
+        + (name === "sentences" ? auditValue(name, after ?? []) : auditValue(name, before) + " → " + auditValue(name, after)))
+      : [(auditKeys[key] ?? key) + " – " + auditValue(key, value)]);
+}
+
 const dateFormat = new Intl.DateTimeFormat("cs-CZ", { dateStyle: "short", timeStyle: "medium" });
 
 function entityMatches(id, name, query) {
@@ -1070,8 +1103,7 @@ class SmartEnergyPanel extends HTMLElement {
     this.form.addEventListener("change", () => this.updateFormHead());
     this.runtimes = new Map();
     this.applianceEditor.getPhones = () => ({
-      all: Object.keys(this.currentHass?.services?.notify ?? {})
-        .filter((name) => name.startsWith("mobile_app_")).map((name) => "notify." + name),
+      all: outputTargets(this.currentHass),
       preferred: this.phone ?? "",
     });
     this.form.addEventListener("appliance-type", (event) => { this.controls.watts.value = event.detail; });
@@ -1393,8 +1425,7 @@ class SmartEnergyPanel extends HTMLElement {
         if (key === "ev_notify_service") {
           const row = Object.assign(document.createElement("div"), { className: "form-row" });
           const hidden = Object.assign(document.createElement("input"), { type: "hidden", name: key, value });
-          const targets = Object.keys(this.currentHass?.services?.notify ?? {})
-            .filter((name) => name.startsWith("mobile_app_")).map((name) => "notify." + name);
+          const targets = outputTargets(this.currentHass);
           row.append(Object.assign(document.createElement("span"), { textContent: caption }),
             phonePicker(targets, value, (chosen) => { hidden.value = chosen; }), hidden);
           fields.append(row);
@@ -1664,7 +1695,8 @@ class SmartEnergyPanel extends HTMLElement {
     }
     for (const box of root.querySelectorAll(".detail-rules")) {
       const device = box.dataset.rules;
-      const rules = this.detailRules?.[device]?.sentences ?? [];
+      // The charger has the fixed SOLAR and NT rules; sentences stored for it earlier are ignored.
+      const rules = device === "ev" ? [] : this.detailRules?.[device]?.sentences ?? [];
       const winner = device === "battery" ? ev.battery_charge?.rule_index : device === "ev" ? ev.rule_index : boiler.rule_index;
       const verbs = device === "boiler" ? { on: "Ohřívej", off: "Neohřívej" } : { on: "Nabíjej", off: "Nenabíjej" };
       const lines = rules.map((rule, index) => [describeRule(rule, index, verbs), winner === index]);
@@ -2495,9 +2527,7 @@ class SmartEnergyPanel extends HTMLElement {
         id.textContent = item.entity;
         entity.append(id);
       }
-      const details = Object.entries(item.details ?? {}).filter(([, value]) => value != null).map(([key, value]) =>
-        (auditKeys[key] ?? key) + " – " + (key === "role" ? (inputRoles[value] ?? value)
-          : typeof value === "boolean" ? (value ? "Ano" : "Ne") : value));
+      const details = auditLines(item.details);
       const outcome = item.error ? "Chyba · " + item.error : item.origin === "settings" ? "Uloženo" : "Povel přijat";
       const cell = row.insertCell();
       cell.className = item.error ? "log-details error" : "log-details";
@@ -2607,11 +2637,16 @@ class SmartEnergyPanel extends HTMLElement {
     const box = element("div", "appliance-sentences");
     const message = element("p", "message");
     message.setAttribute("role", "status");
-    // The car and the boiler keep their rules in a card of their own.
-    const separate = this.shadowRoot.querySelector(`[data-rules-for="${device}"]`);
-    separate?.replaceChildren(element("div", "device-head", ""), box);
-    separate?.firstChild.append(element("strong", "", "Pravidla ohřevu"));
-    root.replaceChildren(head, ...(ev || separate ? [] : [box]), message);
+    // The car keeps only its switch here, inside the fold of its fixed rules.
+    if (ev) {
+      root.replaceChildren(head, message);
+    } else {
+      const fold = element("details", "settings-group");
+      fold.open = root.querySelector("details.settings-group")?.open ?? false;
+      fold.append(element("summary", "", battery ? title.firstChild.textContent : "Pravidla ohřevu"), head, box, message);
+      title.firstChild.remove();
+      root.replaceChildren(fold);
+    }
     card.verbs = ev || battery ? { on: "Nabíjej", off: "Nenabíjej" } : { on: "Ohřívej", off: "Neohřívej" };
     card.model = { sentences: structuredClone(saved.sentences ?? []), rules: [] };
     card.override = saved.override ?? null;
@@ -2680,8 +2715,7 @@ class SmartEnergyPanel extends HTMLElement {
     }
     for (const type of ["input", "change", "click"]) box.addEventListener(type, later);
     const editor = new SentenceEditor(box, () => Object.keys(this.currentHass?.states ?? {}).sort(),
-      () => ({ all: Object.keys(this.currentHass?.services?.notify ?? {})
-        .filter((name) => name.startsWith("mobile_app_")).map((name) => "notify." + name), preferred: this.phone ?? "" }),
+      () => ({ all: outputTargets(this.currentHass), preferred: this.phone ?? "" }),
       { verbs: card.verbs,
         sources: battery ? ["low", "high", "any"] : undefined,
         // A bare relay has no water temperature and no modes to choose.

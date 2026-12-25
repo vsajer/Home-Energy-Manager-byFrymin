@@ -152,11 +152,29 @@ const aloneTexts = { monitor: "Jen sledovat, HEM zařízení nespíná.", manual
 
 const span = (minutes) => minutes % 60 ? minutes + " min" : minutes / 60 + " h";
 
-const phoneName = (service) => service.replace(/^notify\.mobile_app_/, "").replaceAll("_", " ");
+// Names of speakers and notify entities, filled when the outputs are listed.
+const outputNames = new Map();
+const phoneName = (service) => outputNames.get(service)
+  ?? service.replace(/^(notify|media_player)\.(mobile_app_)?/, "").replaceAll("_", " ");
+
+// Everything a notice can go to: phones, other notify services and entities, and speakers.
+export function outputTargets(hass) {
+  const states = hass?.states ?? {};
+  const targets = Object.keys(hass?.services?.notify ?? {})
+    .filter((name) => !["notify", "send_message"].includes(name)).map((name) => "notify." + name);
+  const voice = Object.keys(states).some((id) => id.startsWith("tts."));
+  for (const [id, state] of Object.entries(states)) {
+    const speaker = voice && id.startsWith("media_player.") && (state.attributes.supported_features & 512) !== 0;
+    if (!speaker && !id.startsWith("notify.")) continue;
+    outputNames.set(id, (speaker ? "🔊 " : "") + (state.attributes.friendly_name ?? id.split(".")[1].replaceAll("_", " ")));
+    if (!targets.includes(id)) targets.push(id);
+  }
+  return targets;
+}
 const phoneList = (value) => (value ?? "").split(",").filter(Boolean);
 const phoneNames = (value) => phoneList(value).map(phoneName).join(", ");
 
-// One checkbox for every phone; the choice is kept as comma separated service names.
+// One checkbox for every output; the choice is kept as comma separated names.
 export function phonePicker(all, value, change) {
   const box = document.createElement("span");
   box.className = "phone-picker";
@@ -182,7 +200,7 @@ export function describeRule(rule, index, verbs = { on: "Zapni", off: "Vypni" })
   const end = { minutes: "uplyne " + rule.until_value + " min", time: "bude " + rule.until_value,
     car: "auto má " + rule.until_value + " %", temp: "voda má " + rule.until_value + " °C", soc: "baterie má " + rule.until_value + " %" }[until] ?? untilLabels[until];
   if (rule.action === "notify") {
-    return "Pravidlo " + (index + 1) + ": Pošli oznámení „" + (rule.text ?? "") + "“" + (rule.to ? " na " + (phoneList(rule.to).length > 1 ? "telefony " : "telefon ") + phoneNames(rule.to) : "") + (conditions ? ", když " + conditions : "")
+    return "Pravidlo " + (index + 1) + ": Pošli oznámení „" + (rule.text ?? "") + "“" + (rule.to ? " na: " + phoneNames(rule.to) : "") + (conditions ? ", když " + conditions : "")
       + (rule.hold ? " aspoň " + span(rule.hold) : "") + (rule.after_w ? " po předchozím provozu" : "") + (rule.repeat ? ", opakuj po " + span(rule.repeat) : "")
       + "." + (rule.paused ? " (pozastaveno)" : "");
   }
@@ -549,8 +567,8 @@ export class SentenceEditor {
       }
       if (!rule.to && !preferred) {
         line.append(create("span", { className: "hint", textContent: all.length
-          ? "Vyber telefon, jinak se nic nepošle."
-          : "Home Assistant nemá žádný telefon s mobilní aplikací, nic se nepošle." }));
+          ? "Vyber, kam oznámit, jinak se nic nepošle."
+          : "Home Assistant nemá žádný výstup pro oznámení, nic se nepošle." }));
       }
       target = [line];
     }

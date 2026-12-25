@@ -6,6 +6,7 @@ from time import monotonic
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import notify_targets
+from .notify_out import send_notice
 
 
 PROFILES = {"manual": "Manuál", "solar": "Povolit SOLAR", "night": "Povolit NT"}
@@ -80,17 +81,15 @@ class WallboxNotifications:
             await self._send(CONFIRMATIONS[profile])
 
     async def _send(self, message, *, choices=()):
-        for phone in notify_targets(self.controller.config["ev_notify_service"]):
-            await self._send_to(phone.partition(".")[2], message, choices)
+        for output in notify_targets(self.controller.config["ev_notify_service"]):
+            await self._send_to(output, message, choices)
 
-    async def _send_to(self, service, message, choices):
-        if not service.startswith("mobile_app_") or not self.hass.services.has_service("notify", service):
-            return
+    async def _send_to(self, target, message, choices):
         data = {"url": "/smart-energy", "clickAction": "/smart-energy"}
         if choices:
             data["actions"] = choices
             data["tag"] = "hem-wallbox-plug"
         try:
-            await self.hass.services.async_call("notify", service, {"title": "HEM · Wallbox", "message": message, "data": data})
+            await send_notice(self.hass, target, "HEM · Wallbox", message, data)
         except HomeAssistantError:
-            self.controller.audit.record("automatic", "wallbox_notification", error="Mobilní notifikaci se nepodařilo odeslat.")
+            self.controller.audit.record("automatic", "wallbox_notification", error="Oznámení se nepodařilo odeslat.")

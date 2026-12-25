@@ -1,4 +1,4 @@
-import { describeRule } from "./appliance-editor.js?v=1.8.0";
+import { describeRule } from "./appliance-editor.js?v=1.9.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -529,7 +529,10 @@ class SmartEnergyVehicle extends HTMLElement {
         border:1px solid #456581; box-shadow:inset 0 0 22px #09131fb0; }
       .vehicle-card { min-height:365px; }
       .car-art { display:block; width:100%; min-height:115px; max-height:185px; }
-      .cable { fill:none; stroke:#78d5ff; stroke-width:4; stroke-linecap:round;
+      .cable-rest { fill:none; stroke:#5f86a6; stroke-width:5; stroke-linecap:round; }
+      .cable-rest-plug { fill:#d2f3ff; stroke:#2f789c; }
+      .garage[data-connected] .cable-rest, .garage[data-connected] .cable-rest-plug { display:none; }
+      .cable { fill:none; stroke:#78d5ff; stroke-width:5; stroke-linecap:round;
         stroke-dasharray:1; stroke-dashoffset:1; opacity:0;
         transition:stroke-dashoffset .6s ease, opacity .3s ease; }
       .garage[data-connected] .cable { opacity:1; stroke-dashoffset:0; }
@@ -562,7 +565,7 @@ class SmartEnergyVehicle extends HTMLElement {
       .charge-profiles .card-button { min-height:32px; padding-inline:11px; }
       .profile-status { flex-basis:100%; margin:0; color:#c1d9e8; font-size:11px; }
       .profile-status:empty { display:none; }
-      .station-screen { fill:#d8f6ff; font-size:8px; font-weight:700; font-variant-numeric:tabular-nums; }
+      .station-screen { fill:#d8f6ff; font-size:12px; font-weight:700; font-variant-numeric:tabular-nums; }
       .station-led { fill:#9aaebd; }
       .garage[data-station="connected"] .station-led { fill:#76dbfc; }
       .garage[data-station="charging"] .station-led { fill:#c4fa8c; filter:drop-shadow(0 0 2px #c4fa8c); }
@@ -582,15 +585,19 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="215" cy="129" rx="136" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.8.0" x="77" y="24" width="270" height="106"/>
-          <rect x="17" y="24" width="38" height="59" rx="9" fill="#111e2c" opacity=".8"/>
-          <rect x="14" y="21" width="38" height="59" rx="9" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".6"/>
-          <rect x="17" y="29" width="32" height="26" rx="4" fill="#101c2a"/>
-          <text class="station-screen" x="33" y="46" text-anchor="middle" data-field="station-power"></text>
-          <circle class="station-led" cx="33" cy="33" r="1.7"/>
-          <circle cx="33" cy="68" r="3" fill="#82d8ff"/>
-          <path class="cable" pathLength="1" d="M33 76 C33 127 85 126 86 103 S87 68 117 68"/>
-          <path class="charge" d="M33 76 C33 127 85 126 86 103 S87 68 117 68"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.9.0" x="77" y="24" width="270" height="106"/>
+          <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
+          <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
+          <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
+          <rect x="14" y="23" width="48" height="38" rx="6" fill="#101c2a" stroke="#05101b" stroke-width="2"/>
+          <text class="station-screen" x="38" y="47" text-anchor="middle" data-field="station-power"></text>
+          <rect x="18" y="73" width="40" height="16" rx="5" fill="#06101b"/>
+          <rect class="station-led" x="20" y="73" width="36" height="12" rx="4"/>
+          <rect x="23" y="74.5" width="30" height="3.5" rx="1.75" fill="#fff" opacity=".45"/>
+          <path class="cable-rest" d="M30 108 C24 146 76 146 72 110 C71 98 66 94 68 86"/>
+          <rect class="cable-rest-plug" x="63" y="70" width="10" height="18" rx="4"/>
+          <path class="cable" pathLength="1" d="M38 108 C38 144 94 140 96 106 S98 68 117 68"/>
+          <path class="charge" d="M38 108 C38 144 94 140 96 106 S98 68 117 68"/>
           <g class="plug">
             <circle class="port" cx="119" cy="68" r="4" fill="#17344b" stroke="#abdafa"/>
             <path d="M111 65h9v6h-9z" fill="#d2f3ff" stroke="#2f789c"/>
@@ -835,7 +842,7 @@ class SmartEnergyCockpit extends HTMLElement {
         background:none; color:#9db8d0; font:13px/1 sans-serif; cursor:grab; touch-action:none; opacity:.6; }
       .grip:hover, .grip:focus-visible { opacity:1; }
       .grip:active { cursor:grabbing; }
-      .layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; grid-auto-rows:1fr; align-items:stretch; }
+      .layout { isolation:isolate; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; grid-auto-rows:1fr; align-items:stretch; }
       ::slotted(*) { height:100%; margin:0 !important; }
       @container (max-width:620px) { .layout { grid-template-columns:minmax(0,1fr); } }
       </style><div class="layout">
@@ -1167,6 +1174,11 @@ class SmartEnergyAppliances extends HTMLElement {
         :host([slot]) .card > header { display:none; }
         :host([slot]) .tile { min-height:72px; padding:5px 3px; gap:3px; }
         :host([slot]) ul { gap:6px; }
+        /* The other cards give the height; more appliances than fit are scrolled, the drawing ones first. */
+        :host([slot]) .card { position:relative; min-height:300px; }
+        :host([slot]) ul { position:absolute; inset:10px; overflow-y:auto; align-content:start; overscroll-behavior:contain;
+          scrollbar-width:thin; scrollbar-color:#456581 transparent; }
+        :host([slot]) li:has([data-drawing]) { order:-1; }
         ul { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,90px),1fr));
           gap:8px; list-style:none; margin:0; padding:0; }
         li { min-width:0; }
