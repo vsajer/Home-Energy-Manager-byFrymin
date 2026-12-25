@@ -5,6 +5,7 @@ from math import isfinite
 from re import fullmatch
 
 from .sentences import SentenceMemory, sentence_references, valid_sentences
+from .thermostats import valid_thermostat
 
 DOMAINS = {"switch", "climate", "humidifier", "fan", "light"}
 ACTIONS = {"on", "off", "preset", "timer", "finish", "restart", "follow", "notify"}
@@ -60,6 +61,7 @@ def validate_automation(value, entity):
     require(number(value.get("service_hours", 0), 1000000))
     require(type(value.get("solar_only", True)) is bool)
     require(value.get("override") in {None, "on", "off"})
+    require(valid_thermostat(value))
     require(value.get("overload", "normal") in {"first", "normal", "never"})
     require(isinstance(value.get("kind", ""), str) and len(value.get("kind", "")) <= 20)
     require(value.get("hours_source", "on") in {"on", "power"})

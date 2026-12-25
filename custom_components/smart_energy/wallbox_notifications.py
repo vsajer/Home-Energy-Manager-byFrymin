@@ -10,7 +10,7 @@ from .const import notify_targets
 
 PROFILES = {"manual": "Manuál", "solar": "Povolit SOLAR", "night": "Povolit NT"}
 ACTION_LIFETIME = 600
-CONFIRMATIONS = {"manual": "Manuál nastaven.", "solar": "Solár povolen.", "night": "NT povolen."}
+CONFIRMATIONS = {"manual": "Manuál nastaven.", "solar": "SOLAR povolen.", "night": "NT povolen."}
 
 
 class WallboxNotifications:
@@ -41,7 +41,7 @@ class WallboxNotifications:
                     action = f"HEM_{token}_{profile}"
                     self._actions[action] = (profile, now + ACTION_LIFETIME, (plug.entity_id, plug.last_changed), config["ev_notify_service"])
                     choices.append({"action": action, "title": label, "authenticationRequired": True})
-            selected = {"solar": "Solár", "night": "NT", "departure": "Předehřev", "waiting": "Čeká", "manual": "Manuál"}
+            selected = {"solar": "SOLAR", "night": "NT", "departure": "Předehřev", "waiting": "Čeká", "manual": "Manuál"}
             await self._send(f"Auto připojeno. Režim: {selected.get(mode, 'Čeká')}.", choices=choices)
         for key, started, ended in (
             ("session", "Nabíjení auta začalo.", "Nabíjení auta skončilo."),

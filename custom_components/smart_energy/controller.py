@@ -24,6 +24,7 @@ from .indicator import Indicator
 from .manual import manual_service
 from .outlets import Outlet, OutletPlan, START_MARGIN_W, ranked_outlets, shed_choice
 from .appliance_rules import ApplianceRun, DOMAINS, conditions_hold, finite, matches, references
+from .thermostats import boosted, overload_hold, target_call, thermostat_of, window_of, window_open
 from .sentences import SentenceMemory, sentence_references
 from .priority import PriorityScores, ranking_key
 from .wallbox_notifications import WallboxNotifications
@@ -58,6 +59,7 @@ class EnergyController:
         self._notifications = WallboxNotifications(self)
         self._device_memory = {"ev": SentenceMemory(), "boiler": SentenceMemory(), "battery": SentenceMemory()}
         self._device_index = {}
+        self._thermostat_holds = {}
         self._ev_forced = None
         self._ev_stop = False
         self._outlet_generation = 0
@@ -279,6 +281,8 @@ class EnergyController:
             watched.update(sentence_references(saved.get("sentences", [])))
         watched.update(item["entity"] for item in self.outlet_settings)
         watched.update(item["power_sensor"] for item in self.outlet_settings if item.get("power_sensor"))
+        watched.update(filter(None, (part(item.get("automation")) for item in self.outlet_settings
+                                     for part in (thermostat_of, window_of))))
         for item in self.outlet_settings:
             watched.update(references(item.get("automation") or {}))
         self._unsubscribe_states = async_track_state_change_event(self.hass, watched, self._request)
@@ -1134,6 +1138,8 @@ class EnergyController:
             "vehicle_target_soc": self.target_soc(),
             "solar_enabled": self.ev_mode("solar"),
             "night_enabled": self.ev_mode("night"),
+            "ev_override": self.entry.options.get("device_rules", {}).get("ev", {}).get("override"),
+            "boiler_override": self.entry.options.get("device_rules", {}).get("boiler", {}).get("override"),
             "vehicle_battery_capacity_kwh": self.config["vehicle_battery_capacity_kwh"],
             "inverter_alarm": inverter_alarm,
             "inverter_alarm_status": alarm,
@@ -1147,6 +1153,7 @@ class EnergyController:
                                          and self.entities["source"] and self.source_ready()),
             "ats_has_relay": bool(self.entities["source"]),
             "ats_relay_online": self._flag("source") is not None,
+            "grid_relay_on": self._flag("source"),
             "power_sensor": self.entities["ev_power"],
             "ats_confirmed": bool(self.entities["ats_feedback"] and self.source_ready()),
             "ats_house_source": None if ats_house_position is None else (
@@ -1320,6 +1327,11 @@ class EnergyController:
         for item in self.outlet_settings:
             state = self.hass.states.get(item["entity"])
             on = None if state is None or state.state in {"unknown", "unavailable"} else state.state != "off"
+            thermostat = thermostat_of(item.get("automation"))
+            if thermostat:
+                # For HEM such an appliance is "on" while its thermostat aims at the surplus value.
+                state = self.hass.states.get(thermostat)
+                on = boosted(thermostat, state, item["automation"])
             if item["entity"] == self.entities["boiler"]:
                 item = {**item, "power_sensor": item.get("power_sensor") or self.entities["boiler_power"],
                         "enabled": False}
@@ -1333,7 +1345,8 @@ class EnergyController:
                 # ON/OFF from the list: the budget plan must not switch it, protections still do.
                 automation = {**automation, "mode": "rules"}
                 item = {**item, "enabled": True, "protection_only": False, "automation": automation}
-            blocked = bool(automation.get("blocks") and self._appliance_blocks(automation, local_now))
+            blocked = bool(automation.get("blocks") and self._appliance_blocks(automation, local_now)
+                           or self._window_open(automation))
             age = (now - state.last_changed).total_seconds() if state else 0
             meter = item.get("power_sensor")
             meter_state = self.hass.states.get(meter) if meter else None
@@ -1683,6 +1696,60 @@ class EnergyController:
             self.audit.record("automatic", "appliance_notification", item.entity,
                               error="Mobilní notifikaci se nepodařilo odeslat.")
 
+    def _plug_on(self, item):
+        if not thermostat_of(item.automation):
+            return item.on
+        state = self.hass.states.get(item.entity)
+        return None if state is None or state.state in {"unknown", "unavailable"} else state.state != "off"
+
+    def _window_open(self, automation):
+        window = window_of(automation)
+        return bool(window) and window_open(self.hass.states.get(window))
+
+    async def _switch_appliance(self, item, desired, *, context=None):
+        """Switch the plug, or set the thermostat of an appliance that has one."""
+        thermostat = thermostat_of(item.automation)
+        if not thermostat:
+            return await self._call(item.entity, "turn_on" if desired else "turn_off",
+                                    entity=item.entity, context=context)
+        if desired and self._window_open(item.automation):
+            return False
+        service, data = target_call(thermostat, item.automation, desired)
+        return await self._call(item.entity, service, entity=thermostat, context=context, **data)
+
+    async def _guard_thermostats(self, outlets, eps_w):
+        """OFF and an overload switch the thermostat off; it comes back once neither holds."""
+        paused = set(self.entry.options.get("paused_thermostats", []))
+        changed = set(paused)
+        clock = monotonic()
+        for item in outlets:
+            thermostat = thermostat_of(item.automation)
+            state = self.hass.states.get(thermostat) if thermostat else None
+            if item.priority == 3 or (item.automation or {}).get("mode") == "monitor":
+                continue
+            if state is None or state.state in {"unknown", "unavailable"}:
+                continue
+            held, clear_since = self._thermostat_holds.get(item.entity, (False, None))
+            drawing = item.measured_w is not None and item.measured_w > max(10, item.indicator_w)
+            held, clear_since = overload_hold(
+                held, drawing and item.automation.get("overload") != "never", eps_w,
+                self.config["inverter_limit_w"], item.watts, clear_since, clock, self.config["eps_recovery_s"])
+            self._thermostat_holds[item.entity] = (held, clear_since)
+            if held or item.automation.get("override") == "off":
+                if state.state != "off" and await self._call(item.entity, "turn_off", entity=thermostat):
+                    changed.add(thermostat)
+            elif self._window_open(item.automation):
+                # An open window takes the surplus value back and switches nothing on.
+                if boosted(thermostat, state, item.automation):
+                    await self._switch_appliance(item, False)
+            elif thermostat in changed:
+                # Only what HEM switched off is switched on again.
+                if state.state != "off" or await self._call(item.entity, "turn_on", entity=thermostat):
+                    changed.discard(thermostat)
+        if changed != paused:
+            self.hass.config_entries.async_update_entry(
+                self.entry, options={**self.entry.options, "paused_thermostats": sorted(changed)})
+
     async def _apply_appliance_action(self, item, operation, *, context=None):
         kind, action, running, _deadline = operation
         run = self._appliance_runs.setdefault(item.entity, ApplianceRun())
@@ -1722,9 +1789,7 @@ class EnergyController:
             if kind == "restart" and item.on is not True:
                 run.pending = None
                 return True
-            applied = item.on == desired or await self._call(
-                key, "turn_on" if desired else "turn_off", entity=key, context=context,
-            )
+            applied = item.on == desired or await self._switch_appliance(item, desired, context=context)
             if applied and desired and seconds:
                 if run.expires is None or not item.on or running == "replace":
                     run.expires = clock + seconds
@@ -1762,6 +1827,8 @@ class EnergyController:
         else:
             entity, service = plan.turn_on, "turn_on"
         control = self.active and self.config["control_outlets"]
+        if control:
+            await self._guard_thermostats(outlets, self._eps())
         if candidate and not plan.turn_off:
             item, operation = candidate
             legacy = next((outlet for outlet in outlets if outlet.entity == entity), None)
@@ -1776,10 +1843,12 @@ class EnergyController:
                 self._appliance_runs[item.entity].reason = reason
         if control and entity and now - self._outlet_last_command >= 8:
             self._outlet_last_command = now
-            applied = await self._call(entity, service, entity=entity)
             item = next((outlet for outlet in outlets if outlet.entity == entity), None)
+            applied = (await self._switch_appliance(item, service == "turn_on") if item
+                       else await self._call(entity, service, entity=entity))
             if (applied and service == "turn_off" and plan.reason in {"Překročený limit EPS", "Alarm měniče"}
                     and item and (item.protection_only or not item.restart_after_overload)
+                    and not thermostat_of(item.automation)
                     and any(option["entity"] == entity and option["enabled"] for option in self.outlet_settings)):
                 blocked = {*self.entry.options.get("outlet_restart_blocked", []), entity}
                 self.hass.config_entries.async_update_entry(
@@ -1787,6 +1856,8 @@ class EnergyController:
                 )
                 self.audit.record("automatic", "outlet_restart_blocked", entity, details={"reason": plan.reason})
 
+        # What is shown and counted is the plug itself, also when HEM steers its thermostat.
+        plugged = {item.entity: self._plug_on(item) for item in outlets}
         runtimes = {}
         if self.history:
             stamp = dt_util.utcnow()
@@ -1794,11 +1865,11 @@ class EnergyController:
                 config = item.automation or {}
                 watts = item.measured_w if item.measured_w is not None else item.last_measured_w
                 active = (watts is not None and watts > config.get("hours_w", 10)
-                          if config.get("hours_source") == "power" else item.on is True)
+                          if config.get("hours_source") == "power" else plugged[item.entity] is True)
                 runtimes[item.entity] = round(self.history.runtime(item.entity, stamp, active))
             self.history.save_later(stamp)
         self._publish("outlets", {
-            "state": sum(item.on is True for item in outlets),
+            "state": sum(value is True for value in plugged.values()),
             "control_enabled": control,
             "reason": reason if outlets else "V nastavení přidej první zásuvku",
             "outlets": [{
@@ -1813,16 +1884,16 @@ class EnergyController:
                 "remaining_s": self._appliance_remaining(item.entity, now),
                 "last_measured_w": item.last_measured_w, "power_age_s": round(item.power_age_s) if item.power_age_s is not None else None,
                 "meter_status": item.meter_status,
-                "enabled": item.enabled and item.priority != 3, "on": item.on, "target_on": item.entity in plan.targets,
+                "enabled": item.enabled and item.priority != 3, "on": plugged[item.entity], "target_on": item.entity in plan.targets,
                 "always_on": item.priority == 3,
                 "protection_only": item.enabled and item.priority != 3 and item.protection_only,
                 "decision": reason if item.entity in (plan.turn_off, plan.turn_on) else None,
                 "statistics": None if item.entity == self.entities["boiler"] else self._statistics(item.entity, item.measured_w, (
-                    False if item.on is False else
+                    False if plugged[item.entity] is False else
                     item.measured_w >= max(1, item.indicator_w) if item.measured_w is not None else None
                 )),
                 "restart_blocked": item.restart_blocked,
-                "indicator": self._indicator(item.entity, item.measured_w, item.on, item.indicator_w, item.indicator_hold_s),
+                "indicator": self._indicator(item.entity, item.measured_w, plugged[item.entity], item.indicator_w, item.indicator_hold_s),
                 "error": self._errors.get(item.entity),
             } for item in outlets],
         })

@@ -146,9 +146,9 @@ function describeCondition(item) {
   return spec.label + " " + operatorLabels[item.op] + " " + item.value + " " + spec.unit;
 }
 
-const aloneActions = { monitor: "Jen sledovat", manual: "Ručně", protection: "Jen ochrana EPS" };
+const aloneActions = { monitor: "Jen sledovat", manual: "Ručně", protection: "Jen ochrana měniče" };
 const aloneTexts = { monitor: "Jen sledovat, HEM zařízení nespíná.", manual: "Ručně, spínáš sám, automaticky se nic neděje.",
-  protection: "Jen ochrana EPS, HEM ho jen vypne při přetížení." };
+  protection: "Jen ochrana měniče, HEM ho jen vypne při přetížení." };
 
 const span = (minutes) => minutes % 60 ? minutes + " min" : minutes / 60 + " h";
 
@@ -332,6 +332,7 @@ export class SentenceEditor {
   load(model) {
     this.model = model;
     this.open.clear();
+    this.thermostatDraft = false;
     this.savedMode = null;
     this.draw();
   }
@@ -402,7 +403,88 @@ export class SentenceEditor {
       : this.savedMode === "solar" ? "Teď se spíná podle přebytků FVE. Přidáním pravidla to nahradíš."
       : "Bez pravidla HEM zařízení nespíná." });
     if (this.device && !rules.length) hint.textContent = this.device.empty;
-    this.box.replaceChildren(entities, hint, ...rules.map((rule, index) => this.rule(rule, index)), add);
+    this.box.replaceChildren(entities, hint, ...rules.map((rule, index) => this.rule(rule, index)),
+      ...(this.overload?.thermostat || this.thermostatDraft ? [this.thermostatRule(this.overload, rules.length)] : []),
+      ...(this.overload ? [this.overloadRule(this.overload)] : []), add);
+  }
+
+  // With its own thermostat the plug is left alone and HEM only moves the target value.
+  thermostatRule(model, position) {
+    const states = this.getStates?.() ?? {};
+    const item = create("details", { className: "sentence-rule", open: Boolean(this.thermostatOpen) });
+    const summary = create("summary");
+    const name = (id) => states[id]?.attributes.friendly_name ?? id;
+    const describe = () => {
+      summary.textContent = "Pravidlo " + (position + 1) + ": " + (!model.thermostat ? "Termostat – vyber entitu."
+        : "Termostat " + name(model.thermostat) + ": z přebytku " + (model.thermostat_boost ?? "?")
+          + ", jinak " + (model.thermostat_normal ?? "?")
+          + (model.thermostat_window ? ", při otevřeném okně nic nepřidává." : "."));
+    };
+    describe();
+    item.addEventListener("toggle", () => { this.thermostatOpen = item.open; });
+    const entities = (label, none, key, domains) => {
+      const ids = this.getEntities().filter((id) => domains.includes(id.split(".")[0]));
+      if (model[key] && !ids.includes(model[key])) ids.unshift(model[key]);
+      const choices = { "": none, ...Object.fromEntries(ids.map((id) => [id, name(id) + " (" + id + ")"])) };
+      return this.select(label, choices, model[key] ?? "", () => {});
+    };
+    const thermostat = entities("Termostat", "nemá", "thermostat", ["humidifier", "climate"]);
+    thermostat.addEventListener("change", () => {
+      if (!thermostat.value) {
+        for (const key of ["thermostat", "thermostat_normal", "thermostat_boost", "thermostat_window"]) delete model[key];
+      } else {
+        model.thermostat = thermostat.value;
+        // Start from what the thermostat aims at now; the surplus value asks for a bit more work.
+        const attributes = states[thermostat.value]?.attributes ?? {};
+        const climate = thermostat.value.startsWith("climate.");
+        const usual = Number(climate ? attributes.temperature : attributes.humidity);
+        model.thermostat_normal = Number.isFinite(usual) ? usual : climate ? 21 : 60;
+        model.thermostat_boost = model.thermostat_normal
+          + (climate ? 2 : attributes.device_class === "humidifier" ? 10 : -10);
+      }
+      this.draw();
+    });
+    item.append(summary, this.line("Entita", thermostat));
+    if (model.thermostat) {
+      const unit = model.thermostat.startsWith("climate.") ? "°C" : "% vlhkosti";
+      const value = (label, key) => {
+        const input = this.input(label, "number", model[key], (number) => { model[key] = number; describe(); });
+        Object.assign(input, { min: 0, max: 100, step: "0.5" });
+        return this.line(label, input, unit);
+      };
+      const window = entities("Čidlo okna", "žádné", "thermostat_window", ["binary_sensor"]);
+      window.addEventListener("change", () => {
+        if (window.value) model.thermostat_window = window.value;
+        else delete model.thermostat_window;
+        describe();
+      });
+      item.append(value("Z přebytku", "thermostat_boost"), value("Jinak", "thermostat_normal"), this.line("Okno", window),
+        create("p", { className: "hint", textContent: "Zásuvku dál spíná termostat. HEM mu jen mění cílovou hodnotu a při vypnutí nebo přetížení ho vypne. Kdy použít hodnotu z přebytku, říkají pravidla nahoře." }));
+    }
+    const tools = create("div", { className: "buttons" });
+    tools.append(button("Smazat", () => {
+      for (const key of ["thermostat", "thermostat_normal", "thermostat_boost", "thermostat_window"]) delete model[key];
+      this.thermostatDraft = false;
+      this.draw();
+    }));
+    item.append(tools);
+    return item;
+  }
+
+  // What happens in an overload reads like one more rule; it always wins over the rules above.
+  overloadRule(model) {
+    const choices = { first: "vypnout první", normal: "vypnout jako další", never: "nevypínat" };
+    const item = create("details", { className: "sentence-rule", open: Boolean(this.overloadOpen) });
+    const summary = create("summary");
+    const describe = () => { summary.textContent = "Při přetížení: " + choices[model.overload ?? "normal"] + "."; };
+    describe();
+    item.addEventListener("toggle", () => { this.overloadOpen = item.open; });
+    const select = this.select("Při přetížení", choices, model.overload ?? "normal", () => {});
+    for (const type of ["input", "change"]) {
+      select.addEventListener(type, () => { model.overload = select.value; describe(); });
+    }
+    item.append(summary, this.line("Akce", select));
+    return item;
   }
 
   rule(rule, index) {
@@ -421,7 +503,16 @@ export class SentenceEditor {
       : others.some((other) => other.action in aloneActions) ? { notify: "Oznam" }
       : { on: "Zapni", off: "Vypni", notify: "Oznam", ...(others.length ? {} : aloneActions) };
 
+    if (this.overload && !this.overload.thermostat && !this.thermostatDraft && !(rule.action in aloneActions)) actions.thermostat = "Termostat";
     const action = this.line("Akce", this.select("Akce", actions, rule.action, (value) => {
+      if (value === "thermostat") {
+        // The thermostat needs a rule that says when to use the surplus value; keep this one if it is the only one.
+        if (rules.some((other) => other !== rule && other.action === "on")) rules.splice(index, 1);
+        this.thermostatDraft = this.thermostatOpen = true;
+        this.syncMode();
+        this.draw();
+        return;
+      }
       rule.action = value;
       if (value === "on") rule.source ??= this.device?.sources?.[0] ?? "solar";
       if (value === "notify") { rule.text ??= "Podmínka nastala"; rule.until = "conditions"; delete rule.until_value; }
@@ -654,6 +745,8 @@ export class ApplianceEditor {
     }));
     this.drawBlocks();
     this.drawRules();
+    this.sentenceEditor.overload = this.model;
+    this.sentenceEditor.getStates = this.getStates;
     this.sentenceEditor.load(this.model);
     this.typeBox ??= create("div", { className: "form-grid appliance-type" });
     this.typeBox.replaceChildren();
@@ -678,8 +771,6 @@ export class ApplianceEditor {
     typeOptions(select);
     select.value = picker.value;
     select.addEventListener("change", () => this.applyType(picker.value));
-    control(parent, "Při přetížení", this.model, "overload",
-      { choices: { first: "vypnout první", normal: "vypnout až po nich", never: "nevypínat" }, initial: "normal" });
   }
 
   group(parent, title) {
