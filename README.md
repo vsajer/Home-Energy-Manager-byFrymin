@@ -1,6 +1,15 @@
 # Home Energy Manager by Frymin
 
-## Aktualizace na 1.9.0
+## Aktualizace na 1.9.1
+
+- **Senzor příkonu:** seznam ukazuje celé názvy místo jednoho písmene, senzor jde vybrat a u nového spotřebiče se sám navrhne.
+- **Výběr entity:** seznam se po výběru zavře.
+- **Formulář spotřebiče:** méně používaná pole jsou sbalená v „Další nastavení“ a „Rozsvícení ikony“.
+- **Oznámení:** každý telefon se nabízí jen jednou.
+- **Protokol:** u bojleru píše „Ohřívej“, u auta a baterie „Nabíjej“.
+
+Po aktualizaci restartuj Home Assistant a u ručně přidaného zdroje karty změň `?v=` na `1.9.1`.
+## Změny ve verzi 1.9.0
 
 - **Oznámení i nahlas:** vedle telefonů jde vybrat reproduktory (přes převod textu na řeč) a ostatní služby a entity `notify`. Noční klid HEM nehlídá.
 - **Protokol:** změny nastavení ukazují jen to, co se změnilo (stará → nová hodnota, pravidla větami), a u povelů automatiky je uvedený důvod.
@@ -131,7 +140,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.9.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.9.1` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card

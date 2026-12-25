@@ -1,7 +1,7 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=1.9.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=1.9.1";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceLook, applianceProgram, boilerActionLabels, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=1.9.0";
+import { applianceLook, applianceProgram, boilerActionLabels, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=1.9.1";
 
 const layout = `
   <style>
@@ -539,12 +539,15 @@ const layout = `
             <label class="form-row"><span>Senzor aktuálního příkonu (volitelný)</span> <select name="power_sensor"></select></label>
           </div>
           <p class="hint meter-suggestion" role="status"></p>
+          <div class="appliance-fields"></div>
+          <details class="fold">
+          <summary>Rozsvícení ikony</summary>
           <div class="form-grid">
             <label class="form-row"><span>Rozsvícení od (W)</span> <input type="number" name="indicator_w" min="0" max="50000" step="1" required></label>
             <label class="form-row"><span>Dosvit po vypnutí (s)</span> <input type="number" name="indicator_hold_s" min="0" max="3600" required></label>
           </div>
           <p class="hint">Orientační příkon slouží pro start. Na 0 W se při chybějícím měření použije stav spínače.</p>
-          <div class="appliance-fields"></div>
+          </details>
           </details>
           <div hidden>
             <input type="number" name="min_on_s" min="0" max="86400" required>
@@ -832,26 +835,27 @@ const auditKeys = {
   ev_solar: "SOLAR", ev_night: "NT",
 };
 // Turns stored log details, also nested ones, into readable Czech parts.
-function auditValue(key, value) {
+function auditValue(key, value, device) {
   if (value == null || value === "") return "—";
   if (key === "role") return inputRoles[value] ?? value;
   if (key === "device") return auditDevices[value] ?? value;
   if (typeof value === "boolean") return value ? "Ano" : "Ne";
   if (key === "sentences") {
-    const verbs = { on: "Zapni", off: "Vypni" };
+    const verbs = device === "boiler" ? { on: "Ohřívej", off: "Neohřívej" }
+      : device ? { on: "Nabíjej", off: "Nenabíjej" } : { on: "Zapni", off: "Vypni" };
     return value.length ? value.map((rule, index) => describeRule(rule, index, verbs)).join(" ") : "bez pravidel";
   }
-  if (Array.isArray(value)) return value.length ? value.map((entry) => auditValue("", entry)).join(", ") : "—";
-  if (typeof value === "object") return "{ " + auditLines(value).join(", ") + " }";
+  if (Array.isArray(value)) return value.length ? value.map((entry) => auditValue("", entry, device)).join(", ") : "—";
+  if (typeof value === "object") return "{ " + auditLines(value, key in auditDevices ? key : device).join(", ") + " }";
   return value;
 }
 
-function auditLines(details) {
+function auditLines(details, device = details?.device) {
   return Object.entries(details ?? {}).filter(([, value]) => value != null).flatMap(([key, value]) =>
     key === "changed"
       ? Object.entries(value).map(([name, [before, after]]) => (auditKeys[name] ?? name) + ": "
-        + (name === "sentences" ? auditValue(name, after ?? []) : auditValue(name, before) + " → " + auditValue(name, after)))
-      : [(auditKeys[key] ?? key) + " – " + auditValue(key, value)]);
+        + (name === "sentences" ? auditValue(name, after ?? [], device) : auditValue(name, before, device) + " → " + auditValue(name, after, device)))
+      : [(auditKeys[key] ?? key) + " – " + auditValue(key, value, device)]);
 }
 
 const dateFormat = new Intl.DateTimeFormat("cs-CZ", { dateStyle: "short", timeStyle: "medium" });
@@ -967,10 +971,11 @@ function comboBox(input, select) {
       button.setAttribute("aria-pressed", String(option.value === select.value));
       button.addEventListener("click", () => {
         select.value = option.value;
-        list.hidden = true;
         input.value = "";
         input.dispatchEvent(new Event("input"));
         select.dispatchEvent(new Event("change"));
+        // Last: the focused search field opens the list again on its own "input".
+        list.hidden = true;
       });
       return button;
     });
@@ -1954,7 +1959,7 @@ class SmartEnergyPanel extends HTMLElement {
       .filter((id) => id.startsWith("sensor.") && !excluded.has(id)
         && this.matchesMeasurement(id, measurement)
         && entityMatches(id, this.outletLabel(id), search))
-      .map(([id]) => [id, this.outletLabel(id)])
+      .map((id) => [id, this.outletLabel(id)])
       .sort((left, right) => left[1].localeCompare(right[1], "cs") || left[0].localeCompare(right[0]));
     if (previous && !list.some(([id]) => id === previous)) list.unshift([previous, this.outletLabel(previous)]);
     select.replaceChildren(...[["", "Pouze orientační příkon"], ...list].map(([id, name]) => entityOption(id, name)));

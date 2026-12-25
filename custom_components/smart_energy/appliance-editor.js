@@ -165,7 +165,9 @@ export function outputTargets(hass) {
   const voice = Object.keys(states).some((id) => id.startsWith("tts."));
   for (const [id, state] of Object.entries(states)) {
     const speaker = voice && id.startsWith("media_player.") && (state.attributes.supported_features & 512) !== 0;
-    if (!speaker && !id.startsWith("notify.")) continue;
+    // The companion app offers each phone twice; only the service with links and buttons is listed.
+    const twin = id.startsWith("notify.") && targets.includes("notify.mobile_app_" + id.slice("notify.".length));
+    if (twin || !speaker && !id.startsWith("notify.")) continue;
     outputNames.set(id, (speaker ? "🔊 " : "") + (state.attributes.friendly_name ?? id.split(".")[1].replaceAll("_", " ")));
     if (!targets.includes(id)) targets.push(id);
   }
@@ -744,6 +746,12 @@ export class ApplianceEditor {
     program.addEventListener("input", choose);
     program.addEventListener("change", choose);
     choose();
+    // Only name, room and icon stay in sight; the rarely used rest is folded away.
+    const more = create("details", { className: "fold appliance-more" });
+    const rest = create("div", { className: identity.className });
+    rest.append(...[...identity.children].slice(3));
+    more.append(create("summary", { textContent: "Další nastavení" }), rest, ...phaseParts);
+    identity.parentElement.append(more);
     const limits = this.group(this.settings, "Blokace a limity");
     this.limits = limits.parentElement;
     this.limits.hidden = true; // Saved limits and blocks keep applying; the panel no longer edits them.
