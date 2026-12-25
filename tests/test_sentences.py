@@ -125,6 +125,12 @@ def test_override_values():
         validate_automation({"mode": "rules", "override": "maybe"}, "switch.kettle")
 
 
+def test_a_counter_corrected_upwards_is_accepted():
+    validate_automation({"mode": "monitor", "hours_offset": -91800, "cycles_offset": -113}, "switch.washer")
+    with pytest.raises(ValueError):
+        validate_automation({"mode": "monitor", "cycles_offset": 1.5}, "switch.washer")
+
+
 def test_overload_choice():
     def item(name, choice=None):
         return SimpleNamespace(entity=name, automation={"overload": choice} if choice else None)

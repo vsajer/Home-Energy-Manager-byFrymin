@@ -31,6 +31,10 @@ def validate_automation(value, entity):
     def number(n, high=86400):
         return type(n) is int and 0 <= n <= high
 
+    # A counter corrected by hand may stand above what was measured, so the difference has a sign.
+    def offset(n, high):
+        return type(n) is int and -high <= n <= high
+
     def text(string, limit=120):
         return isinstance(string, str) and len(string) <= limit
 
@@ -66,7 +70,7 @@ def validate_automation(value, entity):
     require(type(value.get("cycles", False)) is bool)
     require(number(value.get("cycle_w", 10), 100000))
     require(number(value.get("cycle_pause_min", 5), 240))
-    require(number(value.get("cycles_offset", 0), 10 ** 9))
+    require(offset(value.get("cycles_offset", 0), 10 ** 9))
     require(number(value.get("service_hours", 0), 1000000))
     require(type(value.get("solar_only", True)) is bool)
     require(value.get("override") in {None, "on", "off"})
@@ -75,7 +79,7 @@ def validate_automation(value, entity):
     require(isinstance(value.get("kind", ""), str) and len(value.get("kind", "")) <= 20)
     require(value.get("hours_source", "off") in {"off", "on", "power"})
     require(number(value.get("hours_w", 10), 100000))
-    require(number(value.get("hours_offset", 0), 10 ** 10))
+    require(offset(value.get("hours_offset", 0), 10 ** 10))
     require(valid_sentences(value.get("sentences", [])))
     phases = value.get("power_states", [])
     require(isinstance(phases, list) and len(phases) <= 10)

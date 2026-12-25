@@ -1,7 +1,8 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.6.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.6.1";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.6.0";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.6.1";
+Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
   <style>
@@ -109,14 +110,28 @@ const layout = `
     .appliance-switch button[aria-pressed=true] { background:var(--energy-accent); color:white; font-weight:700; }
     .appliance-switch button:disabled { opacity:.35; cursor:default; }
     .appliance-inline { grid-column:1 / -1; }
+    /* All rules of one appliance, shown when the pointer rests on its closed card. */
+    .appliance-card { position:relative; }
+    .appliance-preview { position:absolute; z-index:5; top:calc(100% - 6px); left:12px; right:12px; padding:10px 12px;
+      font-size:12px; line-height:1.45; background:var(--card-background-color, #1c1c1c); border:1px solid var(--energy-accent);
+      border-radius:10px; box-shadow:0 8px 24px rgba(0, 0, 0, .45); pointer-events:none; visibility:hidden; opacity:0;
+      transition:opacity .12s, visibility .12s; }
+    .appliance-preview p { margin:0; }
+    .appliance-preview p + p { margin-top:8px; padding-top:8px; border-top:1px solid var(--energy-line); }
+    .appliance-preview p[data-active] { color:var(--energy-accent); font-weight:700; }
+    @media (hover:hover) {
+      button.appliance-summary[aria-expanded=false]:hover ~ .appliance-preview:not(:empty),
+      .device-title:hover ~ .appliance-preview:not(:empty),
+      .settings-group:not([open]):hover ~ .appliance-preview:not(:empty) { visibility:visible; opacity:1; transition-delay:.7s; }
+    }
     .device-rules { border:2px solid var(--energy-accent); border-radius:12px; padding:12px; margin-bottom:12px; }
     .device-rules[hidden] { display:none; }
     .backup-buttons { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
     .backup-buttons button { padding:8px 14px; color:inherit; font:inherit; cursor:pointer; border:1px solid var(--energy-line);
       border-radius:8px; background:var(--energy-surface); }
-    .phone-picker { display:flex; flex-wrap:wrap; gap:6px 16px; }
-    .phone-picker label { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
-    .phone-picker input { width:auto; min-height:0; margin:0; }
+    .phone-picker { display:grid; gap:6px; width:min(100%, 300px); }
+    .phone-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    .phone-row > span { overflow-wrap:anywhere; }
     .device-rules.absent { display:none; }
     /* The rule cards fold away like the other settings groups. */
     .device-rules:is([data-device], [data-fold]) { border:0; padding:0; margin:0; }
@@ -134,6 +149,9 @@ const layout = `
     .fixed-rules details[data-active] { border-color:var(--energy-accent); }
     .device-head { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:12px; align-items:center; margin-bottom:8px; }
     .device-head .appliance-state { display:block; font-size:12px; color:var(--secondary-text-color); }
+    .device-head { position:relative; }
+    .device-rules[data-device=battery] { position:relative; }
+    .device-head .appliance-preview, .device-rules > .appliance-preview { left:0; right:0; top:calc(100% + 4px); }
     .appliance-found { margin-bottom:10px; }
     .found-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
     .found-row span { flex:1 1 180px; }
@@ -320,6 +338,7 @@ const layout = `
     .message:empty { display: none; }
     .message[data-error] { color: var(--error-color, #b62222); }
     .entity-id { display: block; color: var(--secondary-text-color, #516259); font-size: 12px; overflow-wrap: anywhere; }
+    .log-filter { margin-top:12px; }
     .log-details { overflow-wrap: anywhere; }
     .log-time { white-space: nowrap; }
     .device-controls { border-top: 1px solid var(--energy-line); margin-top: 14px; padding-top: 12px; }
@@ -668,7 +687,12 @@ const layout = `
   <main class="log-page" hidden>
     <section class="card">
       <div class="panel-heading"><ha-icon icon="mdi:clipboard-text-clock-outline"></ha-icon><h2>Protokol činnosti</h2></div>
-      <p class="hint">Posledních 300 záznamů od aktualizace. U povelů je uveden výsledek volání služby Home Assistantu.</p>
+      <p class="hint">Posledních 1000 záznamů. U povelů je uveden výsledek volání služby Home Assistantu.</p>
+      <div class="mode-buttons log-filter" role="group" aria-label="Co zobrazit">
+        <button type="button" class="action" data-filter="all" aria-pressed="true">Vše</button>
+        <button type="button" class="action" data-filter="settings" aria-pressed="false">Nastavení</button>
+        <button type="button" class="action" data-filter="activity" aria-pressed="false">Aktivity</button>
+      </div>
       <p class="message log-message" role="status"></p>
       <div class="table-wrap log-table" hidden>
         <table><thead><tr><th>Čas</th><th>Zdroj</th><th>Akce</th><th>Entita</th><th>Výsledek a údaje</th></tr></thead><tbody class="log-rows"></tbody></table>
@@ -948,15 +972,17 @@ const auditKeys = {
   indicator_w: "Práh rozsvícení (W)", indicator_hold_s: "Dosvit po vypnutí (s)",
   reason: "Důvod", device: "Zařízení", sentences: "Pravidla", override: "Ruční volba", mode: "Režim",
   protection_only: "Jen ochrana", name: "Název", room: "Místnost", icon: "Ikona", solar_only: "Jen ze soláru",
-  max_on_s: "Max. doba běhu (s)", icon_color: "Barva ikony", estimate_w: "Odhadovaný příkon (W)", cycles: "Počítat cykly", cycle_w: "Cyklus od (W)", cycle_pause_min: "Konec cyklu po (min)", cycles_offset: "Vynulování cyklů", alert_entity: "Entita varování", alert_state: "Varování při stavu", alert_text: "Věta varování", power_states: "Stavy podle příkonu", thermostat: "Regulátor",
+  max_on_s: "Max. doba běhu (s)", icon_color: "Barva ikony", estimate_w: "Odhadovaný příkon (W)", cycles: "Počítat cykly", cycle_w: "Cyklus od (W)", cycle_pause_min: "Konec cyklu po (min)", cycles_offset: "Oprava počtu cyklů", hours_offset: "Oprava motohodin", alert_entity: "Entita varování", alert_state: "Varování při stavu", alert_text: "Věta varování", power_states: "Stavy podle příkonu", thermostat: "Regulátor",
   thermostat_normal: "Regulátor · jinak", thermostat_boost: "Regulátor · nastav", thermostat_window: "Čidlo okna", thermostat_normal_mode: "Regulátor · režim jinak",
   battery: "Domácí baterie", boiler: "Bojler", ev: "Auto", rules: "Starší pravidla", blocks: "Blokace",
-  ev_solar: "SOLAR", ev_night: "NT",
+  ev_solar: "SOLAR", ev_night: "NT", hours_source: "Motohodiny počítat", hours_w: "Motohodiny nad (W)",
 };
+const hoursSources = { off: "nepočítat", on: "když je sepnutý", power: "když odběr přesáhne" };
 // Turns stored log details, also nested ones, into readable Czech parts.
 function auditValue(key, value, device) {
   if (value == null || value === "") return "—";
   if (key === "role") return inputRoles[value] ?? value;
+  if (key === "hours_source") return hoursSources[value] ?? value;
   if (key === "device") return auditDevices[value] ?? value;
   if (typeof value === "boolean") return value ? "Ano" : "Ne";
   if (key === "sentences") {
@@ -1198,6 +1224,14 @@ class SmartEnergyPanel extends HTMLElement {
     this.logRows = root.querySelector(".log-rows");
     this.logTable = root.querySelector(".log-table");
     this.logMessage = root.querySelector(".log-message");
+    this.logFilter = "all";
+    for (const button of root.querySelectorAll(".log-filter button")) {
+      button.addEventListener("click", () => {
+        this.logFilter = button.dataset.filter;
+        for (const other of button.parentElement.children) other.setAttribute("aria-pressed", String(other === button));
+        this.updateAudit({});
+      });
+    }
     this.addEntity.addEventListener("click", () => this.openEntity(null, null));
     this.entityForm.elements.search.addEventListener("input", () => this.fillEntityPicker());
     this.entitySlot = root.querySelector(".entity-slot");
@@ -2843,8 +2877,10 @@ class SmartEnergyPanel extends HTMLElement {
 
   updateAudit({ history, record }) {
     if (history) this.auditHistory = history;
-    if (record) this.auditHistory = [record, ...(this.auditHistory ?? [])].slice(0, 300);
-    const rows = this.auditHistory ?? [];
+    if (record) this.auditHistory = [record, ...(this.auditHistory ?? [])].slice(0, 1000);
+    // Everything that is not a change of settings is activity: commands of the automation and by hand.
+    const rows = (this.auditHistory ?? []).filter((item) =>
+      this.logFilter === "all" || (this.logFilter === "settings") === (item.origin === "settings"));
     this.logTable.hidden = !rows.length;
     this.report(this.logMessage, rows.length ? "" : "Zatím žádné záznamy.");
     this.logRows.replaceChildren(...rows.map((item) => {
@@ -2973,6 +3009,13 @@ class SmartEnergyPanel extends HTMLElement {
     control.setAttribute("role", "group");
     control.setAttribute("aria-label", "Ovládání " + (ev ? "auta" : battery ? "baterie" : "bojleru"));
     head.append(title, card.power, control);
+    if (!battery) {
+      title.className = "device-title";
+      // The fixed rules of the car and the boiler stand in their own fold below.
+      this.previewRules(head, title, () => [...root.parentElement.querySelectorAll(".fixed-rules [data-rule]")].map((rule) =>
+        [rule.querySelector("summary strong").textContent + ": " + rule.querySelector("summary span").textContent,
+          rule.hasAttribute("data-active")]));
+    }
     const box = element("div", "appliance-sentences");
     const message = element("p", "message");
     message.setAttribute("role", "status");
@@ -2985,6 +3028,10 @@ class SmartEnergyPanel extends HTMLElement {
       fold.append(element("summary", "", battery ? title.firstChild.textContent : "Pravidla ohřevu"), head, box, message);
       title.firstChild.remove();
       root.replaceChildren(fold);
+      this.previewRules(root, fold, () => card.model.sentences.length
+        ? card.model.sentences.map((rule, index) =>
+          [describeRule(rule, index, card.verbs), index === card.values?.battery_charge?.rule_index])
+        : [["Bez pravidla HEM baterii ze sítě nenabíjí.", false]]);
     }
     card.verbs = ev || battery ? { on: "Nabíjej", off: "Nenabíjej" } : { on: "Ohřívej", off: "Neohřívej" };
     card.model = { sentences: structuredClone(saved.sentences ?? []), rules: [] };
@@ -3066,6 +3113,21 @@ class SmartEnergyPanel extends HTMLElement {
     editor.load(card.model);
     press();
     card.loading = false;
+  }
+
+  // Rules shown while the pointer rests on a name or a closed fold.
+  previewRules(host, trigger, lines) {
+    const preview = Object.assign(document.createElement("div"), { className: "appliance-preview" });
+    preview.setAttribute("role", "tooltip");
+    host.append(preview);
+    // Read at the moment of pointing, so the limits and the lit rules are the current ones.
+    trigger.addEventListener("pointerenter", () => {
+      preview.replaceChildren(...lines().map(([text, active]) => {
+        const line = Object.assign(document.createElement("p"), { textContent: text });
+        line.toggleAttribute("data-active", active);
+        return line;
+      }));
+    });
   }
 
   thermostat() {
@@ -3219,8 +3281,10 @@ class SmartEnergyPanel extends HTMLElement {
         detail.textContent = readings.join(" · ");
         detail.hidden = !readings.length;
       }
+      const rules = sentences.length && ["rules", "monitor", "manual", "protection"].includes(mode)
+        ? sentences.map((rule, number) => [describeRule(rule, number), number === item.rule_index]) : [];
       return {
-        ...item, name: config.name || this.outletLabel(item.entity), room: config.room ?? "",
+        ...item, rules, name: config.name || this.outletLabel(item.entity), room: config.room ?? "",
         look: applianceLook(config.name || this.outletLabel(item.entity), state?.attributes ?? {}), customIcon: config.icon, iconColor: config.icon_color,
         alert, detail: [alert && "⚠ " + alert, status, extra || config.room, item.always_on ? "Mimo řízení" : control]
           .filter(Boolean).join(" · "),
@@ -3247,7 +3311,7 @@ class SmartEnergyPanel extends HTMLElement {
         row = document.createElement("article");
         row.className = "appliance-card";
         row.dataset.outlet = item.entity;
-        row.innerHTML = '<button type="button" class="appliance-summary" aria-expanded="false"><span class="appliance-side"><span class="appliance-emblem"><ha-icon></ha-icon><ha-icon class="appliance-warning" icon="mdi:alert"></ha-icon></span><span class="appliance-phase"></span></span><span><span class="appliance-name"></span><span class="appliance-state"></span></span><span class="appliance-meter"><strong class="appliance-power"></strong><span class="appliance-today"></span></span></button><div class="appliance-switch" role="group"></div><div class="appliance-inline"></div>';
+        row.innerHTML = '<button type="button" class="appliance-summary" aria-expanded="false"><span class="appliance-side"><span class="appliance-emblem"><ha-icon></ha-icon><ha-icon class="appliance-warning" icon="mdi:alert"></ha-icon></span><span class="appliance-phase"></span></span><span><span class="appliance-name"></span><span class="appliance-state"></span></span><span class="appliance-meter"><strong class="appliance-power"></strong><span class="appliance-today"></span></span></button><div class="appliance-switch" role="group"></div><div class="appliance-inline"></div><div class="appliance-preview" role="tooltip"></div>';
         for (const [value, label] of [["on", "ON"], ["auto", "RULES"], ["off", "OFF"]]) {
           const choice = Object.assign(document.createElement("button"), { type: "button", textContent: label });
           choice.dataset.value = value;
@@ -3279,6 +3343,16 @@ class SmartEnergyPanel extends HTMLElement {
       for (const [part, value] of [["power", item.power], ["state", item.detail], ["name", item.name], ["today", item.today], ["phase", item.phase]]) {
         const target = row.querySelector(".appliance-" + part);
         if (target.textContent !== value) target.textContent = value;
+      }
+      const preview = row.querySelector(".appliance-preview");
+      const signature = JSON.stringify(item.rules);
+      if (preview.dataset.signature !== signature) {
+        preview.dataset.signature = signature;
+        preview.replaceChildren(...item.rules.map(([line, active]) => {
+          const paragraph = Object.assign(document.createElement("p"), { textContent: line });
+          paragraph.toggleAttribute("data-active", active);
+          return paragraph;
+        }));
       }
       if (row !== position && this.form.hidden) {
         const focused = row.contains(this.shadowRoot.activeElement);

@@ -7,7 +7,7 @@ from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
 
-HISTORY_LIMIT = 300
+HISTORY_LIMIT = 1000
 
 
 class AuditLog:

@@ -1,5 +1,19 @@
 # Změny
 
+## 2.6.1
+
+**Nové**
+- **Náhled pravidel:** když chvíli podržíš myš nad zavřenou kartou spotřebiče, nad názvem auta nebo bojleru, nebo nad blokem nabíjení baterie ze sítě, ukážou se všechna pravidla. Právě platné je zeleně.
+- **Protokol** má filtr **Vše / Nastavení / Aktivity** a uchovává 1000 záznamů místo 300.
+
+**Změny**
+- Volby ano/ne jsou všude přepínače, i výběr telefonů pro oznámení.
+- **Motohodiny** a **napočítané cykly** se upravují přímo zadáním hodnoty. Tlačítka Vynulovat zmizela, vynulování je zápis 0.
+
+**Opraveno**
+- Věta pravidla s koncem podle času, teploty nebo nabití teď dává smysl („dokud nebude 18:00“).
+- Protokol ukazuje nastavení motohodin česky.
+
 ## 2.6.0
 
 **Záloha a obnova**

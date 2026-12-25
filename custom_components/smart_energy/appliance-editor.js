@@ -246,8 +246,8 @@ const sentenceConditions = {
   season: stateCondition("Čas a dům", "období", { summer: "je léto (duben–září)", winter: "je zima (říjen–březen)" }),
   home: stateCondition("Čas a dům", "někdo", { yes: "je doma", no: "není doma" }),
 };
-const untilLabels = { conditions: "podmínky přestanou platit", minutes: "uplyne (minut)", time: "bude (čas)",
-  car: "auto má (%)", temp: "voda má (°C)", soc: "baterie má (%)", tariff_end: "skončí nízký tarif", sunset: "zapadne slunce" };
+const untilLabels = { conditions: "podmínky platí", minutes: "neuplyne (minut)", time: "nebude (čas)",
+  car: "auto nemá (%)", temp: "voda nemá (°C)", soc: "baterie nemá (%)", tariff_end: "neskončí nízký tarif", sunset: "nezapadne slunce" };
 const untilDefaults = { minutes: 60, time: "06:00", car: 80, temp: 55, soc: 80 };
 
 function newCondition(kind) {
@@ -296,21 +296,37 @@ export function outputTargets(hass) {
 const phoneList = (value) => (value ?? "").split(",").filter(Boolean);
 const phoneNames = (value) => phoneList(value).map(phoneName).join(", ");
 
-// One checkbox for every output; the choice is kept as comma separated names.
+// Every yes/no choice looks the same; the panel hands over the switch it uses elsewhere.
+export const switches = {};
+
+function switchRow(label, on, change, className) {
+  const row = create("div", { className });
+  const toggle = create("button", { type: "button", className: "hem-switch", innerHTML: switches.face });
+  toggle.setAttribute("role", "switch");
+  toggle.setAttribute("aria-label", label);
+  switches.set(toggle, on);
+  toggle.addEventListener("click", () => {
+    on = !on;
+    switches.set(toggle, on);
+    change(on);
+  });
+  row.append(create("span", { textContent: label }), toggle);
+  return row;
+}
+
+// One switch for every output; the choice is kept as comma separated names.
 export function phonePicker(all, value, change) {
   const box = document.createElement("span");
   box.className = "phone-picker";
   const chosen = new Set(phoneList(value));
   for (const service of [...new Set([...all, ...chosen])].sort()) {
-    const label = document.createElement("label");
-    const input = Object.assign(document.createElement("input"), { type: "checkbox", checked: chosen.has(service) });
-    input.addEventListener("change", () => {
-      if (input.checked) chosen.add(service);
+    box.append(switchRow(phoneName(service), chosen.has(service), (on) => {
+      if (on) chosen.add(service);
       else chosen.delete(service);
       change([...chosen].sort().join(","));
-    });
-    label.append(input, " " + phoneName(service));
-    box.append(label);
+      // The settings are saved on a change event, which a button does not send by itself.
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+    }, "phone-row"));
   }
   return box;
 }
@@ -319,8 +335,8 @@ export function describeRule(rule, index, verbs = { on: "Zapni", off: "Vypni" })
   if (rule.action in aloneTexts) return "Pravidlo " + (index + 1) + ": " + aloneTexts[rule.action];
   const conditions = (rule.when ?? []).map(describeCondition).join(rule.match === "any" ? " nebo " : " a ");
   const until = rule.until ?? "conditions";
-  const end = { minutes: "uplyne " + rule.until_value + " min", time: "bude " + rule.until_value,
-    car: "auto má " + rule.until_value + " %", temp: "voda má " + rule.until_value + " °C", soc: "baterie má " + rule.until_value + " %" }[until] ?? untilLabels[until];
+  const end = { minutes: "neuplyne " + rule.until_value + " min", time: "nebude " + rule.until_value,
+    car: "auto nemá " + rule.until_value + " %", temp: "voda nemá " + rule.until_value + " °C", soc: "baterie nemá " + rule.until_value + " %" }[until] ?? untilLabels[until];
   if (rule.action === "notify") {
     return "Pravidlo " + (index + 1) + ": Pošli oznámení „" + (rule.text ?? "") + "“" + (rule.to ? " na: " + phoneNames(rule.to) : "") + (conditions ? ", když " + conditions : "")
       + (rule.hold ? " aspoň " + span(rule.hold) : "") + (rule.after_w ? " po předchozím provozu" : "") + (rule.repeat ? ", opakuj po " + span(rule.repeat) : "")
@@ -333,7 +349,7 @@ export function describeRule(rule, index, verbs = { on: "Zapni", off: "Vypni" })
     + (heat ? " (termostat " + heat + ")" : ""))
     + (conditions ? ", když " + conditions : " vždy")
     + (rule.hold ? " aspoň " + span(rule.hold) : "")
-    + (rule.action === "off" ? ", a drž vypnuté, dokud ne " : ", dokud ne ") + end + "."
+    + (rule.action === "off" ? ", a drž vypnuté, dokud " : ", dokud ") + end + "."
     + (rule.paused ? " (pozastaveno)" : "");
 }
 
@@ -777,7 +793,7 @@ export class SentenceEditor {
         this.draw();
       }));
       if (!rule.to && preferred) {
-        line.append(create("span", { className: "hint", textContent: "Nic nezaškrtnuto = výchozí: " + phoneNames(preferred) }));
+        line.append(create("span", { className: "hint", textContent: "Nic nezapnuto = výchozí: " + phoneNames(preferred) }));
       }
       if (!rule.to && !preferred) {
         line.append(create("span", { className: "hint", textContent: all.length
@@ -808,7 +824,7 @@ export class SentenceEditor {
 
     const hold = this.duration(rule, "hold", "Jak dlouho musí podmínky platit", 1440);
 
-    const until = this.line(off ? "Drž" : "Dokud", off ? "vypnuté, dokud ne" : "ne",
+    const until = this.line(off ? "Drž" : "Dokud", off ? "vypnuté, dokud" : "",
       this.select("Konec", untilLabels, rule.until ?? "conditions", (value) => {
         rule.until = value;
         if (value in untilDefaults) rule.until_value = untilDefaults[value];
@@ -1034,27 +1050,17 @@ export class ApplianceEditor {
 
   // Washes and other runs; counted, and published as an entity, only where turned on.
   cycleFields(parent) {
-    const picker = { value: this.model.cycles ? "on" : "off" };
-    const source = control(parent, "Počítat cykly (praní, mytí…)", picker, "value", { choices: { off: "ne", on: "ano" } });
+    parent.append(switchRow("Počítat cykly (praní, mytí…)", Boolean(this.model.cycles), (on) => {
+      this.model.cycles = on;
+      show();
+    }, "form-row hem-switch-row"));
     const limit = control(parent, "Cyklus běží od (W)", this.model, "cycle_w", { type: "number", max: 100000, initial: 10 });
     const pause = control(parent, "Cyklus končí po klidu (min)", this.model, "cycle_pause_min",
       { type: "number", max: 240, initial: 5 });
-    const total = () => this.getCycles?.() ?? 0;
-    const count = () => Math.max(0, total() - (this.model.cycles_offset ?? 0));
-    const text = create("span", { textContent: "Napočítáno cyklů: " + count() });
-    const row = create("div", { className: "form-row" });
-    row.append(text, button("Vynulovat", () => {
-      this.model.cycles_offset = total();
-      text.textContent = "Napočítáno cyklů: 0";
-    }));
-    parent.append(row);
+    const count = this.counterField(parent, "Napočítáno cyklů", "cycles_offset", () => this.getCycles?.() ?? 0, 1, 1);
     const show = () => {
-      limit.parentElement.hidden = pause.parentElement.hidden = row.hidden = source.value !== "on";
+      limit.parentElement.hidden = pause.parentElement.hidden = count.hidden = !this.model.cycles;
     };
-    source.addEventListener("input", () => {
-      this.model.cycles = source.value === "on";
-      show();
-    });
     show();
   }
 
@@ -1065,21 +1071,26 @@ export class ApplianceEditor {
       { choices: { off: "nepočítat", on: "když je sepnutý", power: "když odběr přesáhne" },
         initial: this.model.service_hours ? "on" : "off" });
     const limit = control(parent, "Odběr nad (W)", this.model, "hours_w", { type: "number", max: 100000, initial: 10 });
+    const total = this.counterField(parent, "Motohodiny (h)", "hours_offset", () => this.getRuntime?.() ?? 0, 3600, 0.1);
     const show = () => {
       limit.parentElement.hidden = source.value !== "power";
-      row.hidden = source.value === "off";
+      total.hidden = source.value === "off";
     };
     source.addEventListener("input", show);
-    const total = () => this.getRuntime?.() ?? 0;
-    const text = create("span");
-    const write = () => {
-      text.textContent = "Napočítáno " + (Math.max(0, total() - (this.model.hours_offset ?? 0)) / 3600).toFixed(1) + " h";
-    };
-    write();
-    const row = create("div", { className: "form-row" });
-    row.append(text, button("Vynulovat", () => { this.model.hours_offset = Math.round(total()); write(); }));
-    parent.append(row);
     show();
+  }
+
+  // A counted total can be corrected by hand; HEM keeps the difference from what it has measured.
+  counterField(parent, label, key, total, unit, step) {
+    const counted = Math.max(0, total() - (this.model[key] ?? 0)) / unit;
+    const shown = { value: Number(counted.toFixed(step < 1 ? 1 : 0)) };
+    const field = control(parent, label, shown, "value", { type: "number", max: 1000000 });
+    field.step = step;
+    // Only a finished entry counts, not every typed digit.
+    field.addEventListener("change", () => {
+      if (field.validity.valid) this.model[key] = Math.round(total() - field.valueAsNumber * unit);
+    });
+    return field.parentElement;
   }
 
   // A warning the appliance reports itself, such as a full water tank.
@@ -1158,9 +1169,7 @@ export class ApplianceEditor {
         row.dataset.tab = rule.name || "Pravidlo " + (index + 1);
         tabs.children[index].textContent = row.dataset.tab;
       });
-      const toggle = { value: rule.enabled === false ? "off" : "on" };
-      control(fields, "Pravidlo", toggle, "value", { choices: { on: "Zapnuto", off: "Vypnuto" } })
-        .addEventListener("input", () => { rule.enabled = toggle.value === "on"; });
+      fields.append(switchRow("Pravidlo zapnuto", rule.enabled !== false, (on) => { rule.enabled = on; }, "form-row hem-switch-row"));
       control(fields, "Podmínky", rule, "match", { choices: { all: "Platí všechny", any: "Stačí jedna" }, initial: "all" });
       control(fields, "Když už běží", rule, "running", { choices: { keep: "Ponechat", extend: "Prodloužit", replace: "Přenastavit" }, initial: "keep" });
       const actions = create("div", { className: "buttons" });
