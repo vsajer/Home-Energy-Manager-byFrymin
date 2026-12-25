@@ -1,6 +1,10 @@
 # Karty pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=2.2.0` jako **JavaScript modul**.
+Karty se načtou samy. V úpravách dashboardu zvol **Přidat kartu → Podle karty** a vyhledej **HEM**. V zobrazení typu **Sekce** jim na záložce **Rozvržení** změníš velikost.
+
+Karta má grafické nastavení: nadpis a podle typu tlačítka, údaje a dlaždice, u spotřebičů i výběr spotřebičů, schování v klidu, řazení, počet sloupců a šířku dlaždice.
+
+Ovládací tlačítka vidí jen správce. Zdroj karty, který jsi dřív přidával ručně v **Nastavení → Panely → Zdroje**, můžeš smazat.
 
 | Karta | Konfigurace |
 |---|---|

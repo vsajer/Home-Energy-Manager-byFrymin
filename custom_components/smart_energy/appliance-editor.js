@@ -133,7 +133,7 @@ function iconPicker(element) {
 }
 
 // Names taken over from Home Assistant; the field can still be written by hand.
-function textPicker(element, choices) {
+export function textPicker(element, choices) {
   const row = element.closest("label");
   const column = create("div", { className: "form-field-suggestions" });
   const list = create("div", { className: "text-choices", hidden: true });

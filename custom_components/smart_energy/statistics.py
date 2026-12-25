@@ -29,6 +29,26 @@ class EnergyStatistics:
         self.records = {key: row for key, row in self.records.items() if key in identifiers}
         self.samples = {key: row for key, row in self.samples.items() if key in identifiers}
 
+    def meter_today(self, identifier, now, entity, value, updated_today, daily_hint):
+        """Today's energy from an assigned meter, whether it counts per day or for ever.
+
+        A counter that was once seen to drop restarts by itself. Any other is a running total,
+        so today is what it gained since the last reading of the previous day.
+        """
+        day = now.date().isoformat()
+        row = self.records.setdefault(identifier, {})
+        meter = row.get("meter")
+        if meter is None or meter["entity"] != entity:
+            meter = row["meter"] = {"entity": entity, "day": day, "base": value, "last": value, "resets": False}
+        if meter["day"] != day:
+            meter.update(day=day, base=meter["last"])
+        if daily_hint or value < meter["last"] * 0.5:
+            meter["resets"] = True
+        meter["last"] = value
+        if meter["resets"]:
+            return value if updated_today else None
+        return round(max(0, value - meter["base"]), 3)
+
     def record(self, identifier, now, watts, drawing, *, daily_meter=None):
         day = now.date().isoformat()
         row = self.records.setdefault(identifier, {})

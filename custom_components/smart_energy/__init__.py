@@ -76,6 +76,8 @@ async def async_setup(hass, config):
         StaticPathConfig(VEHICLE_ASSET, str(Path(__file__).with_name("vehicle-silver.webp")), True),
     ])
     async_register_commands(hass)
+    # Loaded on every dashboard, so the HEM cards are offered without adding a resource by hand.
+    frontend.add_extra_js_url(hass, f"{CARD_ASSET}?v={VERSION}")
     return True
 
 

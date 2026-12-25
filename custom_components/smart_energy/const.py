@@ -3,7 +3,7 @@
 from re import fullmatch
 
 DOMAIN = "smart_energy"
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
@@ -26,6 +26,8 @@ ENTITY_DOMAINS = {
     "ev_status": "sensor",
     "connected": "binary_sensor",
     "tariff": "binary_sensor",
+    "tariff_schedule": "sensor",
+    "tariff_valid": "binary_sensor",
     "source": "switch",
     "session": "switch",
     "current": "number",

@@ -1,7 +1,7 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=2.2.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.3.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.2.0";
+import { applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.3.0";
 
 const layout = `
   <style>
@@ -642,7 +642,7 @@ const deviceRoles = {
     "soc", "battery_power", "battery_charge_today", "battery_discharge_today", "eta",
     "battery_charge_switch", "battery_charge_mode", "battery_charge_current",
     "eps", "overload", "eps_voltage",
-    "grid_power", "grid_current", "house_bypass_power", "tariff",
+    "grid_power", "grid_current", "house_bypass_power", "tariff", "tariff_schedule", "tariff_valid",
     "source", "ats_feedback",
     "inverter_status", "inverter_status_text", "inverter_temperature", "inverter_alarm", "inverter_alarm_code", "inverter_alarm_text",
     "inverter_warning_code", "inverter_warning_text"],
@@ -668,7 +668,8 @@ const groupRoles = {
   "Domácí baterie": ["soc", "battery_power", "battery_charge_today", "battery_discharge_today", "eta",
     "battery_charge_switch", "battery_charge_mode", "battery_charge_current"],
   "EPS": ["eps", "overload", "eps_voltage"],
-  "Síť a tarif": ["grid_power", "grid_current", "house_bypass_power", "tariff", "source"],
+  "Síť a tarif": ["grid_power", "grid_current", "house_bypass_power", "source"],
+  "Tarif HDO": ["tariff", "tariff_schedule", "tariff_valid"],
   "ATS": ["ats_feedback"],
   "Wallbox": ["ev_status", "ev_power", "current", "session", "ev_energy_today", "grid_current_l2", "grid_current_l3"],
   "Vozidlo": ["connected", "ev_soc", "ev_target_soc", "ev_range"],
@@ -710,6 +711,7 @@ const settingGroups = [
     grid_limit_a: "Proudový limit síťové větve (A, 0 zakáže start)",
     ats_on_is_solar: "IN Grid relé zapnuté = FVE",
   }, "solar"],
+  ["Tarif HDO", {}, "solar"],
   ["ATS", {
     control_source: "Automaticky přepínat ATS",
     ats_feedback_on_is_solar: "Snímač polohy ATS zapnutý = FVE",
@@ -798,6 +800,8 @@ const inputRoles = {
   ev_soc: "Nabití vozidla",
   ev_target_soc: "Max. nabití nastavené v autě",
   ev_range: "Dojezd auta",
+  tariff_schedule: "HDO rozvrh",
+  tariff_valid: "HDO data platná",
   inverter_alarm: "Binární alarm měniče",
   inverter_alarm_code: "Číselný kód alarmu měniče",
   inverter_status_text: "Text provozního stavu",
@@ -1480,6 +1484,10 @@ class SmartEnergyPanel extends HTMLElement {
         text.textContent = caption;
         label.append(text, input);
         fields.append(label);
+        // The mode names are offered from the assigned select, so nobody has to retype them.
+        if (key === "battery_mode_charge" || key === "battery_mode_idle") {
+          textPicker(input, () => this.currentHass?.states[this.entities.battery_charge_mode]?.attributes.options ?? []);
+        }
       }
       group.append(heading, fields);
       if ("alarm_code_normal" in entries) this.arrangeAlarms(fields);
@@ -2251,6 +2259,7 @@ class SmartEnergyPanel extends HTMLElement {
       if (target.classList.contains("error")) target.hidden = !value;
     }
     this.drawCapacity(ev.battery_capacity_measured_kwh);
+    this.drawTariff(ev.tariff_plan);
     this.drawHistory("ev", ev.history, ev.battery_capacity_measured_kwh);
     this.drawHistory("boiler", boiler.history);
     this.updateOutlets(outlets.outlets ?? [], states);
@@ -2267,6 +2276,20 @@ class SmartEnergyPanel extends HTMLElement {
     if (!note) fields.append(note = Object.assign(document.createElement("p"), { className: "hint measured-capacity" }));
     note.textContent = Number.isFinite(measured) ? "Změřená kapacita: " + quantity(measured, "kWh") + "."
       : "Kapacita zatím není změřená. Spočítá se po nabíjení aspoň o 20 % bez puštěné klimatizace.";
+  }
+
+  drawTariff(plan) {
+    const fields = this.shadowRoot.querySelector('details[data-title="Tarif HDO"] .form-grid');
+    if (!fields) return;
+    let note = fields.querySelector(".tariff-plan");
+    if (!note) fields.append(note = Object.assign(document.createElement("p"), { className: "hint tariff-plan" }));
+    const at = (seconds) => new Date(seconds * 1000).toLocaleString("cs-CZ", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    const text = !plan ? "S přiřazeným HDO rozvrhem tu uvidíš, kdy bude nízký tarif a dokdy data platí."
+      : plan.state === "expired" ? "Rozvrh neplatí, HEM se na nízký tarif nespoléhá."
+        : [plan.low ? "Teď nízký tarif do " + at(plan.until) : "Teď vysoký tarif do " + at(plan.until),
+          plan.next_low_start ? "Další nízký tarif " + at(plan.next_low_start) + " až " + at(plan.next_low_end) : null,
+          "Data platí do " + at(plan.valid_until) + (plan.state === "soon" ? " (brzy vyprší)" : "")].filter(Boolean).join(". ") + ".";
+    if (note.textContent !== text) note.textContent = text;
   }
 
   drawHistory(device, history, capacity) {

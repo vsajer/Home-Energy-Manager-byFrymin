@@ -27,6 +27,7 @@ from .appliance_rules import ApplianceRun, DOMAINS, conditions_hold, finite, mat
 from .thermostats import (boosted, command_calls, overload_hold, rule_command, target_call, thermostat_of,
                           window_of, window_open)
 from .notify_out import send_notice
+from .tariff import intervals as tariff_intervals, level as tariff_level, plan as tariff_plan
 from .sentences import SentenceMemory, sentence_references
 from .priority import PriorityScores, ranking_key
 from .wallbox_notifications import WallboxNotifications
@@ -62,6 +63,7 @@ class EnergyController:
         self._notifications = WallboxNotifications(self)
         self._device_memory = {"ev": SentenceMemory(), "boiler": SentenceMemory(), "battery": SentenceMemory()}
         self._device_index = {}
+        self._tariff_warned = None
         self._thermostat_holds = {}
         self._regulator_sent = {}  # last rule command per appliance, so a manual change stays
         self._regulator_context = None  # measurements of this round for _follow_regulators
@@ -436,7 +438,39 @@ class EnergyController:
         return None
 
     def _flag(self, key):
+        # An expired schedule makes the low tariff signal unknown: HEM does not buy on a guess.
+        if key == "tariff" and self._tariff_level()[1] == "expired":
+            return None
         return {"on": True, "off": False}.get(self._value(key))
+
+    def _tariff_level(self):
+        """The schedule's plan and whether its data can still be trusted."""
+        state = self._state("tariff_schedule")
+        now = dt_util.utcnow().timestamp()
+        found = tariff_plan(tariff_intervals(state.attributes.get("schedule")), now) if state else None
+        valid = {"on": True, "off": False}.get(self._value("tariff_valid"))
+        return found, tariff_level(found, valid, now)
+
+    def _warn_tariff(self, level):
+        """Tell once when the schedule runs out soon, and once when it has."""
+        if level and level != self._tariff_warned and self._tariff_warned != "expired":
+            message = ("Rozvrh nízkého tarifu neplatí. HEM se na NT nespoléhá." if level == "expired"
+                       else "Rozvrh nízkého tarifu vyprší do dvou dnů.")
+            for output in notify_targets(self.config["ev_notify_service"]):
+                task = self.entry.async_create_background_task(
+                    self.hass, self._send_tariff_notice(message, output), "HEM tariff notification")
+                self._background.add(task)
+                task.add_done_callback(self._background.discard)
+        self._tariff_warned = level
+
+    async def _send_tariff_notice(self, message, target):
+        try:
+            async with asyncio.timeout(8):
+                await send_notice(self.hass, target, "Tarif HDO", message,
+                                  {"url": "/smart-energy", "clickAction": "/smart-energy"})
+        except (HomeAssistantError, TimeoutError):
+            self.audit.record("automatic", "appliance_notification", None,
+                              error="Oznámení se nepodařilo odeslat.")
 
     def _age(self, key):
         state = self._state(key)
@@ -536,8 +570,21 @@ class EnergyController:
     def _statistics(self, key, watts, drawing, meter=None):
         if self.statistics is None:
             return {}
-        return self.statistics.record(key, dt_util.now(), watts, drawing,
-                                      daily_meter=self._energy_today(meter) if meter else None)
+        now = dt_util.now()
+        return self.statistics.record(key, now, watts, drawing,
+                                      daily_meter=self._meter_today(key, meter, now) if meter else None)
+
+    def _meter_today(self, key, role, now):
+        state = self._state(role)
+        value = None if state is None else quantity_value(state, "energy")
+        if value is None:
+            return None
+        entity = self.entities[role]
+        name = f"{entity} {state.attributes.get('friendly_name', '')}".lower()
+        daily = bool(state.attributes.get("last_reset") and str(state.attributes["last_reset"])[:10] == now.date().isoformat()) \
+            or any(word in name for word in ("today", "daily", "dnes", "denn", "den_"))
+        return self.statistics.meter_today(key, now, entity, value,
+                                           dt_util.as_local(state.last_updated).date() == now.date(), daily)
 
     def _energy_category(self):
         return source_category(self.source_solar(), self._flag("tariff"), bool(self.entities["tariff"]))
@@ -1126,7 +1173,11 @@ class EnergyController:
         house_w = (data.eps_w if data.source_solar is True else
                    self._watts(self._state("house_bypass_power")) if data.source_solar is False else None)
         ats_house_position = self._flag("ats_feedback")
+        tariff_found, tariff_warning = self._tariff_level()
+        self._warn_tariff(tariff_warning)
         self._publish("ev", {
+            "tariff_plan": None if tariff_found is None else {**tariff_found, "state": tariff_warning},
+            "vehicle_night_w": self.config["night_a"] * GRID_VOLTAGE_V * self.config["phases"],
             "state": plan.mode,
             "reason": reason,
             "rule_index": None if ev_rule is None else ev_rule.index,

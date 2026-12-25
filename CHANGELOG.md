@@ -1,5 +1,28 @@
 # Změny
 
+## 2.3.0
+
+**Karty na dashboard**
+- **Solár, Auto, Bojler a Spotřebiče** jsou v **Přidat kartu → Podle karty**. Zdroj už se nepřidává ručně.
+- **Grafické nastavení:** nadpis, tlačítka, údaje a dlaždice. U spotřebičů výběr, schování v klidu, řazení, počet sloupců a šířka dlaždice.
+- Ovládací tlačítka na kartách fungují (pro správce).
+
+**Nízký tarif**
+- Vlastní sekce **Tarif HDO** s rozvrhem: aktuální tarif, další okno NT a platnost dat.
+- Karta auta ukazuje, jestli se nabití **stihne v nočním NT**.
+- Když rozvrh brzy vyprší nebo přestane platit, HEM pošle oznámení. S neplatným rozvrhem se na nízký tarif nespoléhá.
+
+**Ostatní**
+- **Dnešní spotřeba** bojleru, auta a FVE se počítá i ze součtového počitadla.
+- Karta auta ukazuje **Nabito** a **Dobu nabíjení** za dnešek.
+- **Režim baterie** se vybírá z možností přiřazené entity.
+
+**Po aktualizaci**
+- **Restartuj Home Assistant** a obnov stránku.
+- Zdroj karty, který jsi dřív přidával ručně, **smaž**, jinak se může načítat stará verze karet.
+- Pokud chceš rozvrh tarifu, přiřaď v sekci **Tarif HDO** entity **HDO rozvrh** a **HDO data platná**.
+- Spotřeba ze součtového počitadla se první den počítá až od startu HEM.
+
 ## 2.2.0
 
 **Auto**

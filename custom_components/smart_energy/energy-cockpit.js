@@ -1,4 +1,4 @@
-import { describeRule } from "./appliance-editor.js?v=2.2.0";
+import { describeRule } from "./appliance-editor.js?v=2.3.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -8,8 +8,6 @@ const duration = (seconds) => Number.isFinite(seconds)
   ? seconds < 60 ? seconds + " s" : seconds < 3600 ? Math.floor(seconds / 60) + " min"
     : Math.floor(seconds / 3600) + " h " + Math.floor(seconds / 60) % 60 + " min"
   : "—";
-const meterEnergy = (statistics) => statistics?.estimated === false && Number.isFinite(statistics.today_kwh)
-  ? energy(statistics.today_kwh, false) : "";
 const power = (watts) => Number.isFinite(watts) ? display(watts / 1000, "kW") : "—";
 
 export function lastReading(value, previous, formatValue) {
@@ -81,6 +79,8 @@ const cardSurface = `
   .card-button[aria-pressed="true"] { background:#16794c; font-weight:650; }
   .card-button:focus-visible { outline:2px solid #a9e3ff; outline-offset:2px; }
   :host(:not([panel-controls])) .charge-profiles, :host(:not([panel-controls])) .step { display:none; }
+  :host([hide-stats]) .card .charge-stats, :host([hide-tiles]) .card > .stats { display:none; }
+  :host([hide-stats]) .card, :host([hide-tiles]) .card { min-height:0; }
   :host([panel-controls]) .card { cursor:pointer; }
   .garage, .tank-view { margin-top:0; }
   /* Compact cards of one height: the picture takes whatever room is left. */
@@ -563,6 +563,7 @@ class SmartEnergyVehicle extends HTMLElement {
         inset-block:-2px; width:2px; border-radius:2px; background:#f3faff; box-shadow:0 0 0 1px #172e41; }
       .charge-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin:0; }
       .charge-stats dd { color:#f0ffe7; }
+      .charge-stats > div[hidden] { display:none; }
       .charge-profiles { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:10px; }
       .charge-profiles .card-button { min-height:32px; padding-inline:11px; }
       .profile-status { flex-basis:100%; margin:0; color:#c1d9e8; font-size:11px; }
@@ -607,7 +608,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.2.0" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.3.0" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -637,6 +638,9 @@ class SmartEnergyVehicle extends HTMLElement {
             <div><dt>Rychlost nabíjení</dt><dd data-field="rate"></dd></div>
             <div><dt>Zdroj wallboxu</dt><dd data-field="source"></dd></div>
             <div><dt>Zbývá do cíle</dt><dd data-field="eta"></dd></div>
+            <div><dt>Nabito</dt><dd data-field="today"></dd></div>
+            <div><dt>Doba nabíjení</dt><dd data-field="charge-time"></dd></div>
+            <div class="night-plan" hidden><dt>V nočním NT</dt><dd data-field="night"></dd></div>
           </dl>
         </div>
       </div>
@@ -647,7 +651,6 @@ class SmartEnergyVehicle extends HTMLElement {
             <div><dt><ha-icon icon="mdi:battery-charging-high"></ha-icon>Nabíjet do</dt><dd><span data-field="target"></span><span class="step">
               <button type="button" class="card-button" data-target="-5" aria-label="Snížit cílové nabití">−</button>
               <button type="button" class="card-button" data-target="5" aria-label="Zvýšit cílové nabití">+</button></span></dd></div>
-        <div class="daily"><dt><ha-icon icon="mdi:counter"></ha-icon>Podle měřidla</dt><dd data-field="today"></dd></div>
         <div><dt><ha-icon icon="mdi:fan"></ha-icon>Klimatizace</dt><dd><span data-field="climate"></span><span class="step climate-step" hidden>
           <button type="button" class="card-button" data-climate="power" aria-label="Zapnout nebo vypnout klimatizaci">⏻</button>
           <button type="button" class="card-button" data-climate="-1" aria-label="Snížit teplotu">−</button>
@@ -755,6 +758,15 @@ class SmartEnergyVehicle extends HTMLElement {
       ? Math.ceil((target - liveSoc) / 100 * capacity * 60000 / (data.ev_w * efficiency)) : null;
     root.querySelector('[data-field="eta"]').title = eta === null ? "" :
       "Odhad při aktuálním příkonu a účinnosti " + Math.round(efficiency * 100) + " %.";
+    // Will the rest of the charge fit into the night's low tariff at the night current?
+    const plan = data.tariff_plan;
+    const need = plan?.night_end && data.vehicle_night_w > 0 && capacity > 0 && liveSoc !== null && target !== null && !reached
+      ? (target - liveSoc) / 100 * capacity * 1000 / (data.vehicle_night_w * efficiency) : null;
+    const span = need === null ? null : (plan.night_end - plan.night_start) / 3600;
+    const hours = (value) => value.toLocaleString("cs-CZ", { maximumFractionDigits: 1 });
+    root.querySelector(".night-plan").hidden = need === null && plan?.state !== "expired";
+    root.querySelector('[data-field="night"]').title = need === null ? ""
+      : "Potřebná doba nabíjení nočním proudem a délka nočního nízkého tarifu.";
     const updated = root.querySelector(".car-updated");
     updated.hidden = !Number.isFinite(data.vehicle_updated);
     if (!updated.hidden) updated.textContent = "Údaje z auta: " + sentAt(data.vehicle_updated);
@@ -777,8 +789,6 @@ class SmartEnergyVehicle extends HTMLElement {
         button.disabled = !Number.isFinite(temperature);
       }
     }
-    const today = meterEnergy(data.statistics);
-    root.querySelector(".daily").hidden = !today;
     updateFields(root, {
       "station-power": lastReading(data.ev_w, data.ev_w_last, power).replace("Naposledy ", "~"),
       status: charging ? "Nabíjí" : drawing ? "Odebírá energii" : connected ? "Kabel připojen" :
@@ -790,7 +800,10 @@ class SmartEnergyVehicle extends HTMLElement {
         + new Date(Date.now() + eta * 60000).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" }),
       amps: lastReading(data.current_setpoint_a, data.current_setpoint_a_last, (value) => display(value, "A")),
       source: source === "FVE" ? "Měnič / EPS" : source === "síť" ? "Síť" : "Neověřený",
-      today,
+      today: energy(data.statistics?.today_kwh, data.statistics?.estimated),
+      "charge-time": duration(data.statistics?.today_s),
+      night: plan?.state === "expired" ? "Rozvrh neplatí" : need === null ? ""
+        : (need <= span ? "✓ " : "⚠ ") + hours(need) + " z " + hours(span) + " h",
       climate: [data.vehicle_climate === true ? "Aktivní" : data.vehicle_climate === false ? "Vypnutá" : "—",
         Number.isFinite(temperature) ? display(temperature, "°C") : ""].filter(Boolean).join(" · "),
     });
@@ -1023,13 +1036,29 @@ function diagnosticsReadings(hass, config) {
   };
 }
 
+// A card on a dashboard does for itself what the HEM panel does for the same views.
 class SmartEnergyCard extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = `<style>:host {display:block} ha-card {background:transparent; border:none; box-shadow:none}</style><ha-card></ha-card>`;
+    // With a height set in a sections view the content scrolls inside the card.
+    root.innerHTML = `<style>:host {display:block; height:100%} ha-card {height:100%; overflow:auto; background:transparent; border:none; box-shadow:none} h2 {margin:0 0 8px; font-size:18px; font-weight:600} h2[hidden] {display:none}</style><ha-card><h2 hidden></h2></ha-card>`;
+    this.heading = root.querySelector("h2");
     this.view = document.createElement(this.constructor.viewTag);
     root.querySelector("ha-card").append(this.view);
+    const listen = (type, run) => this.view.addEventListener(type, (event) => this.run(() => run(event.detail)));
+    listen("hem-charge-profile", (value) => this.choose("ev", value));
+    listen("hem-boiler-mode", (value) => this.choose("boiler", value));
+    listen("hem-ev-current", (value) => this.call("smart_energy/device/command",
+      { command: "ev_current", value, mapping: this.panel.entities }));
+    listen("hem-ev-target", (value) => this.currentHass
+      .callService("number", "set_value", { entity_id: "number.smart_energy_ev_target", value }));
+    listen("hem-ev-climate", (detail) => this.currentHass.callService("climate", detail.service, detail.data));
+    this.view.addEventListener("hem-open-detail", () => {
+      history.pushState(null, "", "/smart-energy");
+      window.dispatchEvent(new CustomEvent("location-changed"));
+    });
+    this.view.changeOutletMode = (entity, value) => this.setOutlet(entity, value === "rules" ? null : value);
   }
 
   setConfig(config) {
@@ -1039,6 +1068,15 @@ class SmartEnergyCard extends HTMLElement {
       }
     }
     this.config = config;
+    this.heading.textContent = config.title ?? "";
+    this.heading.hidden = !config.title;
+    this.view.toggleAttribute("hide-stats", config.stats === false);
+    this.view.toggleAttribute("hide-tiles", config.tiles === false);
+    this.view.style.setProperty("--tile-min", (Number(config.tile_width) || 118) + "px");
+    this.view.filter = { entities: config.entities ?? [], activeOnly: config.active_only === true, sort: config.sort };
+    const columns = Math.round(Number(config.columns) || 0);
+    if (columns > 0) this.view.style.setProperty("--tile-columns", "repeat(" + columns + ",minmax(0,1fr))");
+    else this.view.style.removeProperty("--tile-columns");
     this.update();
   }
 
@@ -1047,16 +1085,157 @@ class SmartEnergyCard extends HTMLElement {
     this.update();
   }
 
+  get panel() {
+    return this.currentHass?.panels?.["smart-energy"]?.config;
+  }
+
+  call(type, changes = {}) {
+    return this.currentHass.callWS({ type, entry_id: this.panel.entry_id, ...changes });
+  }
+
+  async run(action) {
+    if (this.pending) return;
+    this.pending = true;
+    this.message = "";
+    this.update();
+    try {
+      await action();
+    } catch (error) {
+      this.message = error.message || "Povel se nepodařilo odeslat.";
+    } finally {
+      this.pending = false;
+      this.update();
+    }
+  }
+
+  // SOLAR and NT toggle on their own, ON and OFF override them.
+  async choose(device, value) {
+    const ev = this.view.data?.ev ?? {};
+    if (value === "solar" || value === "night") {
+      const lit = device === "boiler" ? boilerPressed(ev)[value]
+        : !ev.ev_override && ev.modes?.control_ev !== false && ev[value + "_enabled"] === true;
+      await this.call("smart_energy/ev_modes", { ...(device === "boiler" ? { device } : {}), [value]: !lit });
+    } else {
+      const { rules } = await this.call("smart_energy/device_rules");
+      const override = ev[device + "_override"] === value ? null : value;
+      await this.call("smart_energy/device_rules", { device, settings: { ...rules[device], override } });
+    }
+  }
+
+  async setOutlet(entity, override) {
+    const { outlets } = await this.call("smart_energy/outlets");
+    const current = outlets.find((item) => item.entity === entity);
+    if (!current?.automation) throw new Error("Režim tohoto spotřebiče nastav v panelu HEM.");
+    const mode = current.automation.mode ?? (current.enabled ? current.protection_only ? "protection" : "solar" : "manual");
+    const settings = { priority: -1, enabled: !["manual", "monitor"].includes(mode), protection_only: mode === "protection",
+      watts: current.watts, min_on_s: current.min_on_s, min_off_s: current.min_off_s,
+      indicator_w: current.indicator_w ?? 0, indicator_hold_s: current.indicator_hold_s ?? 30,
+      restart_after_overload: mode !== "protection" && Boolean(current.restart_after_overload),
+      automation: { ...current.automation, mode } };
+    if (current.power_sensor) settings.power_sensor = current.power_sensor;
+    if (override) settings.automation.override = override;
+    else delete settings.automation.override;
+    await this.call("smart_energy/outlets/save", { entity, expected: current, settings });
+  }
+
   update() {
+    if (!this.currentHass || !this.config) return;
+    const panel = this.panel;
+    const entities = panel?.entities ?? {};
+    const readings = diagnosticsReadings(this.currentHass, {
+      entity: this.config.entity ?? panel?.diagnostics?.ev,
+      boiler_entity: this.config.boiler_entity ?? panel?.diagnostics?.boiler,
+      outlets_entity: this.config.outlets_entity ?? panel?.diagnostics?.outlets,
+    });
+    // Buttons are offered to whoever may use them; the server refuses everybody else anyway.
+    const inner = this.view.shadowRoot?.querySelectorAll("smart-energy-solar, smart-energy-vehicle, smart-energy-boiler") ?? [];
+    for (const part of inner.length ? inner : [this.view]) {
+      part.toggleAttribute("panel-controls", this.config.controls !== false && Boolean(panel?.entry_id)
+        && this.currentHass.user?.is_admin !== false);
+    }
+    this.view.data = readings;
     this.view.hass = this.currentHass;
-    this.view.readings = diagnosticsReadings(this.currentHass, this.config);
+    this.view.readings = { ...readings,
+      powerEntities: { thermostat: entities.boiler, climate: entities.vehicle_climate,
+        ev: entities.ev_power, boiler: entities.boiler_power },
+      chargeProfiles: { available: Boolean(panel?.entry_id) && this.currentHass.user?.is_admin !== false,
+        pending: this.pending, message: this.message } };
   }
 
   static viewTag = "smart-energy-cockpit";
   getCardSize() { return 7; }
   getGridOptions() { return { columns: 12, rows: "auto", min_columns: 6 }; }
-  static getStubConfig() { return { entity: "sensor.smart_energy_ev" }; }
+  static getStubConfig() { return {}; }
+  static getConfigElement() { return document.createElement("smart-energy-card-editor"); }
 }
+
+// The graphical editor of a dashboard card: only the parameters that card has.
+const editorFields = {
+  title: { label: "Nadpis", selector: { text: {} } },
+  controls: { label: "Ovládací tlačítka", selector: { boolean: {} }, initial: true },
+  stats: { label: "Údaje pod autem", selector: { boolean: {} }, initial: true },
+  tiles: { label: "Dlaždice s hodnotami", selector: { boolean: {} }, initial: true },
+  entities: { label: "Jen vybrané spotřebiče (prázdné = všechny)", selector: { entity: { multiple: true } } },
+  active_only: { label: "Schovat v klidu", selector: { boolean: {} }, initial: false },
+  sort: { label: "Řazení", initial: "default", selector: { select: { mode: "dropdown", options: [
+    { value: "default", label: "Jako v HEM" }, { value: "name", label: "Podle názvu" },
+    { value: "power", label: "Podle příkonu" }, { value: "active", label: "Nejdřív běžící" },
+    { value: "chosen", label: "V pořadí výběru" }] } } },
+  columns: { label: "Sloupců vedle sebe (0 = podle šířky)", initial: 0,
+    selector: { number: { min: 0, max: 8, step: 1, mode: "slider" } } },
+  tile_width: { label: "Nejmenší šířka dlaždice (když sloupce nejsou dané)", selector: { number: { min: 90, max: 260, step: 2, mode: "slider", unit_of_measurement: "px" } }, initial: 118 },
+};
+const cardFields = {
+  "smart-energy-solar-card": ["title"],
+  "smart-energy-vehicle-card": ["title", "controls", "stats", "tiles"],
+  "smart-energy-boiler-card": ["title", "controls", "tiles"],
+  "smart-energy-appliances-card": ["title", "entities", "active_only", "sort", "columns", "tile_width"],
+  "smart-energy-card": ["title", "controls"],
+};
+
+class SmartEnergyCardEditor extends HTMLElement {
+  setConfig(config) {
+    this.config = config;
+    this.draw();
+  }
+
+  set hass(value) {
+    this.currentHass = value;
+    this.draw();
+  }
+
+  draw() {
+    if (!this.config || !this.currentHass) return;
+    if (!this.form) {
+      this.loadSelectors();
+      this.form = document.createElement("ha-form");
+      this.form.computeLabel = (item) => editorFields[item.name].label;
+      this.form.addEventListener("value-changed", (event) => {
+        event.stopPropagation();
+        this.config = event.detail.value;
+        this.dispatchEvent(new CustomEvent("config-changed",
+          { detail: { config: this.config }, bubbles: true, composed: true }));
+      });
+      this.append(this.form);
+    }
+    const names = cardFields[String(this.config.type ?? "").replace("custom:", "")] ?? ["title"];
+    const outlets = this.currentHass.states["sensor.smart_energy_outlets"]?.attributes.outlets ?? [];
+    this.form.hass = this.currentHass;
+    this.form.schema = names.map((name) => ({ name,
+      selector: name === "entities" && outlets.length
+        ? { entity: { multiple: true, include_entities: outlets.map((item) => item.entity) } } : editorFields[name].selector }));
+    this.form.data = { ...Object.fromEntries(names.filter((name) => "initial" in editorFields[name])
+      .map((name) => [name, editorFields[name].initial])), ...this.config };
+  }
+
+  // Home Assistant loads ha-form's selectors only once one of its own editors asks for them.
+  async loadSelectors() {
+    const helpers = await window.loadCardHelpers?.();
+    const card = await helpers?.createCardElement({ type: "entities", entities: [] });
+    await card?.constructor.getConfigElement?.();
+  }
+}
+if (!customElements.get("smart-energy-card-editor")) customElements.define("smart-energy-card-editor", SmartEnergyCardEditor);
 
 class SmartEnergySolarCard extends SmartEnergyCard {
   static viewTag = "smart-energy-solar";
@@ -1084,7 +1263,7 @@ for (const [view, viewClass, type, cardClass, name, description] of [
   if (!customElements.get(type)) {
     customElements.define(type, cardClass);
     window.customCards = window.customCards ?? [];
-    window.customCards.push({ type, name, description });
+    window.customCards.push({ type, name, description, preview: true });
   }
 }
 
@@ -1093,7 +1272,7 @@ if (!customElements.get("smart-energy-card")) {
   customElements.define("smart-energy-card", SmartEnergyCard);
   window.customCards = window.customCards ?? [];
   window.customCards.push({ type: "smart-energy-card", name: "Home Energy Manager by Frymin",
-    description: "3D přehled výroby, baterie, měniče a wallboxu." });
+    description: "3D přehled výroby, baterie, měniče a wallboxu.", preview: true });
 }
 
 const applianceStyles = [
@@ -1281,7 +1460,7 @@ class SmartEnergyAppliances extends HTMLElement {
         :host([slot]) ul { position:absolute; inset:10px; overflow-y:auto; align-content:start; overscroll-behavior:contain;
           scrollbar-width:thin; scrollbar-color:#456581 transparent; }
         :host([slot]) li:has([data-drawing]) { order:-1; }
-        ul { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,118px),1fr));
+        ul { display:grid; grid-template-columns:var(--tile-columns,repeat(auto-fill,minmax(min(100%,var(--tile-min,118px)),1fr)));
           gap:8px; list-style:none; margin:0; padding:0; }
         li { min-width:0; }
     .tile[data-drawing] ha-icon { animation:drawing 1.2s ease-in-out infinite !important; }
@@ -1418,9 +1597,27 @@ class SmartEnergyAppliances extends HTMLElement {
         meterStatus: device.meter_status, age: device.power_age_s, reading: thermostatReading(config, states),
       });
     }
+    // A dashboard card may show only some appliances.
+    const { entities: chosen = [], activeOnly = false, sort = "" } = this.filter ?? {};
+    const resting = (entry) => !entry.indicator.active || ["Připraveno", "Vypnuto", "Klid"].includes(appliancePhase(entry)[0]);
+    for (let index = entries.length - 1; index >= 0; index -= 1) {
+      if (chosen.length && !chosen.includes(entries[index].id)) entries.splice(index, 1);
+    }
+    // The count keeps the resting ones, so the card still says how many there are.
+    const total = entries.length;
+    if (activeOnly) entries.splice(0, total, ...entries.filter((entry) => !resting(entry)));
+    const byName = (a, b) => a.name.localeCompare(b.name, "cs");
+    const order = {
+      name: byName,
+      power: (a, b) => (b.watts ?? -1) - (a.watts ?? -1) || byName(a, b),
+      active: (a, b) => Number(b.indicator.active) - Number(a.indicator.active) || byName(a, b),
+      chosen: (a, b) => chosen.indexOf(a.id) - chosen.indexOf(b.id),
+    }[sort];
+    if (order) entries.sort(order);
     this.entries = new Map(entries.map((entry) => [entry.id, entry]));
     this.states = states;
-    this.count.textContent = entries.length ? entries.filter((entry) => entry.indicator.active).length + " / " + entries.length + " aktivních" : "Čekám na stavy";
+    this.count.textContent = !total ? "Čekám na stavy" : activeOnly && !entries.length ? "Vše v klidu"
+      : entries.filter((entry) => entry.indicator.active).length + " / " + total + " aktivních";
     for (const [id, tile] of this.tiles) {
       if (!this.entries.has(id)) {
         tile.item.remove();
@@ -1599,5 +1796,5 @@ if (!customElements.get("smart-energy-appliances-card")) {
   customElements.define("smart-energy-appliances-card", SmartEnergyAppliancesCard);
   window.customCards = window.customCards ?? [];
   window.customCards.push({ type: "smart-energy-appliances-card", name: "HEM · Spotřebiče",
-    description: "Piktogramy spotřebičů s detailem a grafem příkonu." });
+    description: "Piktogramy spotřebičů s detailem a grafem příkonu.", preview: true });
 }

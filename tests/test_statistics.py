@@ -55,3 +55,23 @@ def test_retain_drops_unknown_identifiers():
     stats.record("gone", START, 1, True)
     stats.retain({"ev"})
     assert set(stats.records) == {"ev"} and set(stats.samples) == {"ev"}
+
+
+def test_total_counter_shows_only_todays_gain():
+    stats = make_statistics()
+    assert stats.meter_today("boiler", START, "sensor.boiler_total", 589.9, True, False) == 0
+    assert stats.meter_today("boiler", START + timedelta(hours=2), "sensor.boiler_total", 591.4, True, False) == 1.5
+    tomorrow = START + timedelta(days=1)
+    # Yesterday's last reading is the base, also when the counter has not moved yet.
+    assert stats.meter_today("boiler", tomorrow, "sensor.boiler_total", 591.4, False, False) == 0
+    assert stats.meter_today("boiler", tomorrow, "sensor.boiler_total", 592.0, True, False) == 0.6
+
+
+def test_daily_counter_is_taken_as_it_is():
+    stats = make_statistics()
+    assert stats.meter_today("ev", START, "sensor.energy_today", 3.2, True, True) == 3.2
+    assert stats.meter_today("pv", START, "sensor.pv", 8.0, True, False) == 0
+    tomorrow = START + timedelta(days=1)
+    # A counter seen to drop restarts by itself.
+    assert stats.meter_today("pv", tomorrow, "sensor.pv", 0.1, True, False) == 0.1
+    assert stats.meter_today("pv", tomorrow, "sensor.pv", 0.4, False, False) is None

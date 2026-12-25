@@ -13,6 +13,10 @@ Celkové **řízení HEM** nech při nastavování vypnuté. HEM pak jen zobrazu
 - V bloku **EPS** nastav limit měniče a rezervu.
 - Změny se ukládají samy.
 
+### Nízký tarif
+
+V sekci **Tarif HDO** přiřaď signál nízkého tarifu. S rozvrhem (senzor s atributem `schedule`, například z integrace ČEZ HDO) HEM ukáže další okno NT, na kartě auta odhadne, jestli se nabití stihne přes noc, a upozorní, když data vyprší.
+
 ## 2. Auto a wallbox
 
 ![Pravidla nabíjení auta](images/nabijeni-auta.jpg)
