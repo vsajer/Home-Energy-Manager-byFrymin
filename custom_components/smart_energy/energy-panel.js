@@ -1,7 +1,7 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.4.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.5.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.4.0";
+import { applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.5.0";
 
 const layout = `
   <style>
@@ -117,6 +117,10 @@ const layout = `
     .fixed-rules details[open] { padding-bottom:12px; }
     .fixed-rules summary { cursor:pointer; padding:10px 0; }
     .fixed-rules summary strong { display:inline-block; min-width:64px; }
+    .fixed-rules summary { line-height:1.45; }
+    .fixed-rules .sentence-line > b { min-width:56px; }
+    .fixed-rules details[open] summary { font-weight:700; }
+    .fixed-rules .sentence-line input[type="number"] { width:90px; min-width:0; }
     .fixed-rules details[data-active] { border-color:var(--energy-accent); }
     .device-head { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:12px; align-items:center; margin-bottom:8px; }
     .device-head .appliance-state { display:block; font-size:12px; color:var(--secondary-text-color); }
@@ -294,6 +298,9 @@ const layout = `
     .detail-rules li { padding:8px 11px; border-radius:10px; border:1px solid #6d94b544; font-size:13px; line-height:1.4;
       background:linear-gradient(150deg,#22405a,#122437 70%); box-shadow:inset 0 1px 1px #d8efff22,0 3px 6px #02070d88; }
     .detail-rules li[data-active] { border-color:#3fbf7f; box-shadow:inset 3px 0 0 #3fbf7f,0 3px 8px #02070d99; }
+    .charge-plan .sentence-line :is(input, select) { width:auto; min-width:0; }
+    .charge-plan .sentence-line input[type="number"] { width:90px; }
+    .charge-plan :is(input, span)[hidden] { display:none; }
     .detail-modes { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px; margin-top:12px; padding:4px; border-radius:14px;
       border:1px solid #456581; background:#0b1b2bcc; box-shadow:inset 0 2px 6px #02070d99; }
     .detail-modes button { min-height:40px; border:1px solid #55748d; border-radius:10px; font-weight:700; background:#1b344c;
@@ -391,6 +398,21 @@ const layout = `
           <button type="button" data-value="night">NT</button><button type="button" data-value="off">OFF</button>
         </div>
         <div class="detail-rules" data-rules="ev"><h3>Pravidla nabíjení</h3><ol></ol></div>
+        <form class="detail-rules charge-plan">
+          <h3>Jednorázový plán nabíjení</h3>
+          <div class="sentence-line"><b>Začni</b>
+            <select name="start" aria-label="Kdy začít"><option value="now">hned</option><option value="at">v čase</option><option value="in">za</option></select>
+            <input type="time" name="at" value="22:00" aria-label="Čas startu">
+            <input type="number" name="in" min="0.5" max="48" step="0.5" value="2" aria-label="Za kolik hodin"><span data-unit="in">h</span></div>
+          <div class="sentence-line"><b>Zastav</b><span>po</span>
+            <input type="number" name="hours" min="0" max="48" step="0.5" value="0" aria-label="Zastavit po hodinách"><span>h (0 = nehlídat)</span></div>
+          <div class="sentence-line"><b>nebo</b><span>po</span>
+            <input type="number" name="kwh" min="0" max="300" step="0.5" value="0" aria-label="Zastavit po kWh"><span>kWh (0 = nehlídat)</span></div>
+          <p class="hint plan-sentence"></p>
+          <div class="buttons"><button type="submit" class="action primary">Naplánovat</button>
+            <button type="button" class="action plan-cancel">Zrušit plán</button></div>
+          <p class="message plan-state" role="status"></p>
+        </form>
         <div class="vehicle-columns"><div>
         <dl><div><dt>Kabel</dt><dd data-field="vehicle_connected"></dd></div>
           <div><dt>Nabití auta</dt><dd data-field="vehicle_soc"></dd></div>
@@ -505,13 +527,22 @@ const layout = `
         <details class="settings-group"><summary>Pravidla nabíjení</summary>
         <div class="device-rules" data-device="ev"></div>
         <div class="fixed-rules">
-          <details data-rule="solar"><summary><strong>SOLAR</strong> Nabíjí z přebytku FVE</summary><div class="form-grid"></div></details>
-          <details data-rule="night"><summary><strong>NT</strong> Nabíjí v nízkém tarifu</summary><div class="form-grid"></div></details>
-          <details data-rule="on"><summary><strong>ON</strong> Nabíjí hned, ze sítě jen v nízkém tarifu</summary><div class="form-grid"></div></details>
+          <details data-rule="solar"><summary><strong>SOLAR</strong> <span></span></summary><div></div></details>
+          <details data-rule="night"><summary><strong>NT</strong> <span></span></summary><div></div></details>
+          <details data-rule="on"><summary><strong>ON</strong> <span></span></summary><div></div></details>
         </div>
         </details>
       </div>
-      <div class="device-rules" data-settings-view="bojler" data-device="boiler"></div>
+      <div class="device-rules" data-settings-view="bojler" data-fold>
+        <details class="settings-group"><summary>Pravidla ohřevu</summary>
+        <div class="device-rules" data-device="boiler"></div>
+        <div class="fixed-rules boiler-rules">
+          <details data-rule="solar"><summary><strong>SOLAR</strong> <span></span></summary><div></div></details>
+          <details data-rule="night"><summary><strong>NT</strong> <span></span></summary><div></div></details>
+          <details data-rule="guard"><summary><strong>EPS</strong> <span></span></summary><div></div></details>
+        </div>
+        </details>
+      </div>
       <div class="device-rules" data-settings-view="solar" data-device="battery"></div>
       <div class="outlets-panel" data-settings-view="spotrebice">
         <div class="form-grid appliance-filters">
@@ -684,6 +715,51 @@ const chargingRules = {
   night: ["night_a", "ev_night_step_s"],
   on: ["ev_manual_max_a", "ev_manual_step_s"],
 };
+
+// Every line: a leading word, then pieces of text and fields by name.
+const pace = (amps, step) => ["Pak", "nabíjej nejvýš", amps, "A a přidávej po 1 A každých", step, "s"];
+const chargingLines = {
+  solar: [
+    ["Když", "domácí baterie má aspoň", "ev_solar_soc_start", "% (0 = nehlídat)"],
+    ["nebo", "bude nabitá do", "ev_solar_eta_min", "min (0 = nehlídat)"],
+    ["a", "na start zbývá navíc", "ev_solar_start_reserve_w", "W"],
+    pace("solar_max_a", "ev_solar_step_s"),
+    ["Baterie", "smí vybíjet", "ev_solar_discharge_w", "W (0 = řídit podle výroby)"],
+    ["", "přidávej, když se nabíjí nad", "ev_solar_charge_w", "W"],
+    ["Skonči", "když domácí baterie klesne pod", "ev_solar_soc_stop", "% (0 = nehlídat)"],
+  ],
+  night: [["Když", "je nízký tarif"], pace("night_a", "ev_night_step_s")],
+  on: [["Když", "zapneš ON; ze sítě jen v nízkém tarifu"], pace("ev_manual_max_a", "ev_manual_step_s")],
+};
+const boilerLines = {
+  solar: [["Když", "přebytek FVE po odečtení rezervy pokryje bojler s příkonem", "boiler_w", "W"],
+    ["Pak", "nech termostat ohřívat"]],
+  night: [["Když", "je nízký tarif"], ["Pak", "nech termostat ohřívat"]],
+  guard: [["Když", "odběr z měniče překročí", "boiler_limit_w", "W"], ["Pak", "bojler vypni"],
+    ["Zpět", "po přetížení až odběr klesne pod", "boiler_resume_w", "W"],
+    ["a", "po každém vypnutí počkej na stabilní stav", "boiler_resume_s", "s"]],
+};
+
+function boilerSentence(rule, value) {
+  if (rule === "night") return "Ohřívej v nízkém tarifu, teplotu drží termostat.";
+  if (rule === "solar") return "Ohřívej, když přebytek FVE pokryje " + value("boiler_w") + " W, teplotu drží termostat.";
+  return "Vypni bojler, když odběr z měniče překročí " + value("boiler_limit_w") + " W, a po přetížení ho zapni, až klesne pod "
+    + value("boiler_resume_w") + " W a vydrží " + value("boiler_resume_s") + " s.";
+}
+
+function chargingSentence(rule, value) {
+  const number = (name) => Number(value(name) || 0);
+  const speed = (amps, step) => " Nejvýš " + value(amps) + " A, po 1 A každých " + value(step) + " s.";
+  if (rule === "night") return "Nabíjej v nízkém tarifu." + speed("night_a", "ev_night_step_s");
+  if (rule === "on") return "Nabíjej hned, ze sítě jen v nízkém tarifu." + speed("ev_manual_max_a", "ev_manual_step_s");
+  const when = [number("ev_solar_soc_start") && "má domácí baterie aspoň " + number("ev_solar_soc_start") + " %",
+    number("ev_solar_eta_min") && "bude nabitá do " + number("ev_solar_eta_min") + " min"].filter(Boolean);
+  const stop = number("ev_solar_soc_stop");
+  const drain = number("ev_solar_discharge_w");
+  return "Nabíjej z přebytku FVE" + (when.length ? ", začni, když " + when.join(" nebo ") : "")
+    + (stop ? ", a skonči, když baterie klesne pod " + stop + " %" : "") + "."
+    + (drain ? " Baterie smí vybíjet nejvýš " + drain + " W." : "") + speed("solar_max_a", "ev_solar_step_s");
+}
 
 const historyPanels = { "Statistika nabíjení": "ev", "Statistika bojleru": "boiler" };
 const historyColumns = { solar: "SOLAR", nt: "NT", vt: "VT", away: "Mimo wallbox" };
@@ -1049,6 +1125,7 @@ class SmartEnergyPanel extends HTMLElement {
         this.loadDetailRules();
       }
     });
+    this.bindChargePlan(root.querySelector(".charge-plan"));
     for (const button of root.querySelectorAll(".detail-modes button")) {
       button.addEventListener("click", async () => {
         const device = button.parentElement.dataset.modes;
@@ -1500,9 +1577,13 @@ class SmartEnergyPanel extends HTMLElement {
       gridCharge.dataset.moved = "true";
       for (const type of ["input", "change"]) gridCharge.addEventListener(type, (event) => event.stopPropagation());
     }
-    this.tuningFields.replaceChildren(...sections.filter((group) => group.dataset.title !== "Nabíjení"));
+    this.tuningFields.replaceChildren(...sections.filter((group) => !["Nabíjení", "Ochrana EPS"].includes(group.dataset.title)));
     sections.find((group) => group.dataset.title === "Domácí baterie").after(gridCharge);
-    this.arrangeChargingRules(sections.find((group) => group.dataset.title === "Nabíjení"));
+    const section = (title) => sections.find((group) => group.dataset.title === title);
+    this.arrangeRules(this.shadowRoot.querySelector(".fixed-rules:not(.boiler-rules)"), [section("Nabíjení")],
+      chargingLines, chargingSentence);
+    this.arrangeRules(this.shadowRoot.querySelector(".boiler-rules"), [section("Bojler"), section("Ochrana EPS")],
+      boilerLines, boilerSentence);
     this.drawDevices(values);
     this.inputSignature = null;
     this.queueUpdate();
@@ -1510,17 +1591,39 @@ class SmartEnergyPanel extends HTMLElement {
     this.showSettingsView();
   }
 
-  // Each fixed charging rule holds its own limits; they still save with the other settings.
-  arrangeChargingRules(group) {
-    const rules = this.shadowRoot.querySelector(".fixed-rules");
-    for (const [rule, names] of Object.entries(chargingRules)) {
-      const fields = names.map((name) => group.querySelector(`[name="${name}"]`)).filter(Boolean);
-      for (const input of fields) input.setAttribute("form", "tuning-form");
-      rules.querySelector(`[data-rule="${rule}"] .form-grid`).replaceChildren(...fields.map((input) => input.closest("label")));
+  // Each fixed rule holds its own limits; they still save with the other settings.
+  arrangeRules(rules, groups, lines, sentence) {
+    const fields = new Map(Object.values(lines).flat(2)
+      .map((name) => [name, groups.map((group) => group?.querySelector(`[name="${name}"]`)).find(Boolean)])
+      .filter(([, input]) => input));
+    for (const [name, input] of fields) {
+      input.setAttribute("form", "tuning-form");
+      input.setAttribute("aria-label", input.closest("label")?.querySelector("span")?.textContent ?? name);
+      input.closest("label")?.setAttribute("data-moved", "");
     }
+    for (const [rule, rows] of Object.entries(lines)) {
+      rules.querySelector(`[data-rule="${rule}"] > div`).replaceChildren(...rows.map(([lead, ...parts]) => {
+        const line = Object.assign(document.createElement("div"), { className: "sentence-line" });
+        line.append(Object.assign(document.createElement("b"), { textContent: lead }),
+          ...parts.map((part) => fields.get(part) ?? Object.assign(document.createElement("span"), { textContent: part })));
+        return line;
+      }));
+    }
+    for (const group of groups) for (const label of group?.querySelectorAll("label[data-moved]") ?? []) label.remove();
+    const tell = () => {
+      for (const rule of Object.keys(lines)) {
+        rules.querySelector(`[data-rule="${rule}"] summary span`).textContent =
+          sentence(rule, (name) => rules.querySelector(`[name="${name}"]`)?.value ?? "?");
+      }
+    };
+    tell();
     if (!rules.dataset.bound) {
       rules.dataset.bound = "true";
-      rules.addEventListener("change", () => this.queueControlsSave(200));
+      rules.addEventListener("input", tell);
+      rules.addEventListener("change", () => {
+        tell();
+        this.queueControlsSave(200);
+      });
     }
   }
 
@@ -1717,8 +1820,78 @@ class SmartEnergyPanel extends HTMLElement {
   }
 
   // The sentence rules and the quick choices inside the detail windows.
+  bindChargePlan(form) {
+    const field = (name) => form.elements.namedItem(name);
+    const values = () => {
+      const start = field("start").value;
+      let delay = 0;
+      if (start === "in") delay = Math.round(Number(field("in").value) * 3600);
+      if (start === "at" && field("at").value) {
+        const [hour, minute] = field("at").value.split(":").map(Number);
+        const at = new Date();
+        at.setHours(hour, minute, 0, 0);
+        if (at <= new Date()) at.setDate(at.getDate() + 1);
+        delay = Math.round((at - new Date()) / 1000);
+      }
+      return { delay_s: delay, stop_s: Math.round(Number(field("hours").value) * 3600), stop_kwh: Number(field("kwh").value) };
+    };
+    const tell = () => {
+      const start = field("start").value;
+      field("at").hidden = start !== "at";
+      field("in").hidden = form.querySelector('[data-unit="in"]').hidden = start !== "in";
+      const amount = (name) => Number(field(name).value).toLocaleString("cs-CZ");
+      const stops = [Number(field("hours").value) && "po " + amount("hours") + " h",
+        Number(field("kwh").value) && "po " + amount("kwh") + " kWh"].filter(Boolean);
+      form.querySelector(".plan-sentence").textContent = "Začni " + (start === "at" ? "v " + field("at").value
+        : start === "in" ? "za " + amount("in") + " h" : "hned")
+        + (stops.length ? " a zastav " + stops.join(" nebo ") + (stops.length > 1 ? ", co nastane dřív." : ".") : ".");
+    };
+    const send = async (plan) => {
+      const state = form.querySelector(".plan-state");
+      state.removeAttribute("data-error");
+      try {
+        await this.callSettings("smart_energy/charge_plan", plan);
+      } catch (error) {
+        state.setAttribute("data-error", "");
+        state.textContent = error.message || "Plán se nepodařilo uložit.";
+      }
+    };
+    form.addEventListener("input", tell);
+    form.addEventListener("change", tell);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const plan = values();
+      if (plan.delay_s || plan.stop_s || plan.stop_kwh) send(plan);
+    });
+    form.querySelector(".plan-cancel").addEventListener("click", () => send({ delay_s: 0, stop_s: 0, stop_kwh: 0 }));
+    tell();
+  }
+
+  drawChargePlan(ev) {
+    const form = this.shadowRoot.querySelector(".charge-plan");
+    const plan = ev.charge_plan;
+    form.querySelector(".plan-cancel").hidden = !plan;
+    const state = form.querySelector(".plan-state");
+    const signature = JSON.stringify([plan, ev.solar_enabled, ev.night_enabled, ev.ev_override]);
+    if (state.dataset.signature === signature) return;
+    state.dataset.signature = signature;
+    state.removeAttribute("data-error");
+    if (!plan) {
+      state.textContent = "";
+      return;
+    }
+    const clock = (seconds) => new Date(seconds * 1000).toLocaleTimeString("cs-CZ", { hour: "2-digit", minute: "2-digit" });
+    const number = (value) => value.toLocaleString("cs-CZ");
+    const idle = ev.ev_override === "off" || !ev.ev_override && !ev.solar_enabled && !ev.night_enabled;
+    state.textContent = plan.done ? "Hotovo: " + plan.done.toLowerCase() + " (" + number(plan.kwh) + " kWh). Nabíjet se začne až po odpojení auta nebo stisku režimu."
+      : (plan.start * 1000 > Date.now() ? "Naplánováno na " + clock(plan.start) : "Běží od " + clock(plan.start) + ", dodáno " + number(plan.kwh) + " kWh")
+        + [plan.stop_s && ", konec nejpozději v " + clock(plan.start + plan.stop_s), plan.stop_kwh && ", strop " + number(plan.stop_kwh) + " kWh"]
+          .filter(Boolean).join("") + "." + (idle ? " Pozor: je zapnuté OFF, vyber ON, SOLAR nebo NT." : "");
+  }
+
   drawDetail(ev, boiler) {
     const root = this.shadowRoot;
+    this.drawChargePlan(ev);
     const relay = root.querySelector('[data-field="grid_relay"]');
     relay.textContent = ev.grid_relay_on === true ? "Sepnuté" : ev.grid_relay_on === false ? "Rozepnuté" : "—";
     for (const group of root.querySelectorAll(".detail-modes")) {
@@ -2677,7 +2850,9 @@ class SmartEnergyPanel extends HTMLElement {
     }
     if (card.loading) return;
     const battery = device === "battery";
-    const values = published[battery ? "ev" : device] ?? {};
+    const shared = published.ev ?? {};
+    const values = device === "boiler" ? { ...published.boiler, boiler_solar: shared.boiler_solar,
+      boiler_night: shared.boiler_night, modes: shared.modes } : published[battery ? "ev" : device] ?? {};
     card.values = values;
     const power = battery ? values.battery_power_w : device === "ev" ? values.ev_w : values.boiler_w;
     const info = battery
@@ -2700,7 +2875,9 @@ class SmartEnergyPanel extends HTMLElement {
       summary = card.override ? "Ručně " + (card.override === "on" ? "zapnuto" : "vypnuto")
         : rules.length ? describeRule(rules[index], index, card.verbs) : "Bez pravidel";
     }
-    const text = [info, summary, battery ? values.battery_charge?.reason : values.reason].filter(Boolean).join(" · ");
+    const text = [info, summary, battery ? values.battery_charge?.reason : values.reason,
+      shared.interventions_active === false && "Aktivní řízení HEM je vypnuté, volba se jen uloží"]
+      .filter(Boolean).join(" · ");
     for (const [target, value] of [[card.state, text], [card.power, Number.isFinite(power) ? quantity(power, "W") : "—"]]) {
       if (target.textContent !== value) target.textContent = value;
     }
@@ -2724,16 +2901,9 @@ class SmartEnergyPanel extends HTMLElement {
     const message = element("p", "message");
     message.setAttribute("role", "status");
     // The car and the boiler have only their switches: the rules are fixed.
-    if (ev) {
+    if (!battery) {
+      if (!ev) title.firstChild.remove();
       root.replaceChildren(head, message);
-    } else if (!battery) {
-      const fold = element("details", "settings-group");
-      fold.open = root.querySelector("details.settings-group")?.open ?? false;
-      title.firstChild.remove();
-      fold.append(element("summary", "", "Pravidla ohřevu"), head,
-        element("p", "hint", "SOLAR ohřívá z přebytku FVE, NT v nízkém tarifu. Můžou svítit obě. Teplotu drží termostat."),
-        message);
-      root.replaceChildren(fold);
     } else {
       const fold = element("details", "settings-group");
       fold.open = root.querySelector("details.settings-group")?.open ?? false;
@@ -2836,6 +3006,9 @@ class SmartEnergyPanel extends HTMLElement {
       for (const button of root.querySelectorAll(".appliance-switch button")) {
         button.setAttribute("aria-pressed", String(lit[button.dataset.value]));
       }
+      for (const rule of this.shadowRoot.querySelectorAll(".boiler-rules [data-rule]")) {
+        rule.toggleAttribute("data-active", Boolean(lit[rule.dataset.rule]));
+      }
       return lit;
     }
     const allowed = !card.override && card.values?.modes?.control_ev !== false;
@@ -2848,7 +3021,7 @@ class SmartEnergyPanel extends HTMLElement {
     for (const button of root.querySelectorAll(".appliance-switch button")) {
       button.setAttribute("aria-pressed", String(pressed[button.dataset.value]));
     }
-    for (const rule of this.shadowRoot.querySelectorAll("[data-rule]")) rule.toggleAttribute("data-active", pressed[rule.dataset.rule]);
+    for (const rule of this.shadowRoot.querySelectorAll(".fixed-rules:not(.boiler-rules) [data-rule]")) rule.toggleAttribute("data-active", pressed[rule.dataset.rule]);
     return active;
   }
 

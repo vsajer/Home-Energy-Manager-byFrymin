@@ -1,5 +1,21 @@
 # Změny
 
+## 2.5.0
+
+**Plán nabíjení auta**
+- V detailu auta je **jednorázový plán**: začni hned, v určitý čas nebo za pár hodin, a zastav po čase nebo po dodaných kWh.
+- Po zastavení zůstane nabíjení stát, dokud auto neodpojíš nebo nestiskneš režim.
+
+**Pravidla jako věty**
+- Pravidla nabíjení auta (SOLAR, NT, ON) i ohřevu bojleru (SOLAR, NT, EPS) se skládají do věty. Hodnoty se mění přímo v řádcích **Když / Pak**.
+- Nastavení z bloku **Ochrana EPS** najdeš v pravidlech bojleru.
+
+**Opraveno**
+- Na stránce bojleru nesvítila tlačítka SOLAR a NT a nešla vypnout.
+- Stránka upozorní, když je vypnuté **Aktivní řízení HEM** a volba se jen uloží.
+
+**Po aktualizaci** restartuj Home Assistant a obnov stránku.
+
 ## 2.4.0
 
 **Schéma toků**

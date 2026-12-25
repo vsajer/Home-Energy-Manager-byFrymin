@@ -15,6 +15,7 @@ from homeassistant.util import dt as dt_util
 
 from .allocation import allocate
 from .alarms import active_warning, alarm_status, code_name
+from .charge_plan import advance as advance_plan, holds as plan_holds, new_plan, worth_saving
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, notify_targets
 from .departure import plan_departure
 from .device_rules import decide, fixed_decision
@@ -68,6 +69,7 @@ class EnergyController:
         self._regulator_sent = {}  # last rule command per appliance, so a manual change stays
         self._regulator_context = None  # measurements of this round for _follow_regulators
         self._ev_forced = None
+        self._charge_plan = entry.options.get("charge_plan")
         self._ev_stop = False
         self._outlet_generation = 0
         self._appliance_runs = {}
@@ -197,6 +199,42 @@ class EnergyController:
         if not amps:
             return replace(plan, source_solar=None, amps=0, reason="Síť nemá potvrzenou proudovou rezervu ani pro 6 A")
         return plan if amps == plan.amps else replace(plan, amps=amps, reason="Omezuji proud podle rezervy sítě")
+
+    def save_charge_plan(self, plan):
+        options = dict(self.entry.options)
+        if plan is None:
+            options.pop("charge_plan", None)
+        else:
+            options["charge_plan"] = plan
+        self.hass.config_entries.async_update_entry(self.entry, options=options)
+
+    def set_charge_plan(self, delay_s, stop_s, stop_kwh):
+        """Start later and stop by itself; zeros for everything cancel the plan."""
+        if delay_s or stop_s or stop_kwh:
+            if not self._running or not self.active:
+                raise ValueError("Plán nabíjení vyžaduje aktivní řízení HEM.")
+            self._charge_plan = new_plan(dt_util.utcnow().timestamp(), delay_s, stop_s, stop_kwh)
+        else:
+            self._charge_plan = None
+        self.save_charge_plan(self._charge_plan)
+        self.audit.record("settings", "mode_change",
+                          details={"charge_plan": bool(self._charge_plan)})
+        self._request()
+
+    def drop_finished_plan(self):
+        """A new press of a mode button asks to charge again."""
+        if self._charge_plan and self._charge_plan["done"]:
+            self._charge_plan = None
+            self.save_charge_plan(None)
+
+    def _charge_hold(self, now, data):
+        if self._charge_plan is None:
+            return None
+        before = self._charge_plan
+        self._charge_plan = advance_plan(before, now, data.ev_w, data.connected)
+        if worth_saving(before, self._charge_plan):
+            self.save_charge_plan(self._charge_plan)
+        return plan_holds(self._charge_plan, now)
 
     def save_departure(self, window):
         options = dict(self.entry.options)
@@ -958,6 +996,10 @@ class EnergyController:
                 self.save_departure(None)
                 self.audit.record("automatic", "departure_skipped", self.entities["session"])
                 window = None
+        # Preparing the car for a trip goes ahead of the one-time plan.
+        hold = None if window else self._charge_hold(now, data)
+        if hold:
+            data = replace(data, solar=False, night=False)
         if window:
             budget_data = replace(data, solar=window["solar"], night=False,
                                   status="plugged_in" if data.status == "charged" and window["solar"] else data.status)
@@ -980,7 +1022,8 @@ class EnergyController:
         ev_running = data.session is True and data.status == "charging"
         loads = {
             "ev": (-1, ev_nominal, ev_running, (data.ev_w or 0) if ev_running else 0,
-                   data.connected is True and not target_reached and (budget_data.solar is True or data.night is True or window is not None)),
+                   data.connected is True and not target_reached and not hold
+                   and (budget_data.solar is True or data.night is True or window is not None)),
             "boiler": (-1, self.config["boiler_w"], heating,
                        (self._power("boiler_power") or 0) if heating else 0, boiler_demand),
         }
@@ -1094,6 +1137,8 @@ class EnergyController:
                 plan = EVPlan("manual", self._manual_ev_stop_reason, amps=0)
             else:
                 plan = self._manual_wallbox_plan(data, supply_ready)
+        if hold:
+            plan = EVPlan("manual", hold, amps=0)
         if (window and not finishing or not window) and (thermal_limit is not None and
                 (data.source_solar is True or plan.source_solar is True)):
             if thermal_limit == 0 or plan.amps and plan.amps > thermal_limit:
@@ -1153,7 +1198,7 @@ class EnergyController:
             if data.session is False and data.status != "charging":
                 self._manual_ev_start = None
         if action and self.active and (window or self.config["control_ev"] or manual_owned or ev_forced or self._ev_stop
-                                       or reset_action):
+                                       or hold or reset_action):
             key, service, fields = action
             if key != "source" or self.config["control_source"]:
                 if key == "source":
@@ -1178,6 +1223,9 @@ class EnergyController:
         self._publish("ev", {
             "tariff_plan": None if tariff_found is None else {**tariff_found, "state": tariff_warning},
             "vehicle_night_w": self.config["night_a"] * GRID_VOLTAGE_V * self.config["phases"],
+            "charge_plan": None if self._charge_plan is None else {
+                key: self._charge_plan[key] for key in ("start", "stop_s", "stop_kwh", "done")
+            } | {"kwh": round(self._charge_plan["kwh"], 1)},
             "state": plan.mode,
             "reason": reason,
             "rule_index": None if ev_rule is None else ev_rule.index,
@@ -1366,6 +1414,7 @@ class EnergyController:
         async with self.action_lock:
             if self.departure:
                 raise ValueError("Během přípravy vozidla nelze měnit pravidla nabíjení.")
+            self.drop_finished_plan()
             options = {**self.entry.options, "control_ev": True}
             for key, value in (("ev_solar", solar), ("ev_night", night)):
                 if value is not None:

@@ -48,6 +48,7 @@ def async_register_commands(hass):
     websocket_api.async_register_command(hass, ignore_found)
     websocket_api.async_register_command(hass, device_rules)
     websocket_api.async_register_command(hass, ev_modes)
+    websocket_api.async_register_command(hass, charge_plan)
     websocket_api.async_register_command(hass, manual_appliance)
     websocket_api.async_register_command(hass, read_controls)
     websocket_api.async_register_command(hass, write_controls)
@@ -462,6 +463,8 @@ def device_rules(hass, connection, msg):
         difference = changed(saved.get(msg["device"]), msg["settings"])
         saved[msg["device"]] = msg["settings"]
         if hass.config_entries.async_update_entry(entry, options={**entry.options, "device_rules": saved}):
+            if msg["device"] == "ev":
+                entry.runtime_data.drop_finished_plan()
             entry.runtime_data.apply_device_rules()
             if difference:
                 entry.runtime_data.audit.record("settings", "rules_save",
@@ -483,6 +486,25 @@ async def ev_modes(hass, connection, msg):
         controller = entry.runtime_data
         change = controller.async_set_boiler_modes if msg.get("device") == "boiler" else controller.async_set_ev_modes
         await change(solar=msg.get("solar"), night=msg.get("night"))
+    except ValueError as err:
+        connection.send_error(msg["id"], "blocked", str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/charge_plan", vol.Required("entry_id"): str,
+    vol.Required("delay_s"): vol.All(int, vol.Range(min=0, max=172800)),
+    vol.Required("stop_s"): vol.All(int, vol.Range(min=0, max=172800)),
+    vol.Required("stop_kwh"): vol.All(vol.Coerce(float), vol.Range(min=0, max=300)),
+})
+@websocket_api.async_response
+async def charge_plan(hass, connection, msg):
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    try:
+        entry.runtime_data.set_charge_plan(msg["delay_s"], msg["stop_s"], msg["stop_kwh"])
     except ValueError as err:
         connection.send_error(msg["id"], "blocked", str(err))
         return

@@ -28,6 +28,8 @@ Nabíjení má tři pevná pravidla **SOLAR**, **NT** a **ON**. SOLAR a NT mohou
 - **Klimatizace:** přiřadíš-li jako předehřev entitu `climate`, na kartě ji zapneš a nastavíš teplotu.
 - **Kapacita baterie:** zadej ji ručně, nebo zapni „Kapacitu brát z měření nabíjení“. Účinnost nabíjení udává, kolik energie ze zásuvky skončí v baterii.
 
+**Jednorázový plán** v detailu auta odloží start (v určitý čas nebo za pár hodin) a zastaví po čase nebo po dodaných kWh. Po zastavení zůstane nabíjení stát, dokud auto neodpojíš nebo nestiskneš režim.
+
 ## 3. Bojler
 
 Na záložce **Bojler** přiřaď termostat nebo relé spirály.
