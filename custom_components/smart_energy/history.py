@@ -72,7 +72,7 @@ class EnergyHistory:
         if device == "ev" and session:
             session["wh"] += wh
 
-    def observe_car(self, now, soc, charging, connected, climate, configured_kwh):
+    def observe_car(self, now, soc, charging, connected, climate, configured_kwh, efficiency=CHARGING_EFFICIENCY):
         """Follow the car battery level to estimate capacity and energy charged elsewhere."""
         stamp = now.timestamp()
         session = self.data["session"]
@@ -86,7 +86,7 @@ class EnergyHistory:
             if session["idle"] is None:
                 session["idle"] = stamp
             if connected is False or stamp - session["idle"] >= SESSION_CLOSE_SECONDS:
-                self._close_session(soc, configured_kwh)
+                self._close_session(soc, configured_kwh, efficiency)
                 return
         # Only a new reading says something: a car that is away or asleep repeats an old one.
         if soc is None or soc == self.data.get("seen"):
@@ -98,19 +98,19 @@ class EnergyHistory:
         elif soc - baseline >= MIN_AWAY_DELTA:
             capacity = self.capacity() or configured_kwh
             if capacity:
-                wh = (soc - baseline) / 100 * capacity * 1000 / CHARGING_EFFICIENCY
+                wh = (soc - baseline) / 100 * capacity * 1000 / efficiency
                 self.add("ev", "away", wh, now.strftime("%Y-%m"))
             self.data["soc"] = soc
-    def _close_session(self, soc, configured_kwh):
+    def _close_session(self, soc, configured_kwh, efficiency):
         session, self.data["session"] = self.data["session"], None
         if soc is not None:
             delta = soc - session["start"]
             if delta >= MIN_CAPACITY_DELTA and session["wh"] > 0 and not session["climate"]:
-                estimate = session["wh"] * CHARGING_EFFICIENCY / 1000 / delta * 100
+                estimate = session["wh"] * efficiency / 1000 / delta * 100
                 self.data["estimates"] = (self.data["estimates"] + [round(estimate, 1)])[-KEPT_ESTIMATES:]
         # A level that arrives late must not count the same charge again as charged elsewhere.
         capacity = self.capacity() or configured_kwh
-        expected = session["start"] + session["wh"] * CHARGING_EFFICIENCY / 10 / capacity if capacity else 0
+        expected = session["start"] + session["wh"] * efficiency / 10 / capacity if capacity else 0
         self.data["soc"] = max(min(expected, 100), soc if soc is not None else session["start"])
         self.data["seen"] = soc
 

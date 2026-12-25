@@ -55,6 +55,8 @@ def validate_automation(value, entity):
     require(text(value.get("program_labels", ""), 500))
     require(isinstance(value.get("icon", ""), str) and
             (not value.get("icon") or bool(fullmatch(r"mdi:[a-z0-9-]{1,60}", value["icon"]))))
+    color = value.get("icon_color", "")
+    require(isinstance(color, str) and (not color or bool(fullmatch(r"#[0-9a-f]{6}", color))))
     for key, domain in (("timer", "timer"), ("energy", "sensor"), ("program", None), ("hours", None)):
         require(not value.get(key) or entity_id(value[key], domain))
     require(number(value.get("max_on_s", 0), 604800))

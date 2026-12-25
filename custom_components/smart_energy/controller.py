@@ -17,7 +17,7 @@ from .allocation import allocate
 from .alarms import active_warning, alarm_status, code_name
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, notify_targets
 from .departure import plan_departure
-from .device_rules import decide
+from .device_rules import decide, fixed_decision
 from .history import CHARGING_MIN_W, source_category
 from .entity_roles import quantity_value, vehicle_climate_active
 from .indicator import Indicator
@@ -550,7 +550,8 @@ class EnergyController:
         self.history.record("ev", now, data.ev_w, self._energy_category())
         charging = data.status == "charging" or (data.ev_w or 0) >= CHARGING_MIN_W
         self.history.observe_car(now, self._measurement("ev_soc", "percent"), charging, data.connected, climate,
-                                 self.config["vehicle_battery_capacity_kwh"])
+                                 self.config["vehicle_battery_capacity_kwh"],
+                                 self.config["vehicle_charging_efficiency"] / 100)
         self.history.save_later(now)
         return self.history.summary("ev")
 
@@ -1144,11 +1145,17 @@ class EnergyController:
             "inverter_temperature_c": temp,
             "wallbox_thermal_reason": thermal_reason if data.source_solar is True else "",
             "vehicle_target_soc": self.target_soc(),
+            "vehicle_car_limit": self._car_limit(),
+            "vehicle_updated": self._vehicle_updated(),
+            "vehicle_range_km": self._measurement("ev_range", "distance"),
+            "vehicle_charging_efficiency": self.config["vehicle_charging_efficiency"],
             "solar_enabled": self.ev_mode("solar"),
             "night_enabled": self.ev_mode("night"),
+            "boiler_solar": self.boiler_mode("solar"),
+            "boiler_night": self.boiler_mode("night"),
             "ev_override": self.entry.options.get("device_rules", {}).get("ev", {}).get("override"),
             "boiler_override": self.entry.options.get("device_rules", {}).get("boiler", {}).get("override"),
-            "vehicle_battery_capacity_kwh": self.config["vehicle_battery_capacity_kwh"],
+            "vehicle_battery_capacity_kwh": self.vehicle_capacity(),
             "inverter_alarm": inverter_alarm,
             "inverter_alarm_status": alarm,
             "inverter_alarm_code": self._value("inverter_alarm_code"),
@@ -1234,8 +1241,33 @@ class EnergyController:
 
     def target_soc(self):
         """The limit set in the car wins over the one entered in the panel."""
+        """The lower of HEM's own target and the limit set in the car."""
+        own, car = self.config["vehicle_target_soc"], self._car_limit()
+        return own if car is None else min(own, car)
+
+    def _vehicle_updated(self):
+        """When the car itself last sent a new value, or None."""
+        states = [self._state(role) for role in ("ev_soc", "ev_range", "ev_target_soc")]
+        times = [state.last_updated.timestamp() for state in states
+                 if state is not None and state.state not in ("unknown", "unavailable")]
+        return max(times, default=None)
+
+    def _car_limit(self):
         car = self._measurement("ev_target_soc", "percent")
-        return car if car is not None and 0 < car <= 100 else self.config["vehicle_target_soc"]
+        return car if car is not None and 0 < car <= 100 else None
+
+    def vehicle_capacity(self):
+        measured = self.history.capacity() if self.history and self.config["vehicle_capacity_auto"] else None
+        return measured or self.config["vehicle_battery_capacity_kwh"]
+
+    async def async_set_target_soc(self, value):
+        async with self.action_lock:
+            value = max(1, min(100, round(value)))
+            options = {**self.entry.options, "vehicle_target_soc": value}
+            if self.hass.config_entries.async_update_entry(self.entry, options=options):
+                self.apply_controls({**self.config, "vehicle_target_soc": value})
+                self.audit.record("settings", "mode_change", details={"vehicle_target_soc": value})
+            self._request()
 
     def ev_mode(self, name):
         """Whether the SOLAR or the low tariff (night) rule is switched on."""
@@ -1251,6 +1283,32 @@ class EnergyController:
         if value is not None:
             self.hass.config_entries.async_update_entry(self.entry, options={**self.entry.options, key: value})
         return value
+
+    def boiler_mode(self, name):
+        """True or False for the SOLAR or NT rule of the boiler, None before the first choice."""
+        options = self.entry.options
+        if "boiler_solar" not in options and "boiler_night" not in options:
+            return None
+        return options.get(f"boiler_{name}", False)
+
+    async def async_set_boiler_modes(self, *, solar=None, night=None):
+        """A press of SOLAR or NT: switch the rule and hand heating back to the automation."""
+        async with self.action_lock:
+            if not self.config["has_boiler"]:
+                raise ValueError("Bojler je v nastavení systému vypnutý.")
+            options = {**self.entry.options, "control_boiler": True,
+                       "boiler_solar": bool(self.boiler_mode("solar")), "boiler_night": bool(self.boiler_mode("night"))}
+            for key, value in (("boiler_solar", solar), ("boiler_night", night)):
+                if value is not None:
+                    options[key] = value
+            rules = dict(options.get("device_rules", {}))
+            rules["boiler"] = {**rules.get("boiler", {}), "override": None}
+            options["device_rules"] = rules
+            if self.hass.config_entries.async_update_entry(self.entry, options=options):
+                self.apply_controls({**self.config, "control_boiler": True})
+                self.audit.record("settings", "mode_change",
+                                  details={"boiler_solar": options["boiler_solar"], "boiler_night": options["boiler_night"]})
+            self._request()
 
     async def async_set_ev_modes(self, *, solar=None, night=None):
         """A press of SOLAR or NT: switch the rule and hand charging back to the automation."""
@@ -1273,8 +1331,15 @@ class EnergyController:
             self._request()
 
     def _device_decision(self, device, data):
-        """Read the sentence rules of the charger or the boiler and send their notices."""
+        """Read the rules of the charger, the boiler or the battery and send their notices."""
         saved = self.entry.options.get("device_rules", {}).get(device) or {}
+        if device == "boiler":
+            # The boiler has the fixed SOLAR and NT rules, like the car; stored sentences are not used.
+            self._device_index[device] = None
+            if not self.active:
+                return None
+            return fixed_decision(saved.get("override"), self.boiler_mode("solar"), self.boiler_mode("night"),
+                                  data.tariff)
         if device == "ev":
             # The car has fixed rules (SOLAR, NT, ON); only the ON/OFF press is stored here.
             saved = {"override": saved["override"]} if saved.get("override") else {}

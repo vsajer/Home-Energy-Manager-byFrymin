@@ -83,6 +83,105 @@ function control(parent, label, model, key, options = {}) {
   return element;
 }
 
+// Icons offered for an appliance, each with words to find it by (written without accents).
+const iconChoices = `washing-machine pracka prani|tumble-dryer susicka pradlo|dishwasher mycka nadobi|iron zehlicka
+coffee-maker kavovar kava|kettle konvice voda|toaster topinkovac|microwave mikrovlnka|stove trouba sporak varna|pot-steam hrnec varic
+fridge lednice chladnicka|fridge-bottom mrazak|blender mixer|grill gril|
+water-boiler bojler ohrivac|radiator topeni primotop|heat-pump tepelne cerpadlo|air-conditioner klimatizace|fan ventilator
+air-humidifier zvlhcovac|air-humidifier-off odvlhcovac|air-purifier cisticka vzduch|hvac rekuperace|fireplace krb|heating-coil spirala
+pump cerpadlo|water-pump voda cerpadlo studna|pool bazen|hot-tub virivka|sprinkler-variant zavlaha zahrada|shower sprcha koupelna
+robot-vacuum robot vysavac|vacuum vysavac|robot-mower sekacka trava|hair-dryer fen|toothbrush-electric kartacek zuby
+television televize tv|speaker reproduktor|amplifier zesilovac audio|desktop-tower-monitor pocitac pc|laptop notebook
+printer tiskarna|printer-3d 3d tisk|router-wireless router wifi sit|server server nas|cctv kamera
+lamp lampa svetlo|lightbulb zarovka svetlo|led-strip-variant led pasek|outdoor-lamp venkovni svetlo|string-lights vanoce retez
+power-socket-eu zasuvka|power-plug zastrcka|car-electric auto elektromobil|ev-station wallbox nabijecka|
+battery-charging nabijecka baterie|tools naradi dilna|air-filter kompresor filtr|garage garaz|gate brana|
+paw mazlicek pes kocka|bed postel loznice|sofa obyvak|home dum`
+  .split(/[|\n]/).map((line) => line.split(" ")).map(([icon, ...words]) => ({ icon: "mdi:" + icon, text: icon + " " + words.join(" ") }));
+
+// The list opens with the field and narrows as you type; any other MDI name can still be written.
+function iconPicker(element) {
+  const row = element.closest("label");
+  const column = create("div", { className: "form-field-suggestions" });
+  const list = create("div", { className: "icon-choices", hidden: true });
+  const show = () => {
+    const query = element.value.trim().toLowerCase().replace(/^mdi:/, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const chosen = iconChoices.some((item) => item.icon === element.value.trim());
+    list.replaceChildren(...iconChoices.filter((item) => chosen || item.text.includes(query)).map((item) => {
+      const choice = create("button", { type: "button", className: "icon-choice", title: item.text });
+      choice.setAttribute("aria-label", item.text);
+      choice.setAttribute("aria-pressed", String(item.icon === element.value.trim()));
+      choice.append(Object.assign(document.createElement("ha-icon"), { icon: item.icon }));
+      choice.firstChild.setAttribute("icon", item.icon);
+      // The field keeps the focus, so the list does not close under the pointer.
+      choice.addEventListener("mousedown", (event) => event.preventDefault());
+      choice.addEventListener("click", () => {
+        element.value = item.icon;
+        element.dispatchEvent(new Event("input", { bubbles: true }));
+        element.dispatchEvent(new Event("change", { bubbles: true }));
+        list.hidden = true;
+      });
+      return choice;
+    }));
+    list.hidden = false;
+  };
+  element.placeholder = "Vyber ikonu nebo napiš mdi:…";
+  for (const type of ["focus", "click", "input"]) element.addEventListener(type, show);
+  element.addEventListener("blur", () => { list.hidden = true; });
+  row.replaceWith(column);
+  column.append(row, list);
+}
+
+// Names taken over from Home Assistant; the field can still be written by hand.
+function textPicker(element, choices) {
+  const row = element.closest("label");
+  const column = create("div", { className: "form-field-suggestions" });
+  const list = create("div", { className: "text-choices", hidden: true });
+  const show = () => {
+    const all = choices();
+    const query = element.value.trim().toLowerCase();
+    const shown = all.includes(element.value.trim()) ? all : all.filter((text) => text.toLowerCase().includes(query));
+    list.replaceChildren(...shown.map((text) => {
+      const choice = button(text, () => {
+        element.value = text;
+        element.dispatchEvent(new Event("input", { bubbles: true }));
+        element.dispatchEvent(new Event("change", { bubbles: true }));
+        list.hidden = true;
+      });
+      choice.setAttribute("aria-pressed", String(text === element.value.trim()));
+      choice.addEventListener("mousedown", (event) => event.preventDefault());
+      return choice;
+    }));
+    list.hidden = !shown.length;
+  };
+  for (const type of ["focus", "click", "input"]) element.addEventListener(type, show);
+  element.addEventListener("blur", () => { list.hidden = true; });
+  row.replaceWith(column);
+  column.append(row, list);
+}
+
+// The colour of the icon while the appliance runs; a resting one stays grey.
+const iconColors = [["", "Automaticky"], ["#a1c8f4", "Modrá"], ["#6fe3d6", "Tyrkysová"], ["#8fe388", "Zelená"],
+  ["#ffdd33", "Žlutá"], ["#ffaa55", "Oranžová"], ["#ff7a7a", "Červená"], ["#f59ac8", "Růžová"], ["#c4a7ff", "Fialová"], ["#ffffff", "Bílá"]];
+
+function colorPicker(model) {
+  const row = create("div", { className: "icon-color" });
+  const choices = create("div", { className: "icon-color-choices" });
+  choices.append(...iconColors.map(([color, name]) => {
+    const choice = create("button", { type: "button", title: name, textContent: color ? "" : "Auto" });
+    choice.setAttribute("aria-label", "Barva ikony: " + name);
+    choice.setAttribute("aria-pressed", String((model.icon_color ?? "") === color));
+    if (color) choice.style.setProperty("--swatch", color);
+    choice.addEventListener("click", () => {
+      model.icon_color = color;
+      for (const other of choices.children) other.setAttribute("aria-pressed", String(other === choice));
+    });
+    return choice;
+  }));
+  row.append(create("span", { textContent: "Barva ikony" }), choices);
+  return row;
+}
+
 function defaults(kind) {
   if (kind === "time") return { kind, at: "08:00" };
   if (kind === "interval") return { kind, minutes: 60 };
@@ -815,29 +914,33 @@ export class ApplianceEditor {
       ["Energie dnes · entita", "energy", { entities: this.entityIds, maxLength: 255 }],
       ["Fáze programu · entita", "program", { entities: this.entityIds, maxLength: 255 }],
       ["Popisky fází (např. 10=Doprala, 2=Pere)", "program_labels", { maxLength: 500 }],
-    ]) control(identity, label, this.model, key, options);
+    ]) {
+      const field = control(identity, label, this.model, key, options);
+      if (key === "icon") iconPicker(field);
+      if (key === "name" || key === "room") textPicker(field, () => this.haChoices?.()[key] ?? []);
+    }
     this.hoursFields(identity);
     control(identity, "Servis po (h, 0 bez oznámení)", this.model, "service_hours",
       { type: "number", max: 1000000, initial: 0 });
     this.phaseList = create("div", { className: "appliance-phase-list" });
-    const phases = create("details", { className: "fold appliance-phases" });
-    phases.append(create("summary", { textContent: "Stavy podle příkonu" }),
+    const phases = create("div", { className: "appliance-phases" });
+    phases.append(create("h4", { textContent: "Text stavu podle příkonu" }),
       create("p", { className: "hint", textContent: "Zobrazí se stav s nejvyšší mezí, kterou naměřený příkon dosáhl. Potřebuje senzor příkonu." }),
       this.phaseList, button("+ Přidat stav", () => {
         if (this.model.power_states.length >= 10) return;
         this.model.power_states.push({ above: 10, label: "" });
         this.drawPhases();
       }));
-    identity.parentElement.append(phases);
+    // The texts by power draw share one fold with the lighting of the icon.
+    this.form.querySelector(".phase-slot").replaceChildren(colorPicker(this.model), phases);
     this.drawPhases();
     // A program entity names the phases itself; without one they come from the measured power.
     const rows = [...identity.children];
     const labels = rows.find((row) => row.textContent.startsWith("Popisky fází"));
     const program = rows.find((row) => row.textContent.startsWith("Fáze programu"));
-    const phaseParts = [...identity.parentElement.children].slice(1);
     const choose = () => {
       labels.hidden = !this.model.program;
-      for (const part of phaseParts) part.hidden = Boolean(this.model.program);
+      phases.hidden = Boolean(this.model.program);
     };
     program.addEventListener("input", choose);
     program.addEventListener("change", choose);
@@ -846,7 +949,7 @@ export class ApplianceEditor {
     const more = create("details", { className: "fold appliance-more" });
     const rest = create("div", { className: identity.className });
     rest.append(...[...identity.children].slice(3));
-    more.append(create("summary", { textContent: "Další nastavení" }), rest, ...phaseParts);
+    more.append(create("summary", { textContent: "Další nastavení" }), rest);
     identity.parentElement.append(more);
     const limits = this.group(this.settings, "Blokace a limity");
     this.limits = limits.parentElement;

@@ -17,7 +17,7 @@ from .panel_api import async_register_commands
 from .priority import migrate_priorities, migrate_priority_range
 from .statistics import EnergyStatistics
 
-PLATFORMS = [Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.NUMBER, Platform.SENSOR, Platform.SWITCH]
 PANEL_PATH = "smart-energy"
 PANEL_ASSET = "/smart_energy_assets/energy-panel.js"
 CARD_ASSET = "/smart_energy_assets/energy-cockpit.js"

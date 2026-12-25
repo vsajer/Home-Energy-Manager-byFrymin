@@ -19,15 +19,25 @@ Celkové **řízení HEM** nech při nastavování vypnuté. HEM pak jen zobrazu
 
 Nabíjení má tři pevná pravidla **SOLAR**, **NT** a **ON**. SOLAR a NT mohou běžet zároveň, **OFF** nabíjení vypne. Přiřaď wallbox, vozidlo a případně předehřev.
 
+- **Dojezd auta:** s ním karta ukáže kilometry a rychlost nabíjení v km/h (odhad z výkonu).
+- **Nabíjet do:** cíl jde měnit přímo na kartě. Platí nižší z něj a limitu nastaveného v autě.
+- **Klimatizace:** přiřadíš-li jako předehřev entitu `climate`, na kartě ji zapneš a nastavíš teplotu.
+- **Kapacita baterie:** zadej ji ručně, nebo zapni „Kapacitu brát z měření nabíjení“. Účinnost nabíjení udává, kolik energie ze zásuvky skončí v baterii.
+
 ## 3. Bojler
 
-Na záložce **Bojler** přiřaď termostat nebo relé spirály a nastav pravidla ohřevu.
+Na záložce **Bojler** přiřaď termostat nebo relé spirály.
+
+Ohřev má stejná pevná pravidla jako auto: **SOLAR** ohřívá z přebytku, **NT** v nízkém tarifu, obě mohou běžet zároveň. **ON** ohřívá hned, **OFF** ohřev vypne. Dokud nezvolíš SOLAR nebo NT, HEM bojler podle přebytku ani tarifu neřídí.
 
 ## 4. Spotřebiče
 
 ![Seznam spotřebičů](images/spotrebice.jpg)
 
 Klepni na **Přidat spotřebič**, vyber ovládací entitu a typ a zkontroluj pravidla. U každého spotřebiče přepínáš **ON / RULES / OFF**. Pravidla popisuje [návod k pravidlům](pravidla.md).
+
+- **Název a místnost** jde vybrat z Home Assistantu, **ikonu** ze seznamu s hledáním.
+- V sekci **Ikona a stavy podle příkonu** nastavíš rozsvícení, barvu ikony a texty stavu (například od 100 W „Čerpá“).
 
 ## 5. Zapnutí řízení
 

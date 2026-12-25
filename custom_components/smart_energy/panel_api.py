@@ -73,7 +73,8 @@ def _result(entry):
         "defaults": OUTLET_DEFAULTS,
         "ignored": entry.options.get("discovery_ignored", []),
         "excluded": [entity for key in ("source", "session") if (entity := entry.data.get(key))]
-                    + ["switch.smart_energy_ev_solar", "switch.smart_energy_ev_night"],
+                    + ["switch.smart_energy_ev_solar", "switch.smart_energy_ev_night",
+                       "switch.smart_energy_boiler_solar", "switch.smart_energy_boiler_night"],
     }
 
 
@@ -472,13 +473,16 @@ def device_rules(hass, connection, msg):
 @websocket_api.websocket_command({
     "type": "smart_energy/ev_modes", vol.Required("entry_id"): str,
     vol.Optional("solar"): bool, vol.Optional("night"): bool,
+    vol.Optional("device"): vol.In(("ev", "boiler")),
 })
 @websocket_api.async_response
 async def ev_modes(hass, connection, msg):
     if (entry := _loaded_entry(hass, connection, msg)) is None:
         return
     try:
-        await entry.runtime_data.async_set_ev_modes(solar=msg.get("solar"), night=msg.get("night"))
+        controller = entry.runtime_data
+        change = controller.async_set_boiler_modes if msg.get("device") == "boiler" else controller.async_set_ev_modes
+        await change(solar=msg.get("solar"), night=msg.get("night"))
     except ValueError as err:
         connection.send_error(msg["id"], "blocked", str(err))
         return

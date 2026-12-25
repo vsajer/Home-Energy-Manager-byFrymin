@@ -1,4 +1,4 @@
-import { describeRule } from "./appliance-editor.js?v=2.1.1";
+import { describeRule } from "./appliance-editor.js?v=2.2.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -578,16 +578,36 @@ class SmartEnergyVehicle extends HTMLElement {
       dt,dd { margin:0; overflow-wrap:anywhere; }
       dt { font-size:11px; color:#b8cbdc; }
       dd { font-size:13px; margin-top:3px; font-weight:650; }
+      .garage { position:relative; }
+      .card .charge-stats .step, .card .stats .step { width:100%; gap:5px; }
+      .card .charge-stats .step { max-width:110px; }
+      .card .charge-stats .step button, .card .stats .step button { flex:1; min-width:0; min-height:22px; height:22px; }
+      .card .step[hidden] { display:none; }
+      .card .stats .climate-step button { font-size:14px; }
+      .card .climate-step button[aria-pressed="true"] { background:#16794c; }
+      .card .stats .amps-tile { position:relative; }
+      /* The tiles under the car share one layout: label, value, buttons at the bottom. */
+      .card .stats > div { display:flex; flex-direction:column; gap:3px; }
+      .card .stats > div[hidden] { display:none; }
+      .card .stats dt { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:11px; line-height:16px; }
+      .card .stats dt ha-icon { --mdc-icon-size:14px; width:14px; height:14px; margin-right:4px; vertical-align:-2px; }
+      .card .stats dd { flex:1; display:flex; flex-direction:column; align-items:flex-start; gap:4px; margin:0;
+        font-size:15px; line-height:19px; font-weight:700; white-space:nowrap; }
+      .card .stats dd .step { margin-top:auto; }
+      .car-updated { position:absolute; top:4px; right:10px; z-index:1; margin:0; font-size:10px; color:#b8cbdc; }
+      .card .car-art { max-height:148px; margin-top:6px; }
+      .soc { padding-top:4px; }
       @media (prefers-reduced-motion: reduce) { .cable,.plug { transition:none; } .garage[data-drawing] .charge { animation:none; } }
       </style><section class="card vehicle-card" aria-label="Auto a wallbox">
       <div class="garage" data-detail="vehicle" tabindex="0" role="button" aria-label="Auto a wallbox, otevřít detail">
+        <p class="car-updated" hidden></p>
         <svg class="car-art" viewBox="0 0 360 150" aria-hidden="true">
           <defs>
             <linearGradient id="wallbox" x2="1" y2="1"><stop stop-color="#99b8ce"/><stop offset=".23" stop-color="#4f6b85"/><stop offset="1" stop-color="#1e2d40"/></linearGradient>
           </defs>
-          <ellipse cx="215" cy="129" rx="136" ry="10" fill="#060d19" opacity=".69"/>
+          <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.1.1" x="77" y="24" width="270" height="106"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.2.0" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -598,11 +618,11 @@ class SmartEnergyVehicle extends HTMLElement {
           <rect x="23" y="74.5" width="30" height="3.5" rx="1.75" fill="#fff" opacity=".45"/>
           <path class="cable-rest" d="M30 108 C24 146 76 146 72 110 C71 98 66 94 68 86"/>
           <rect class="cable-rest-plug" x="63" y="70" width="10" height="18" rx="4"/>
-          <path class="cable" pathLength="1" d="M38 108 C38 144 94 140 96 106 S98 68 117 68"/>
-          <path class="charge" d="M38 108 C38 144 94 140 96 106 S98 68 117 68"/>
+          <path class="cable" pathLength="1" d="M38 108 C38 144 108 142 112 108 S118 70 140 70"/>
+          <path class="charge" d="M38 108 C38 144 108 142 112 108 S118 70 140 70"/>
           <g class="plug">
-            <circle class="port" cx="119" cy="68" r="4" fill="#17344b" stroke="#abdafa"/>
-            <path d="M111 65h9v6h-9z" fill="#d2f3ff" stroke="#2f789c"/>
+            <circle class="port" cx="142" cy="70" r="4" fill="#17344b" stroke="#abdafa"/>
+            <path d="M134 67h9v6h-9z" fill="#d2f3ff" stroke="#2f789c"/>
           </g>
         </svg>
         <div class="soc">
@@ -614,19 +634,24 @@ class SmartEnergyVehicle extends HTMLElement {
             </div>
           </div>
           <dl class="charge-stats">
-            <div><dt data-field="rate-label"></dt><dd data-field="power"></dd></div>
-            <div><dt>Nabíjení do</dt><dd data-field="target"></dd></div>
+            <div><dt>Rychlost nabíjení</dt><dd data-field="rate"></dd></div>
+            <div><dt>Zdroj wallboxu</dt><dd data-field="source"></dd></div>
             <div><dt>Zbývá do cíle</dt><dd data-field="eta"></dd></div>
           </dl>
         </div>
       </div>
       <dl class="stats">
-        <div><dt><ha-icon icon="mdi:current-ac"></ha-icon>Nastavený proud</dt><dd><span data-field="amps"></span><span class="step">
+        <div class="amps-tile"><dt><ha-icon icon="mdi:current-ac"></ha-icon>Proud</dt><dd><span data-field="amps"></span><span class="step">
           <button type="button" class="card-button" data-amps="-1" aria-label="Snížit proud">−</button>
           <button type="button" class="card-button" data-amps="1" aria-label="Zvýšit proud">+</button></span></dd></div>
-        <div><dt><ha-icon icon="mdi:transmission-tower"></ha-icon>Zdroj wallboxu</dt><dd data-field="source"></dd></div>
+            <div><dt><ha-icon icon="mdi:battery-charging-high"></ha-icon>Nabíjet do</dt><dd><span data-field="target"></span><span class="step">
+              <button type="button" class="card-button" data-target="-5" aria-label="Snížit cílové nabití">−</button>
+              <button type="button" class="card-button" data-target="5" aria-label="Zvýšit cílové nabití">+</button></span></dd></div>
         <div class="daily"><dt><ha-icon icon="mdi:counter"></ha-icon>Podle měřidla</dt><dd data-field="today"></dd></div>
-        <div><dt><ha-icon icon="mdi:fan"></ha-icon>Klimatizace auta</dt><dd data-field="climate"></dd></div>
+        <div><dt><ha-icon icon="mdi:fan"></ha-icon>Klimatizace</dt><dd><span data-field="climate"></span><span class="step climate-step" hidden>
+          <button type="button" class="card-button" data-climate="power" aria-label="Zapnout nebo vypnout klimatizaci">⏻</button>
+          <button type="button" class="card-button" data-climate="-1" aria-label="Snížit teplotu">−</button>
+          <button type="button" class="card-button" data-climate="1" aria-label="Zvýšit teplotu">+</button></span></dd></div>
       </dl>
       <div class="charge-profiles" role="group" aria-label="Režimy nabíjení">
         <button type="button" class="card-button" aria-pressed="false" data-charge-profile="on" title="Nabíjí hned, ze sítě jen v nízkém tarifu">ON</button>
@@ -641,13 +666,33 @@ class SmartEnergyVehicle extends HTMLElement {
       button.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hem-charge-profile",
         { detail:button.dataset.chargeProfile, bubbles:true, composed:true })));
     }
+    for (const button of this.shadowRoot.querySelectorAll("[data-target]")) {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.dispatchEvent(new CustomEvent("hem-ev-target",
+          { detail:Math.max(5, Math.min(100, this.target + Number(button.dataset.target))), bubbles:true, composed:true }));
+      });
+    }
+    for (const button of this.shadowRoot.querySelectorAll("[data-climate]")) {
+      button.addEventListener("click", () => {
+        const { entity, state } = this.climate;
+        const attributes = state.attributes;
+        const action = button.dataset.climate === "power"
+          ? ["set_hvac_mode", { hvac_mode: state.state === "off"
+            ? (attributes.hvac_modes ?? []).find((mode) => mode !== "off") : "off" }]
+          : ["set_temperature", { temperature: Math.max(attributes.min_temp ?? 16, Math.min(attributes.max_temp ?? 30,
+            attributes.temperature + Number(button.dataset.climate) * (attributes.target_temp_step ?? 0.5))) }];
+        this.dispatchEvent(new CustomEvent("hem-ev-climate",
+          { detail:{ service: action[0], data: { entity_id: entity, ...action[1] } }, bubbles:true, composed:true }));
+      });
+    }
     for (const button of this.shadowRoot.querySelectorAll("[data-amps]")) {
       button.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hem-ev-current",
         { detail:this.amps + Number(button.dataset.amps), bubbles:true, composed:true })));
     }
   }
 
-  set readings({ ev, chargeProfiles }) {
+  set readings({ ev, chargeProfiles, states = {}, powerEntities = {} }) {
     const data = ev ?? {};
     const root = this.shadowRoot;
     const connected = data.vehicle_connected === true;
@@ -684,6 +729,13 @@ class SmartEnergyVehicle extends HTMLElement {
     const soc = liveSoc ?? (Number.isFinite(data.vehicle_soc_last) ? data.vehicle_soc_last : null);
     const target = Number.isFinite(data.vehicle_target_soc) ? data.vehicle_target_soc : null;
     const capacity = data.vehicle_battery_capacity_kwh;
+    const efficiency = (data.vehicle_charging_efficiency ?? 90) / 100;
+    this.target = target;
+    for (const button of root.querySelectorAll("[data-target]")) {
+      const step = Number(button.dataset.target);
+      button.disabled = target === null || (step > 0 ? target >= (data.vehicle_car_limit ?? 100) : target <= 5);
+      button.title = step > 0 && data.vehicle_car_limit != null && target >= data.vehicle_car_limit ? "Výš nedovolí limit v autě" : "";
+    }
     const battery = root.querySelector(".battery-track");
     battery.dataset.level = soc === null || soc > 40 ? "high" : soc <= 20 ? "low" : "medium";
     battery.querySelectorAll(".battery-segment").forEach((segment, index) => {
@@ -700,26 +752,70 @@ class SmartEnergyVehicle extends HTMLElement {
     marker.title = target === null ? "" : "Limit HEM " + display(target, "%");
     const reached = liveSoc !== null && target !== null && liveSoc >= target;
     const eta = charging && data.ev_w > 0 && capacity > 0 && liveSoc !== null && target !== null && !reached
-      ? Math.ceil((target - liveSoc) / 100 * capacity * 60000 / (data.ev_w * 0.9)) : null;
+      ? Math.ceil((target - liveSoc) / 100 * capacity * 60000 / (data.ev_w * efficiency)) : null;
     root.querySelector('[data-field="eta"]').title = eta === null ? "" :
-      "Odhad při aktuálním příkonu a předpokládané účinnosti 90 %.";
+      "Odhad při aktuálním příkonu a účinnosti " + Math.round(efficiency * 100) + " %.";
+    const updated = root.querySelector(".car-updated");
+    updated.hidden = !Number.isFinite(data.vehicle_updated);
+    if (!updated.hidden) updated.textContent = "Údaje z auta: " + sentAt(data.vehicle_updated);
+    // Kilometres of range gained in an hour: the car reports none, so HEM works it out from
+    // the power now, the battery capacity and the range per percent the car shows.
+    const range = data.vehicle_range_km;
+    const rate = drawing && data.ev_w > 0 && capacity > 0 && liveSoc >= 10 && range > 0
+      ? data.ev_w * efficiency / 1000 / capacity * 100 * range / liveSoc : null;
+    root.querySelector('[data-field="rate"]').title = rate === null ? "" : "Odhad z výkonu, kapacity baterie a dojezdu auta.";
+    // Only a climate entity can be operated; a binary sensor just reports.
+    const entity = powerEntities.climate;
+    const state = entity?.startsWith("climate.") ? states[entity] : null;
+    const usable = Boolean(state) && !["unknown", "unavailable"].includes(state.state);
+    this.climate = { entity, state };
+    root.querySelector(".climate-step").hidden = !usable;
+    const temperature = usable ? state.attributes.temperature : null;
+    if (usable) {
+      root.querySelector('[data-climate="power"]').setAttribute("aria-pressed", String(state.state !== "off"));
+      for (const button of root.querySelectorAll('[data-climate]:not([data-climate="power"])')) {
+        button.disabled = !Number.isFinite(temperature);
+      }
+    }
     const today = meterEnergy(data.statistics);
     root.querySelector(".daily").hidden = !today;
     updateFields(root, {
       "station-power": lastReading(data.ev_w, data.ev_w_last, power).replace("Naposledy ", "~"),
       status: charging ? "Nabíjí" : drawing ? "Odebírá energii" : connected ? "Kabel připojen" :
         data.vehicle_connected === false ? "Kabel odpojen" : "Stav kabelu neznámý",
-      soc: socText,
-      "rate-label": charging ? "Rychlost nabíjení" : "Příkon wallboxu",
-      power: lastReading(data.ev_w, data.ev_w_last, power),
+      soc: Number.isFinite(data.vehicle_range_km) ? socText + " · " + Math.round(data.vehicle_range_km) + " km" : socText,
+      rate: rate === null ? "—" : "≈ " + Math.round(rate) + " km/h",
       target: display(target, "%"),
-      eta: reached ? "Cíl dosažen" : eta === null ? "—" : "≈ " + display(eta, "min"),
+      eta: reached ? "Cíl dosažen" : eta === null ? "—" : "≈ " + display(eta, "min") + " · do "
+        + new Date(Date.now() + eta * 60000).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" }),
       amps: lastReading(data.current_setpoint_a, data.current_setpoint_a_last, (value) => display(value, "A")),
       source: source === "FVE" ? "Měnič / EPS" : source === "síť" ? "Síť" : "Neověřený",
       today,
-      climate: data.vehicle_climate === true ? "Aktivní" : data.vehicle_climate === false ? "Vypnutá" : "—",
+      climate: [data.vehicle_climate === true ? "Aktivní" : data.vehicle_climate === false ? "Vypnutá" : "—",
+        Number.isFinite(temperature) ? display(temperature, "°C") : ""].filter(Boolean).join(" · "),
     });
   }
+}
+
+// "dnes 19:42 (před 5 min)"; older readings carry the date.
+function sentAt(seconds) {
+  const at = new Date(seconds * 1000), now = new Date();
+  const day = at.toDateString() === now.toDateString() ? "dnes"
+    : at.toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric" });
+  const minutes = Math.max(0, Math.floor((now - at) / 60000));
+  const ago = minutes < 1 ? "právě teď" : minutes < 60 ? "před " + minutes + " min"
+    : minutes < 1440 ? "před " + Math.floor(minutes / 60) + " h" : "před " + Math.floor(minutes / 1440) + " d";
+  return day + " " + at.toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" }) + " (" + ago + ")";
+}
+
+// The same four choices as the car: SOLAR and NT can be lit together, ON and OFF replace them.
+export function boilerPressed(data) {
+  const forced = data?.boiler_override;
+  const allowed = !forced && data?.modes?.control_boiler !== false;
+  const solar = allowed && data?.boiler_solar === true;
+  const night = allowed && data?.boiler_night === true;
+  return { on: forced === "on", solar, night,
+    off: forced === "off" || !forced && !solar && !night && data?.boiler_solar != null };
 }
 
 class SmartEnergyBoiler extends HTMLElement {
@@ -778,7 +874,8 @@ class SmartEnergyBoiler extends HTMLElement {
       </dl>
       <div class="charge-profiles" role="group" aria-label="Ovládání bojleru">
         <button type="button" class="card-button" aria-pressed="false" data-boiler="on" title="Ohřívá hned">ON</button>
-        <button type="button" class="card-button" aria-pressed="false" data-boiler="rules" title="Řídí se pravidly">RULES</button>
+        <button type="button" class="card-button" aria-pressed="false" data-boiler="solar" title="Ohřívá z přebytku FVE">SOLAR</button>
+        <button type="button" class="card-button" aria-pressed="false" data-boiler="night" title="Ohřívá v nízkém tarifu">NT</button>
         <button type="button" class="card-button" aria-pressed="false" data-boiler="off" title="Neohřívá">OFF</button>
       </div>
       </section>`;
@@ -793,7 +890,7 @@ class SmartEnergyBoiler extends HTMLElement {
     const data = boiler ?? {};
     for (const button of this.shadowRoot.querySelectorAll("[data-boiler]")) {
       button.disabled = !chargeProfiles?.available || Boolean(chargeProfiles.pending);
-      button.setAttribute("aria-pressed", String(button.dataset.boiler === (ev?.boiler_override ?? "rules")));
+      button.setAttribute("aria-pressed", String(boilerPressed(ev)[button.dataset.boiler]));
     }
     const thermostat = states[powerEntities.thermostat];
     const mode = thermostat?.state ?? data.hvac_mode ?? data.state;
@@ -1057,6 +1154,8 @@ function appliancePhase(entry) {
     return [entry.meterStatus === "unassigned" ? "Zapnuto" : "—"];
   }
   if (entry.device && !Number.isFinite(entry.watts)) return ["—"];
+  // The socket is on and the appliance takes next to nothing: it waits to be used.
+  if (entry.device && entry.watts <= 1) return ["Připraveno"];
   if (!entry.indicator.active || (Number.isFinite(entry.watts) && entry.watts <= 0)) {
     return [entry.indicator.glow ? "Dosvit" : "Klid"];
   }
@@ -1174,21 +1273,22 @@ class SmartEnergyAppliances extends HTMLElement {
         /* As the fourth overview card: same height as the others and compact. */
         :host([slot]) .card { height:100%; padding:10px; border-top-right-radius:0; }
         :host([slot]) .card > header { display:none; }
-        :host([slot]) .tile { min-height:72px; padding:5px 3px; gap:3px; }
+        :host([slot]) .tile { min-height:62px; padding:5px 4px; column-gap:5px; }
+        :host([slot]) .emblem { width:32px; }
         :host([slot]) ul { gap:6px; }
         /* The other cards give the height; more appliances than fit are scrolled, the drawing ones first. */
         :host([slot]) .card { position:relative; min-height:300px; }
         :host([slot]) ul { position:absolute; inset:10px; overflow-y:auto; align-content:start; overscroll-behavior:contain;
           scrollbar-width:thin; scrollbar-color:#456581 transparent; }
         :host([slot]) li:has([data-drawing]) { order:-1; }
-        ul { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,90px),1fr));
+        ul { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,118px),1fr));
           gap:8px; list-style:none; margin:0; padding:0; }
         li { min-width:0; }
     .tile[data-drawing] ha-icon { animation:drawing 1.2s ease-in-out infinite !important; }
     @keyframes drawing { 50% { opacity:.25; } }
     @media (prefers-reduced-motion:reduce) { .tile[data-drawing] ha-icon { animation:none !important; } }
-        .tile { appearance:none; color:inherit; font:inherit; display:grid; justify-items:center; align-content:center;
-          gap:5px; width:100%; min-height:84px; border:1px solid #425974; border-radius:12px; cursor:pointer;
+        .tile { appearance:none; color:inherit; font:inherit; display:grid; grid-template-columns:auto minmax(0,1fr);
+          align-items:center; align-content:center; text-align:left; gap:1px 7px; width:100%; min-height:68px; border:1px solid #425974; border-radius:12px; cursor:pointer;
           padding:7px 4px; background:linear-gradient(151deg,#2c4157,#162638 53%,#122033);
           box-shadow:inset 0 1px 0 #e1f3ff22,inset 0 -3px 0 #0b1425,0 4px 8px #080f1c69; }
         .tile:hover { border-color:#83b0d1; background:linear-gradient(151deg,#364f65,#192e43); }
@@ -1198,10 +1298,20 @@ class SmartEnergyAppliances extends HTMLElement {
         .tile[data-fading] { border-color:#527f77; }
         .emblem { position:relative; isolation:isolate; display:grid; place-items:center; width:38px; height:38px; border-radius:11px;
           color:var(--glyph); background:linear-gradient(145deg,#435973,#1a293e 60%,#0f1b2d);
-          border:1px solid #91adc24d; box-shadow:inset 0 1px 0 #edfbff24,0 3px 6px #03091091; }
+          border:1px solid #91adc24d; box-shadow:inset 0 1px 0 #edfbff24,0 3px 6px #03091091; grid-column:1; grid-row:1 / span 3; }
+        .reading { grid-column:1; grid-row:4; justify-self:center; font-size:9px; white-space:nowrap; color:#c6d9eb; }
+        .reading:empty { display:none; }
+        li > .tile { height:82px; min-height:82px; grid-template-rows:15px 14px 14px 14px; row-gap:1px; }
+        .phase, .demand, .used, .run { grid-column:2; }
         ha-icon { --mdc-icon-size:24px; filter:drop-shadow(0 2px 2px #03070cb0); }
         .tile[data-glow] ha-icon { filter:drop-shadow(0 0 6px var(--glyph)); }
-        .phase { font-size:10px; text-align:center; color:#c6d9eb; min-height:12px; }
+        .phase, .used, .run { font-size:10px; color:#c6d9eb; min-height:12px; min-width:0; overflow:hidden; text-overflow:ellipsis;
+          white-space:nowrap; font-variant-numeric:tabular-nums; }
+        .phase { font-size:11px; font-weight:800; color:#ffdd33; text-shadow:0 1px 2px #000d; }
+        .tile[data-rest] { border-color:#3b4550; background:linear-gradient(151deg,#2a3038,#1a1f26 60%); }
+        .tile[data-rest] .phase { color:#a3acb8; }
+        .tile[data-rest] .demand, .tile[data-rest] .used, .tile[data-rest] .run { color:#8d96a2; }
+        .tile[data-rest] .emblem { color:#8d96a2; }
         .emblem::after { content:""; position:absolute; pointer-events:none; opacity:0; }
         [data-motion="spin"] .emblem::after, [data-motion="wash"] .emblem::after {
           opacity:.95; border:1.5px dashed var(--glyph); inset:3px; border-radius:50%;
@@ -1300,6 +1410,7 @@ class SmartEnergyAppliances extends HTMLElement {
       const name = config.name || attributes.friendly_name || device.entity;
       const look = applianceLook(name, attributes);
       if (config.icon) look[0] = config.icon;
+      if (config.icon_color) look[1] = config.icon_color;
       entries.push({
         id: device.entity, name, device, look, program: applianceProgram(config, states, device.on ? device.measured_w : null),
         indicator: device.indicator ?? { active: Boolean(device.on), glow: Boolean(device.on) },
@@ -1318,18 +1429,30 @@ class SmartEnergyAppliances extends HTMLElement {
     }
     for (const [index, entry] of entries.entries()) {
       if (!this.tiles.has(entry.id)) this.tiles.set(entry.id, this.makeTile(entry.id));
-      const { item, button, icon, demand, phase } = this.tiles.get(entry.id);
+      const { item, button, icon, demand, phase, today, run, reading } = this.tiles.get(entry.id);
       if (this.list.children[index] !== item) this.list.insertBefore(item, this.list.children[index] ?? null);
       const [status, motion] = appliancePhase(entry);
       if (motion) button.dataset.motion = motion;
       else button.removeAttribute("data-motion");
-      phase.textContent = entry.reading || (status === "Měření chybí" ? "---" : status);
+      phase.textContent = status === "Měření chybí" ? "---" : status;
+      reading.textContent = entry.reading ?? "";
       const stale = entry.meterStatus === "stale" || entry.meterStatus === "waiting";
       const watts = display(entry.watts, "W");
-      button.title = [entry.name, status, ...(entry.reading ? [entry.reading] : []), (stale ? "Naposledy " : "") + watts].join(" · ");
+      // An assigned energy entity wins over HEM's own estimate from measured power.
+      const meter = states[entry.device?.automation?.energy];
+      const used = meter && !["unavailable", "unknown"].includes(meter.state)
+        ? display(Number(meter.state), meter.attributes.unit_of_measurement)
+        : Number.isFinite(entry.stats?.today_kwh) ? energy(entry.stats.today_kwh, entry.stats.estimated) : "—";
+      today.textContent = used;
+      const running = Number.isFinite(entry.stats?.today_s) ? duration(entry.stats.today_s) : "";
+      run.textContent = running || "—";
+      button.title = [entry.name, status, ...(entry.reading ? [entry.reading] : []), (stale ? "Naposledy " : "") + watts,
+        ...(used === "—" ? [] : ["dnes " + used]), ...(running ? ["v provozu " + running] : [])].join(" · ");
       button.setAttribute("aria-label", button.title + " · zobrazit detail");
-      button.toggleAttribute("data-glow", entry.indicator.glow);
-      button.toggleAttribute("data-fading", entry.indicator.glow && !entry.indicator.active);
+      const glow = entry.indicator.glow && status !== "Připraveno";
+      button.toggleAttribute("data-glow", glow);
+      button.toggleAttribute("data-rest", status === "Připraveno" || status === "Vypnuto");
+      button.toggleAttribute("data-fading", glow && !entry.indicator.active);
       button.style.setProperty("--glyph", entry.look[1]);
       icon.setAttribute("icon", entry.look[0]);
       demand.toggleAttribute("data-stale", stale);
@@ -1354,10 +1477,16 @@ class SmartEnergyAppliances extends HTMLElement {
     demand.className = "demand";
     const phase = document.createElement("span");
     phase.className = "phase";
-    button.append(emblem, demand, phase);
+    const today = document.createElement("span");
+    today.className = "used";
+    const run = document.createElement("span");
+    run.className = "run";
+    const reading = document.createElement("span");
+    reading.className = "reading";
+    button.append(emblem, phase, demand, today, run, reading);
     button.addEventListener("click", () => this.openDetails(this.entries.get(id)));
     item.append(button);
-    return { item, button, icon, demand, phase };
+    return { item, button, icon, demand, phase, today, run, reading };
   }
 
   updateDetailState(entry) {

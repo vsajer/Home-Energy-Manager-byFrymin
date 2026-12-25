@@ -3,7 +3,7 @@
 from re import fullmatch
 
 DOMAIN = "smart_energy"
-VERSION = "2.1.1"
+VERSION = "2.2.0"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
@@ -39,6 +39,7 @@ ENTITY_DOMAINS = {
     "grid_current_l3": "sensor",
     "ev_soc": "sensor",
     "ev_target_soc": ("number", "sensor"),
+    "ev_range": "sensor",
     "inverter_alarm": "binary_sensor",
     "boiler_power": "sensor",
     "inverter_alarm_code": "sensor",
@@ -135,6 +136,8 @@ CONTROL_DEFAULTS = {
     "ev_solar_charge_w": 0,
     "vehicle_target_soc": 100,
     "vehicle_battery_capacity_kwh": 0,
+    "vehicle_capacity_auto": False,
+    "vehicle_charging_efficiency": 90,
     "ev_indicator_w": 50,
     "ev_indicator_hold_s": 30,
     "boiler_indicator_w": 0,
@@ -188,6 +191,7 @@ CONTROL_RANGES = {
     "ev_solar_start_reserve_w": (0, 10000),
     "ev_thermal_resume_s": (10, 3600),
     "vehicle_battery_capacity_kwh": (0, 300),
+    "vehicle_charging_efficiency": (50, 100),
     "ev_indicator_w": INDICATOR_W_RANGE, "boiler_indicator_w": INDICATOR_W_RANGE,
     "ev_indicator_hold_s": INDICATOR_HOLD_RANGE, "boiler_indicator_hold_s": INDICATOR_HOLD_RANGE,
     "priority_solar_delay_s": (0, 900),

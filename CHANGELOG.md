@@ -1,5 +1,29 @@
 # Změny
 
+## 2.2.0
+
+**Auto**
+- **Dojezd a čas nabití:** karta ukazuje km, kolik km za hodinu přibývá (≈), zbývající čas a kdy bude hotovo.
+- **Nabíjet do:** cíl měníš tlačítky po 5 %. Platí nižší z něj a limitu v autě. Nová entita `number.smart_energy_ev_target`.
+- **Klimatizace:** s entitou `climate` jde na kartě zapnout a nastavit teplotu.
+- **Kapacita baterie:** volitelně podle měření nabíjení, se zadanou účinností nabíjení.
+- **Údaje z auta:** vidíš, kdy auto naposledy poslalo nové hodnoty.
+- Přeskládaná karta a větší obrázek auta.
+
+**Bojler**
+- Stejná pevná pravidla jako auto: **ON / SOLAR / NT / OFF**. Nové přepínače `switch.smart_energy_boiler_solar` a `switch.smart_energy_boiler_night`.
+
+**Spotřebiče**
+- **Dlaždice:** stav, odběr, dnešní kWh a čas provozu. „Připraveno“ a „Vypnuto“ jsou šedé.
+- **Výběr:** seznam ikon s hledáním, název a místnost z Home Assistantu.
+- **Barva ikony** a texty stavu podle příkonu v jedné sekci „Ikona a stavy podle příkonu“.
+
+**Před aktualizací a po ní**
+- **Bojler:** dřívější větná pravidla bojleru se už nepoužívají (včetně oznámení a presetů v nich). Dokud nezvolíš SOLAR nebo NT, HEM bojler podle tarifu ani přebytku neřídí.
+- **Restartuj Home Assistant** (přibyly nové entity).
+- U auta přiřaď **Dojezd auta** a **Předehřev**, pokud je chceš na kartě.
+- U ručně přidaného zdroje karty změň `?v=` na `2.2.0`.
+
 ## 2.1.1
 
 - **Instalační ZIP:** každé vydání má přiložený `smart_energy.zip`, Marketplace instaluje z něj a počítá stažení.

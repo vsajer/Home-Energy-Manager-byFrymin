@@ -1,6 +1,6 @@
 # Karty pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=2.1.1` jako **JavaScript modul**.
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=2.2.0` jako **JavaScript modul**.
 
 | Karta | Konfigurace |
 |---|---|

@@ -43,6 +43,20 @@ def tariff_allows(source, facts):
     return facts.get("tariff") == source if source in {"low", "high"} else True
 
 
+def fixed_decision(override, solar, night, tariff_low):
+    """SOLAR and NT of the boiler, the same choices as the car has.
+
+    solar and night are None until one of them is first chosen; HEM then only protects.
+    """
+    if override:
+        on = override == "on"
+        return DeviceDecision(on, solar=on, grid=on, forced=override)
+    if solar is None and night is None:
+        return None
+    run = bool(solar) or bool(night) and tariff_low is True
+    return DeviceDecision(run, solar=run and bool(solar), grid=run and bool(night))
+
+
 def decide(config, memory: SentenceMemory, facts, states, local, clock):
     """Return the decision, or None when the rules do not control this device."""
     rules = config.get("sentences", [])

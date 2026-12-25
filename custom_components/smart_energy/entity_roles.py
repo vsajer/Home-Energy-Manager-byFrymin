@@ -12,6 +12,7 @@ QUANTITIES = {
     "energy": {"label": "Wh, kWh, MWh", "classes": ("energy",), "factors": {"Wh": .001, "kWh": 1, "MWh": 1000}},
     "percent": {"label": "%", "classes": ("battery",), "factors": {"%": 1}},
     "duration": {"label": "s, min, h, d", "classes": ("duration",), "factors": {"s": 1 / 60, "min": 1, "h": 60, "d": 1440}},
+    "distance": {"label": "km, mi", "classes": ("distance",), "factors": {"km": 1, "mi": 1.609344}},
     "temperature": {"label": "°C, °F", "classes": ("temperature",), "factors": {"°C": 1, "°F": 5 / 9}},
 }
 ROLE_QUANTITIES = {
@@ -23,7 +24,7 @@ ROLE_QUANTITIES = {
     "eps_voltage": "voltage",
     "inverter_temperature": "temperature",
     "current": "setpoint", "battery_charge_current": "setpoint", "eta": "duration", "soc": "percent", "ev_soc": "percent",
-    "ev_target_soc": "percent",
+    "ev_target_soc": "percent", "ev_range": "distance",
 }
 
 
