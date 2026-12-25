@@ -3,7 +3,7 @@
 from re import fullmatch
 
 DOMAIN = "smart_energy"
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
@@ -26,17 +26,19 @@ ENTITY_DOMAINS = {
     "ev_status": "sensor",
     "connected": "binary_sensor",
     "tariff": "binary_sensor",
-    "solar_enabled": "input_boolean",
-    "night_enabled": "input_boolean",
     "source": "switch",
     "session": "switch",
     "current": "number",
-    "boiler": "climate",
+    "boiler": ("climate", "switch"),
     "battery_power": "sensor",
+    "battery_charge_switch": "switch",
+    "battery_charge_mode": "select",
+    "battery_charge_current": "number",
     "grid_current": "sensor",
     "grid_current_l2": "sensor",
     "grid_current_l3": "sensor",
     "ev_soc": "sensor",
+    "ev_target_soc": ("number", "sensor"),
     "inverter_alarm": "binary_sensor",
     "boiler_power": "sensor",
     "inverter_alarm_code": "sensor",
@@ -55,12 +57,14 @@ ENTITY_DOMAINS = {
     "battery_charge_today": "sensor",
     "battery_discharge_today": "sensor",
     "inverter_status": "sensor",
+    "inverter_status_text": "sensor",
     "inverter_temperature": "sensor",
 }
 OPTIONAL_ENTITIES = frozenset(ENTITY_DOMAINS) - {"pv", "eps"}
 
 # Automations that must stay off when the household does not have the device.
 DEVICE_CONTROLS = {
+    "has_battery": ("control_battery",),
     "has_ats": ("control_source",),
     "has_wallbox": ("control_ev", "control_source", "ev_auto_preheat"),
     "has_boiler": ("control_boiler",),
@@ -108,6 +112,7 @@ CONTROL_DEFAULTS = {
     "ev_notify_actions": False,
     "pv_reserve_w": 3000,
     "pv_capacity_w": 0,
+    "grid_capacity_w": 0,
     "inverter_limit_w": 5500,
     "power_max_age_s": 180,
     "grid_limit_a": 0,
@@ -116,6 +121,18 @@ CONTROL_DEFAULTS = {
     "boiler_limit_w": 4000,
     "boiler_resume_w": 1500,
     "boiler_resume_s": 300,
+    "home_battery_capacity_kwh": 0,
+    # Sentence rules may charge the home battery from the grid.
+    "control_battery": False,
+    "battery_grid_a": 0,
+    "battery_mode_charge": "",
+    "battery_mode_idle": "",
+    # Conditions of the fixed SOLAR rule; zero switches each of them off.
+    "ev_solar_soc_start": 0,
+    "ev_solar_soc_stop": 0,
+    "ev_solar_eta_min": 0,
+    "ev_solar_discharge_w": 0,
+    "ev_solar_charge_w": 0,
     "vehicle_target_soc": 100,
     "vehicle_battery_capacity_kwh": 0,
     "ev_indicator_w": 50,
@@ -130,6 +147,12 @@ CONTROL_DEFAULTS = {
     "alarm_status_normal": "",
     "alarm_status_warning": "",
     "alarm_status_fault": "",
+    "alarm_warn_normal": "",
+    "alarm_warn_warning": "",
+    "alarm_warn_fault": "",
+    "alarm_names_status": "",
+    "alarm_names_warn": "",
+    "alarm_names_code": "",
     "priority_solar_enabled": True,
     **dict.fromkeys(("priority_solar_ev", "priority_solar_boiler", "priority_solar_outlets"), True),
     "priority_solar_points": 1,
@@ -148,11 +171,16 @@ CONTROL_DEFAULTS = {
 
 CONTROL_RANGES = {
     "solar_max_a": (6, 32), "night_a": (6, 32), "pv_reserve_w": (0, 20000), "pv_capacity_w": (0, 100000),
+    "grid_capacity_w": (0, 100000),
     "inverter_limit_w": (1000, 50000), "power_max_age_s": (15, 600),
     "boiler_w": (1, 10000),
     "grid_limit_a": (0, 250), "eps_reserve_w": (0, 10000), "eps_recovery_s": (0, 1800),
     "boiler_limit_w": (500, 50000), "boiler_resume_w": (0, 50000), "boiler_resume_s": (10, 3600),
     "vehicle_target_soc": (1, 100),
+    "home_battery_capacity_kwh": (0, 300),
+    "battery_grid_a": (0, 500),
+    **dict.fromkeys(("ev_solar_soc_start", "ev_solar_soc_stop"), (0, 100)),
+    "ev_solar_eta_min": (0, 1440), "ev_solar_discharge_w": (0, 20000), "ev_solar_charge_w": (0, 5000),
     "ev_auto_preheat_minutes": (10, 60),
     **dict.fromkeys(("ev_preheat_max_a", "ev_manual_max_a", "ev_thermal_max_a"), (6, 32)),
     **dict.fromkeys(("ev_solar_step_s", "ev_night_step_s", "ev_preheat_step_s", "ev_manual_step_s"), (1, 900)),
@@ -169,10 +197,19 @@ CONTROL_RANGES = {
 }
 
 
+def notify_targets(value):
+    """The phones chosen for a notification, stored as one comma separated text."""
+    return [item for item in (value or "").split(",") if item]
+
+
+def valid_notify_targets(value):
+    return all(fullmatch(r"notify\.mobile_app_[a-z0-9_]+", item) is not None for item in notify_targets(value))
+
+
 def valid_control_limits(settings):
     notify = settings.get("ev_notify_service", "")
     return (settings["eps_reserve_w"] < settings["inverter_limit_w"]
             and settings["boiler_resume_w"] < min(settings["boiler_limit_w"], settings["inverter_limit_w"])
-            and (not notify or fullmatch(r"notify\.mobile_app_[a-z0-9_]+", notify) is not None)
+            and valid_notify_targets(notify)
             and (not settings.get("ev_thermal_enabled") or
                  0 < settings["ev_thermal_resume_c"] < settings["ev_thermal_limit_c"] < settings["ev_thermal_stop_c"]))

@@ -1,4 +1,4 @@
-from hem.alarms import alarm_status
+from hem.alarms import alarm_status, code_name
 
 LEVELS = ("normal", "warning", "fault")
 
@@ -42,3 +42,22 @@ def test_warning_entity_warns_for_anything_but_nothing():
         assert alarm_status(False, None, True, "0", False, None, (idle,), settings()) == "normal"
     assert alarm_status(False, None, True, "0", False, None, (None, "Fan slow"), settings()) == "warning"
     assert alarm_status(True, True, True, "0", False, None, ("Fan slow",), settings()) == "fault"
+
+def test_zero_is_fine_and_a_comparison_catches_the_rest():
+    config = {"alarm_code_normal": "0", "alarm_warn_normal": "0", "alarm_warn_warning": ">0", "alarm_code_fault": ">0",
+              "alarm_status_normal": "", "alarm_status_warning": "", "alarm_status_fault": ""}
+    config["alarm_code_warning"] = "302"
+
+    def rate(code, warn):
+        return alarm_status(False, None, True, code, False, None, (warn,), config, True, warn)
+
+    assert rate("0", "0") == "normal"
+    assert rate("0", "") == "normal"
+    assert rate("0", "12") == "warning"
+    assert rate("302", "0") == "warning"  # an exact value beats the comparison
+    assert rate("401", "0") == "fault"
+
+
+def test_own_text_for_a_code():
+    assert code_name("302 = Low battery; 401=Fan", "302") == "Low battery"
+    assert code_name("", "302") is None

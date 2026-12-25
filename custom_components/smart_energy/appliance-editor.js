@@ -96,7 +96,7 @@ function defaults(kind) {
 }
 
 // Sentence rules: "switch on from a source, when conditions hold, until something happens".
-const sourceLabels = { solar: "solár", low: "nízký tarif", solar_low: "solár nebo nízký tarif", high: "vysoký tarif", any: "cokoli" };
+const sourceLabels = { solar: "SOLAR", low: "NT", solar_low: "SOLAR nebo NT", high: "vysoký tarif", any: "cokoli" };
 const operatorLabels = { ge: "≥", le: "≤", gt: ">", lt: "<", eq: "=", ne: "≠" };
 const numberCondition = (group, label, unit, value, op = "ge") => ({ group, label, unit, value, op });
 const stateCondition = (group, label, states) => ({ group, label, states });
@@ -107,6 +107,7 @@ const sentenceConditions = {
   grid: numberCondition("Energie", "odběr ze sítě", "W", 100, "le"),
   forecast: numberCondition("Energie", "dnešní odhad FVE", "kWh", 8),
   soc: numberCondition("Baterie a měnič", "domácí baterie", "%", 40),
+  eta: numberCondition("Baterie a měnič", "baterie bude nabitá do", "min", 60, "le"),
   invtemp: numberCondition("Baterie a měnič", "teplota měniče", "°C", 60, "le"),
   inverter: stateCondition("Baterie a měnič", "měnič", { normal: "je v pořádku", warning: "hlásí výstrahu", fault: "hlásí poruchu" }),
   tariff: stateCondition("Síť", "tarif", { low: "je nízký", high: "je vysoký" }),
@@ -126,8 +127,8 @@ const sentenceConditions = {
   home: stateCondition("Čas a dům", "někdo", { yes: "je doma", no: "není doma" }),
 };
 const untilLabels = { conditions: "podmínky přestanou platit", minutes: "uplyne (minut)", time: "bude (čas)",
-  car: "auto má (%)", temp: "voda má (°C)", tariff_end: "skončí nízký tarif", sunset: "zapadne slunce" };
-const untilDefaults = { minutes: 60, time: "06:00", car: 80, temp: 55 };
+  car: "auto má (%)", temp: "voda má (°C)", soc: "baterie má (%)", tariff_end: "skončí nízký tarif", sunset: "zapadne slunce" };
+const untilDefaults = { minutes: 60, time: "06:00", car: 80, temp: 55, soc: 80 };
 
 function newCondition(kind) {
   const spec = sentenceConditions[kind];
@@ -152,19 +153,42 @@ const aloneTexts = { monitor: "Jen sledovat, HEM zařízení nespíná.", manual
 const span = (minutes) => minutes % 60 ? minutes + " min" : minutes / 60 + " h";
 
 const phoneName = (service) => service.replace(/^notify\.mobile_app_/, "").replaceAll("_", " ");
+const phoneList = (value) => (value ?? "").split(",").filter(Boolean);
+const phoneNames = (value) => phoneList(value).map(phoneName).join(", ");
+
+// One checkbox for every phone; the choice is kept as comma separated service names.
+export function phonePicker(all, value, change) {
+  const box = document.createElement("span");
+  box.className = "phone-picker";
+  const chosen = new Set(phoneList(value));
+  for (const service of [...new Set([...all, ...chosen])].sort()) {
+    const label = document.createElement("label");
+    const input = Object.assign(document.createElement("input"), { type: "checkbox", checked: chosen.has(service) });
+    input.addEventListener("change", () => {
+      if (input.checked) chosen.add(service);
+      else chosen.delete(service);
+      change([...chosen].sort().join(","));
+    });
+    label.append(input, " " + phoneName(service));
+    box.append(label);
+  }
+  return box;
+}
 
 export function describeRule(rule, index, verbs = { on: "Zapni", off: "Vypni" }) {
   if (rule.action in aloneTexts) return "Pravidlo " + (index + 1) + ": " + aloneTexts[rule.action];
   const conditions = (rule.when ?? []).map(describeCondition).join(rule.match === "any" ? " nebo " : " a ");
   const until = rule.until ?? "conditions";
   const end = { minutes: "uplyne " + rule.until_value + " min", time: "bude " + rule.until_value,
-    car: "auto má " + rule.until_value + " %", temp: "voda má " + rule.until_value + " °C" }[until] ?? untilLabels[until];
+    car: "auto má " + rule.until_value + " %", temp: "voda má " + rule.until_value + " °C", soc: "baterie má " + rule.until_value + " %" }[until] ?? untilLabels[until];
   if (rule.action === "notify") {
-    return "Pravidlo " + (index + 1) + ": Pošli oznámení „" + (rule.text ?? "") + "“" + (rule.to ? " na telefon " + phoneName(rule.to) : "") + (conditions ? ", když " + conditions : "")
+    return "Pravidlo " + (index + 1) + ": Pošli oznámení „" + (rule.text ?? "") + "“" + (rule.to ? " na " + (phoneList(rule.to).length > 1 ? "telefony " : "telefon ") + phoneNames(rule.to) : "") + (conditions ? ", když " + conditions : "")
       + (rule.hold ? " aspoň " + span(rule.hold) : "") + (rule.after_w ? " po předchozím provozu" : "") + (rule.repeat ? ", opakuj po " + span(rule.repeat) : "")
       + "." + (rule.paused ? " (pozastaveno)" : "");
   }
-  return "Pravidlo " + (index + 1) + ": " + (rule.action === "off" ? verbs.off : verbs.on + " v režimu " + sourceLabels[rule.source])
+  const heat = [rule.mode, rule.preset, rule.target != null && rule.target + " °C"].filter(Boolean).join(", ");
+  return "Pravidlo " + (index + 1) + ": " + (rule.action === "off" ? verbs.off : verbs.on + " v režimu " + sourceLabels[rule.source]
+    + (heat ? " (termostat " + heat + ")" : ""))
     + (conditions ? ", když " + conditions : " vždy")
     + (rule.hold ? " aspoň " + span(rule.hold) : "")
     + (rule.action === "off" ? ", a drž vypnuté, dokud ne " : ", dokud ne ") + end + "."
@@ -399,7 +423,7 @@ export class SentenceEditor {
 
     const action = this.line("Akce", this.select("Akce", actions, rule.action, (value) => {
       rule.action = value;
-      if (value === "on") rule.source ??= "solar";
+      if (value === "on") rule.source ??= this.device?.sources?.[0] ?? "solar";
       if (value === "notify") { rule.text ??= "Podmínka nastala"; rule.until = "conditions"; delete rule.until_value; }
       if (!(value in aloneActions)) { rule.when ??= []; rule.until ??= "conditions"; }
       this.syncMode();
@@ -412,7 +436,7 @@ export class SentenceEditor {
       item.append(summary, action, only);
       return item;
     }
-    if (rule.action === "on") action.append("z:", this.select("Zdroj", this.device ? Object.fromEntries(["solar", "low", "solar_low"].map((key) => [key, sourceLabels[key]]))
+    if (rule.action === "on") action.append("z:", this.select("Zdroj", this.device ? Object.fromEntries((this.device.sources ?? ["solar", "low", "solar_low"]).map((key) => [key, sourceLabels[key]]))
       : sourceLabels, rule.source, (value) => { rule.source = value; }));
     if (rule.action === "notify") {
       const text = this.input("Text oznámení", "text", rule.text ?? "", (value) => { rule.text = value; });
@@ -421,15 +445,17 @@ export class SentenceEditor {
     }
 
     let target = [];
+    const thermostat = rule.action === "on" ? this.device?.thermostat?.() : null;
+    if (thermostat) target = [this.thermostatLine(rule, thermostat)];
     if (rule.action === "notify") {
       const { all, preferred } = this.getPhones();
-      const choices = { "": preferred ? "výchozí telefon (" + phoneName(preferred) + ")" : "výchozí telefon (nevybraný)",
-        ...Object.fromEntries([...all, ...(rule.to && !all.includes(rule.to) ? [rule.to] : [])]
-          .map((service) => [service, phoneName(service)])) };
-      const line = this.line("Komu", this.select("Komu poslat", choices, rule.to ?? "", (value) => {
+      const line = this.line("Komu", phonePicker(all, rule.to, (value) => {
         rule.to = value;
         this.draw();
       }));
+      if (!rule.to && preferred) {
+        line.append(create("span", { className: "hint", textContent: "Nic nezaškrtnuto = výchozí: " + phoneNames(preferred) }));
+      }
       if (!rule.to && !preferred) {
         line.append(create("span", { className: "hint", textContent: all.length
           ? "Vyber telefon, jinak se nic nepošle."
@@ -483,6 +509,29 @@ export class SentenceEditor {
       ...(rule.action === "notify" ? [this.line("Opakuj", "po", ...this.duration(rule, "repeat", "Opakovat oznámení po", 10080), "(0 = jen jednou)")] : []),
       ...(rule.action === "notify" ? [] : [until]), tools);
     return item;
+  }
+
+  // Empty choices leave the thermostat as it is.
+  thermostatLine(rule, attributes) {
+    const choose = (key, label, offered) => {
+      const values = [...new Set([...offered, ...(rule[key] ? [rule[key]] : [])])];
+      return this.select(label, { "": label + " beze změny",
+        ...Object.fromEntries(values.map((value) => [value, label + ": " + value])) }, rule[key] ?? "", (value) => {
+        if (value) rule[key] = value;
+        else delete rule[key];
+      });
+    };
+    const parts = [choose("mode", "Režim", (attributes.hvac_modes ?? []).filter((mode) => mode !== "off"))];
+    if (attributes.preset_modes?.length) parts.push(choose("preset", "Preset", attributes.preset_modes));
+    if (attributes.temperature != null) {
+      const heat = this.input("Teplota termostatu (prázdné = beze změny)", "number", rule.target ?? "", (value) => {
+        if (Number.isFinite(value)) rule.target = value;
+        else delete rule.target;
+      });
+      Object.assign(heat, { min: attributes.min_temp ?? 5, max: attributes.max_temp ?? 95, step: "0.5", placeholder: "beze změny", required: false });
+      parts.push("teplota", heat, "°C");
+    }
+    return this.line("Termostat", ...parts);
   }
 
   // Minutes are stored; long waits are easier to enter in hours.

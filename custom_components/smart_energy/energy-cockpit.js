@@ -231,7 +231,7 @@ class SmartEnergySolar extends HTMLElement {
         </svg>
         <div class="node pv">${gauge("pv", "mdi:solar-power-variant")}
           <span class="name">FVE</span><strong data-field="pv"></strong><small data-field="pv-today"></small><small data-field="pv-forecast"></small></div>
-        <div class="node grid"><ha-icon icon="mdi:transmission-tower" aria-hidden="true"></ha-icon>
+        <div class="node grid">${gauge("grid", "mdi:transmission-tower")}
           <span class="name">Síť</span><strong data-field="grid"></strong><small data-field="grid-detail"></small></div>
         <div class="node inverter"><ha-icon icon="mdi:solar-power" aria-hidden="true"></ha-icon>
           <span class="name">Měnič</span><small class="inverter-status" data-field="inverter-status"></small>
@@ -290,7 +290,11 @@ class SmartEnergySolar extends HTMLElement {
       if (direction) this.wires[id].dataset.direction = direction;
       else this.wires[id].removeAttribute("data-direction");
     }
-    const showAts = data.ats_has_relay !== false || Boolean(position);
+    const hasBattery = data.devices?.has_battery !== false;
+    root.querySelector(".node.battery").hidden = !hasBattery;
+    root.querySelector(".chip-battery").hidden = !hasBattery;
+    this.wires.battery.style.display = hasBattery ? "" : "none";
+    const showAts = data.devices?.has_ats !== false && (data.ats_has_relay !== false || Boolean(position));
     root.querySelector(".ats").hidden = !showAts;
     for (const id of ["bypass-in", "bypass-out"]) {
       this.wires[id].style.display = showAts ? "" : "none";
@@ -329,6 +333,8 @@ class SmartEnergySolar extends HTMLElement {
       data.inverter_warning || data.inverter_alarm_text || (data.inverter_alarm_code != null ? String(data.inverter_alarm_code) : "");
     root.querySelector('[data-dial="battery"] ha-icon').setAttribute("icon", batteryGlyph(data.battery_soc, battery > 0));
     updateGauge(root, "pv", pv, data.pv_capacity_w);
+    // Without a grid meter the bypass shows what the house takes from the grid.
+    updateGauge(root, "grid", Number.isFinite(grid) ? Math.abs(grid) : fromGrid ? bypass : null, data.grid_capacity_w);
     updateGauge(root, "battery", data.battery_soc, 100);
     updateGauge(root, "house", fromGrid ? null : eps, limit);
     root.querySelector(".card").toggleAttribute("data-warning", warning);
@@ -429,7 +435,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="215" cy="129" rx="136" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.6.0" x="77" y="24" width="270" height="106"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=1.7.0" x="77" y="24" width="270" height="106"/>
           <rect x="17" y="24" width="38" height="59" rx="9" fill="#111e2c" opacity=".8"/>
           <rect x="14" y="21" width="38" height="59" rx="9" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".6"/>
           <rect x="17" y="29" width="32" height="26" rx="4" fill="#101c2a"/>
@@ -466,7 +472,7 @@ class SmartEnergyVehicle extends HTMLElement {
       </dl>
       <div class="charge-profiles" role="group" aria-label="Režimy nabíjení">
         <button type="button" class="card-button" data-charge-profile="manual" title="Vypne automatiku wallboxu, ATS a přípravy">Manuál</button>
-        <button type="button" class="card-button" aria-pressed="false" data-charge-profile="solar" title="Solární nabíjení">Solár</button>
+        <button type="button" class="card-button" aria-pressed="false" data-charge-profile="solar" title="SOLAR nabíjení">SOLAR</button>
         <button type="button" class="card-button" aria-pressed="false" data-charge-profile="night" title="Nabíjení při nízkém tarifu">NT</button>
         <p class="profile-status" role="status"></p>
       </div>
@@ -629,6 +635,7 @@ class SmartEnergyCockpit extends HTMLElement {
     super();
     this.attachShadow({ mode:"open" }).innerHTML = `<style>
       :host { display:block; container-type:inline-size; }
+      .layout > [hidden] { display:none; }
       .layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:stretch; }
       @container (max-width:620px) { .layout { grid-template-columns:minmax(0,1fr); } }
       </style><div class="layout">
@@ -641,6 +648,9 @@ class SmartEnergyCockpit extends HTMLElement {
     root.querySelector("smart-energy-solar").readings = readings;
     root.querySelector("smart-energy-vehicle").readings = readings;
     root.querySelector("smart-energy-boiler").readings = readings;
+    const devices = readings.ev?.devices;
+    root.querySelector("smart-energy-vehicle").hidden = devices?.has_wallbox === false;
+    root.querySelector("smart-energy-boiler").hidden = devices?.has_boiler === false;
   }
 }
 
@@ -979,12 +989,13 @@ class SmartEnergyAppliances extends HTMLElement {
     this.outletDecision = outletDecision;
     this.outletAutomationPaused = ev?.interventions_active === false || ev?.modes?.control_outlets === false;
     const entries = [];
-    if (ev?.indicator) entries.push({
+    if (ev?.indicator && ev.devices?.has_wallbox !== false) entries.push({
       id: "ev", name: "Wallbox", look: ["mdi:ev-station", "#91e9a1"],
       indicator: ev.indicator, watts: ev.ev_w ?? ev.ev_w_last, stats: ev.statistics, sensor: ev.power_sensor ?? powerEntities.ev,
       meterStatus: ev.ev_w == null && Number.isFinite(ev.ev_w_last) ? "stale" : undefined,
     });
-    if (boiler?.indicator && boiler.heating != null) entries.push({
+    const showBoiler = ev?.devices?.has_boiler !== false;
+    if (showBoiler && boiler?.indicator && boiler.heating != null) entries.push({
       id: "boiler", name: "Bojler", look: ["mdi:water-boiler", "#ffbd83"],
       indicator: boiler.indicator, watts: boiler.boiler_w, stats: boiler.statistics, sensor: boiler.power_sensor ?? powerEntities.boiler,
     });

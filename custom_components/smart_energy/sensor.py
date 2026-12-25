@@ -19,6 +19,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         *(EnergySensor(entry, device, category)
           for device, categories in CATEGORIES.items() for category in categories),
         CapacitySensor(entry),
+        BatteryEtaSensor(entry),
     ])
 
 
@@ -100,3 +101,17 @@ class CapacitySensor(HistorySensor):
     @property
     def native_value(self):
         return self.controller.history.capacity()
+
+
+class BatteryEtaSensor(HistorySensor):
+    """Minutes until the home battery is full."""
+
+    _attr_native_unit_of_measurement = "min"
+    _attr_icon = "mdi:battery-clock"
+
+    def __init__(self, entry):
+        super().__init__(entry, "battery_eta", "Battery Full In")
+
+    @property
+    def native_value(self):
+        return self.controller.battery_eta_min

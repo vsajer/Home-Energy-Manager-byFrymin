@@ -1,6 +1,21 @@
 # Home Energy Manager by Frymin
 
-## Aktualizace na 1.6.0
+## Aktualizace na 1.7.0
+
+- **Pravidla nabíjení auta:** tři pevná pravidla SOLAR, NT a ON, tlačítka ON / SOLAR / NT / OFF (SOLAR a NT mohou běžet zároveň). Pomocníky `input_boolean` nahradily přepínače `switch.smart_energy_ev_solar` a `switch.smart_energy_ev_night`; stav se z pomocníků převezme. Pravidla větou u auta se už nepoužívají.
+- **SOLAR a domácí baterie:** start od zadaného nabití nebo když bude nabitá do zadaného času, stop pod mezí. Proud se může řídit podle vybíjení baterie po 1 A.
+- **Nabíjení solární baterie ze sítě** podle vlastních pravidel. Ovládá přepínač, výběr režimu nebo proud nabíjení na měniči. Zapíná se v sekci Domácí baterie.
+- **Baterie bude nabitá za:** vlastní výpočet a senzor `sensor.smart_energy_battery_eta`. Vyplň kapacitu baterie.
+- **Stav měniče:** tři signály (provozní stav, varování, alarm), vlastní texty ke kódům a porovnání jako `>0`. Přiřazení varování a alarmu si po aktualizaci zkontroluj.
+- **Bojler:** pravidlo může nastavit režim, preset a teplotu termostatu. Bojler může být i obyčejné relé.
+- **Cíl nabití auta** lze číst z entity auta.
+- **Oznámení** jde poslat na více telefonů.
+- **Budík sítě** v přehledu s vlastním rozsahem.
+- Vypnutá zařízení se skryjí, hledání nových zařízení nenabízí nesmyslné vypínače a hlášení „Uloženo“ už neposouvá stránku.
+- Teplota měniče se přiřazuje v ochraně podle teploty na záložce EV.
+
+**Po aktualizaci:** restartuj Home Assistant a vypni vlastní automatizace, které ovládají stejný wallbox, bojler nebo nabíjení baterie.
+## Změny ve verzi 1.6.0
 
 - **Pravidla větou** pro spotřebiče, auto i bojler: kdy zapnout, vypnout nebo poslat oznámení. Oznámení má volbu, na který telefon přijde.
 - **ON / AUTO / OFF** u spotřebičů, auta a bojleru. Při ON a OFF pravidla spotřebiče neběží, ochrany platí dál.
@@ -98,7 +113,7 @@ Počínaje verzí 0.8.0 používá integrace doménu `smart_energy`. Před přec
 
 ## Karta pro dashboard
 
-V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.6.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
+V **Nastavení → Panely → Zdroje** přidej `/smart_energy_assets/energy-cockpit.js?v=1.7.0` jako **JavaScript modul**. Pokud už zdroj karty máš, uprav jeho URL. Pak přidej kartu **Home Energy Manager by Frymin**, případně použij ruční editor karty:
 
 ```yaml
 type: custom:smart-energy-card

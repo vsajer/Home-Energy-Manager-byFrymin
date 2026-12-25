@@ -17,7 +17,7 @@ from .const import (
     OUTLET_DEFAULTS, OUTLET_RANGES, valid_control_limits,
 )
 from .entity_roles import QUANTITIES, ROLE_QUANTITIES, quantity_spec, unit_factor
-from .outlets import NON_OUTLET_METERS, valid_outlet_meter
+from .outlets import discoverable, NON_OUTLET_METERS, valid_outlet_meter
 from .appliance_rules import DOMAINS, validate_automation
 
 OUTLET_SCHEMA = vol.Schema({
@@ -46,6 +46,7 @@ def async_register_commands(hass):
     websocket_api.async_register_command(hass, write_outlet)
     websocket_api.async_register_command(hass, ignore_found)
     websocket_api.async_register_command(hass, device_rules)
+    websocket_api.async_register_command(hass, ev_modes)
     websocket_api.async_register_command(hass, manual_appliance)
     websocket_api.async_register_command(hass, read_controls)
     websocket_api.async_register_command(hass, write_controls)
@@ -70,7 +71,8 @@ def _result(entry):
         "outlets": entry.options.get("outlets", []),
         "defaults": OUTLET_DEFAULTS,
         "ignored": entry.options.get("discovery_ignored", []),
-        "excluded": [entity for key in ("source", "session") if (entity := entry.data.get(key))],
+        "excluded": [entity for key in ("source", "session") if (entity := entry.data.get(key))]
+                    + ["switch.smart_energy_ev_solar", "switch.smart_energy_ev_night"],
     }
 
 
@@ -141,16 +143,18 @@ def _validate_assignment(entry, role, entity, state=None):
         raise ValueError(f"Vyber entitu typu {' nebo '.join(domains)}.")
     if state is not None and (spec := quantity_spec(role)) and unit_factor(state, ROLE_QUANTITIES[role]) is None:
         raise ValueError(f"Vyber měření v jednotkách {spec['label']}.")
-    for group in (("source", "session"), ("solar_enabled", "night_enabled")):
+    for group in (("source", "session", "boiler"),):
         if role in group and any(entity == entry.data.get(key) for key in group if key != role):
             raise ValueError("Pro tyto dvě role vyber různé entity.")
     outlets = entry.options.get("outlets", [])
-    if domain == "switch" and any(item["entity"] == entity for item in outlets):
+    if entity.startswith("switch.") and any(item["entity"] == entity for item in outlets):
         raise ValueError("Spínač je už přiřazený jako solární zásuvka.")
     if role in NON_OUTLET_METERS and any(item.get("power_sensor") == entity for item in outlets):
         raise ValueError("Senzor už měří příkon solární zásuvky.")
     control = {"source": "control_ev", "session": "control_ev", "current": "control_ev",
-               "boiler": "control_boiler"}.get(role)
+               "boiler": "control_boiler",
+               **dict.fromkeys(("battery_charge_switch", "battery_charge_mode", "battery_charge_current"),
+                               "control_battery")}.get(role)
     if control and entry.options.get(control) and entry.options.get("interventions_active"):
         raise ValueError("Před změnou ovládané entity vypni její automatické řízení v regulátoru.")
 
@@ -346,8 +350,8 @@ def read_outlets(hass, connection, msg):
     """Read current outlet settings."""
     if (entry := _loaded_entry(hass, connection, msg)) is not None:
         result = _result(entry)
-        result["devices"] = {item.entity_id: item.device_id for item in er.async_get(hass).entities.values()
-                             if item.device_id and item.entity_id.startswith(("switch.", "sensor."))}
+        result["devices"] = discoverable(er.async_get(hass).entities.values(),
+                                         {value for value in entry.data.values() if isinstance(value, str)})
         connection.send_result(msg["id"], result)
 
 
@@ -449,7 +453,7 @@ def device_rules(hass, connection, msg):
         return
     saved = dict(entry.options.get("device_rules", {}))
     if "device" in msg and "settings" in msg:
-        if not valid_device_rules(msg["settings"]):
+        if not valid_device_rules(msg["settings"], msg["device"]):
             connection.send_error(msg["id"], "invalid_format", "Zkontroluj pravidla.")
             return
         saved[msg["device"]] = msg["settings"]
@@ -457,6 +461,23 @@ def device_rules(hass, connection, msg):
             entry.runtime_data.apply_device_rules()
             entry.runtime_data.audit.record("settings", "mode_change", details={msg["device"]: msg["settings"]})
     connection.send_result(msg["id"], {"rules": saved})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/ev_modes", vol.Required("entry_id"): str,
+    vol.Optional("solar"): bool, vol.Optional("night"): bool,
+})
+@websocket_api.async_response
+async def ev_modes(hass, connection, msg):
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    try:
+        await entry.runtime_data.async_set_ev_modes(solar=msg.get("solar"), night=msg.get("night"))
+    except ValueError as err:
+        connection.send_error(msg["id"], "blocked", str(err))
+        return
+    connection.send_result(msg["id"])
 
 
 @websocket_api.require_admin

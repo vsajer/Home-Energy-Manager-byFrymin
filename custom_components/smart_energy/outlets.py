@@ -1,5 +1,6 @@
 """Dispatch solar outlets by priority, with one switch transition per pass."""
 
+import re
 from dataclasses import dataclass
 
 from .entity_roles import unit_factor
@@ -123,3 +124,31 @@ def dispatch_outlets(ranked, targets, measured_headroom):
                 return OutletPlan(desired, turn_on=item.entity, reason="Dostatek FV přebytku")
             return OutletPlan(desired, reason="Čekám na naměřenou výkonovou rezervu")
     return OutletPlan(desired, reason="Zásuvky odpovídají dostupnému výkonu")
+
+
+# Switches that only configure a device; they are not something plugged in.
+SETTING_SWITCH = re.compile(
+    r"\b(child ?lock|auto ?lock|breaker|backlight|indicator|protection|power ?on|restart|reboot|update|identify"
+    r"|permit join|inching|auto ?off|countdown|calibration|reset|buzzer|beep|mute)\b",
+    re.IGNORECASE,
+)
+
+
+def discoverable(entries, own_entities):
+    """Map switches and meters that may be an appliance to their device.
+
+    Settings, hidden and disabled entities are left out, and so is every device
+    that already serves HEM as the inverter, charger, boiler and the like.
+    """
+    entries = list(entries)
+    taken = {item.device_id for item in entries if item.entity_id in own_entities}
+    found = {}
+    for item in entries:
+        domain, _, name = item.entity_id.partition(".")
+        if (domain not in {"switch", "sensor"} or not item.device_id or item.device_id in taken
+                or item.entity_category or item.disabled_by or item.hidden_by):
+            continue
+        if domain == "switch" and SETTING_SWITCH.search(f"{name} {item.original_name or ''}".replace("_", " ")):
+            continue
+        found[item.entity_id] = item.device_id
+    return found

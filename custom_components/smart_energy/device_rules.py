@@ -8,8 +8,10 @@ from dataclasses import dataclass
 
 from .sentences import SentenceMemory, valid_sentences
 
-DEVICES = ("ev", "boiler")
+DEVICES = ("ev", "boiler", "battery")
 SOURCES = {"solar", "low", "solar_low"}
+# The home battery rules only ever mean charging from the grid.
+GRID_SOURCES = {"low", "high", "any"}
 ACTIONS = {"on", "off", "notify"}
 
 
@@ -20,20 +22,25 @@ class DeviceDecision:
     grid: bool = False  # grid energy in the low tariff is allowed
     forced: str | None = None  # "on" or "off" pressed in the panel
     index: int | None = None
+    # Thermostat settings asked for by the winning rule; empty leaves them alone.
+    mode: str | None = None
+    preset: str | None = None
+    target: float | None = None
 
 
-def valid_device_rules(value):
+def valid_device_rules(value, device="boiler"):
+    sources = GRID_SOURCES if device == "battery" else SOURCES
     if not isinstance(value, dict) or set(value) - {"sentences", "override"}:
         return False
     rules = value.get("sentences", [])
     return (value.get("override") in {None, "on", "off"} and valid_sentences(rules)
             and all(rule["action"] in ACTIONS for rule in rules)
-            and all(rule["source"] in SOURCES for rule in rules if rule["action"] == "on"))
+            and all(rule["source"] in sources for rule in rules if rule["action"] == "on"))
 
 
 def tariff_allows(source, facts):
     """A solar rule asks for solar energy; the regulator waits for the surplus itself."""
-    return source != "low" or facts.get("tariff") == "low"
+    return facts.get("tariff") == source if source in {"low", "high"} else True
 
 
 def decide(config, memory: SentenceMemory, facts, states, local, clock):
@@ -47,5 +54,7 @@ def decide(config, memory: SentenceMemory, facts, states, local, clock):
         return None
     if winner is None or rules[winner]["action"] == "off":
         return DeviceDecision(False, index=winner)
-    source = rules[winner]["source"]
-    return DeviceDecision(True, solar=source != "low", grid=source != "solar", index=winner)
+    rule = rules[winner]
+    source = rule["source"]
+    return DeviceDecision(True, solar=source != "low", grid=source != "solar", index=winner,
+                          mode=rule.get("mode") or None, preset=rule.get("preset") or None, target=rule.get("target"))

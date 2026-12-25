@@ -2,7 +2,7 @@ from dataclasses import replace
 
 from hem.const import CONTROL_DEFAULTS
 from hem.departure import plan_departure
-from hem.policy import EVInput, EVPlan, plan_ev, plan_solar
+from hem.policy import battery_eta, grid_charge, EVInput, EVPlan, plan_ev, plan_solar
 
 CONFIG = dict(CONTROL_DEFAULTS)
 
@@ -94,3 +94,54 @@ def test_departure_solar_is_limited_by_preheat_maximum():
     assert finishing is False
     assert plan.amps == CONFIG["ev_preheat_max_a"]
     assert plan.mode == "departure"
+
+
+def test_solar_waits_for_the_home_battery():
+    config = {**CONFIG, "ev_solar_soc_start": 90, "ev_solar_soc_stop": 50, "ev_solar_eta_min": 30}
+
+    def plan(soc, eta=None, session=False):
+        data = EVInput(True, False, False, 999, True, "charging" if session else "plugged_in", session,
+                       True, 9000, 1000 if not session else 2400, 1400 if session else 0, soc, 0, eta)
+        return plan_solar(data, config).amps
+
+    assert plan(80) == 0
+    assert plan(92) > 0
+    assert plan(80, eta=20) > 0
+    assert plan(60, session=True) > 0
+    assert plan(45, session=True) == 0
+
+
+def test_solar_can_follow_the_battery():
+    config = {**CONFIG, "ev_solar_discharge_w": 1000, "ev_solar_soc_stop": 50}
+
+    def plan(battery_w, current=8, session=True, settled=60, settings=config):
+        data = EVInput(True, False, False, 999, True, "charging" if session else "plugged_in", session,
+                       True, 4000, 2000, 1840 if session else 0, 95, battery_w, None, current, settled)
+        return plan_solar(data, settings).amps
+
+    assert plan(500) == 9
+    assert plan(-500) == 8
+    assert plan(-1500) == 7
+    assert plan(-1500, settled=3) == 8
+    assert plan(-1500, current=6) == 6
+    assert plan(-1500, current=6, settings={**config, "ev_solar_soc_stop": 0}) == 0
+    assert plan(0, session=False) == 6
+    assert plan(None) == 0
+
+def test_battery_eta():
+    assert battery_eta(100, None, 10) == 0
+    assert battery_eta(50, 2000, 10) == 158
+    assert battery_eta(50, -100, 10) is None
+    assert battery_eta(50, 2000, 0) is None
+
+
+def test_limits_of_grid_charging_the_home_battery():
+    def allowed(wanted=True, low=True, age=999, soc=40, fault=False):
+        return grid_charge(wanted, low, age, soc, fault)[0]
+
+    assert allowed()
+    assert not allowed(wanted=False)
+    assert not allowed(fault=True)
+    assert not allowed(soc=100)
+    assert not allowed(age=10)
+    assert allowed(age=10, low=False)

@@ -4,17 +4,11 @@ from math import isclose, isfinite
 
 from .policy import IDLE_STATUSES, KNOWN_STATUSES, MIN_A, SOURCE_IDLE_SECONDS
 
-HELPERS = {"solar_mode": "solar_enabled", "night_mode": "night_enabled"}
 EV_COMMANDS = {"ev_start", "ev_stop", "ev_current"}
 
 
 def manual_service(controller, command, value):
     """Return a validated service call for a known action and configured target."""
-    if command in HELPERS:
-        key = HELPERS[command]
-        if type(value) is not bool or controller._flag(key) is None:
-            raise ValueError("Přepínač režimu není dostupný.")
-        return key, "turn_on" if value else "turn_off", {}
     if command == "ats_select":
         return _ats_service(controller, value)
     if command in EV_COMMANDS:

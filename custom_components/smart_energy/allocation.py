@@ -5,7 +5,7 @@ from math import floor
 
 from .outlets import dispatch_outlets, keep_running, outlet_requirement, plan_outlets, ranked_outlets
 from .priority import ranking_key
-from .policy import GRID_VOLTAGE_V, MIN_A, plan_ev
+from .policy import GRID_VOLTAGE_V, MIN_A, follows_battery, plan_ev
 
 
 def allocate(data, config, outlets, boiler_demand, boiler_heating, boiler_on=False, *, scores=None, boiler_measured_w=None):
@@ -59,7 +59,11 @@ def allocate(data, config, outlets, boiler_demand, boiler_heating, boiler_on=Fal
                 targets.add(name)
                 remaining -= outlet.draw_w
             continue
-        if name == "ev" and observed_ev.mode == "solar":
+        if name == "ev" and observed_ev.mode == "solar" and follows_battery(config):
+            # Regulated from the battery itself, so the solar surplus budget does not cap it.
+            eva = observed_ev
+            remaining -= (observed_ev.amps or 0) * per_amp
+        elif name == "ev" and observed_ev.mode == "solar":
             baseline = replace(data, eps_w=max(0, data.eps_w - other_groups_w))
             potential = plan_ev(baseline, config)
             if protected_ev:

@@ -1,6 +1,7 @@
 """Read Home Assistant entities and serialize changes across all actuators."""
 
 import asyncio
+from collections import deque
 from dataclasses import replace
 from datetime import timedelta
 from math import isclose, isfinite
@@ -13,8 +14,8 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from homeassistant.util import dt as dt_util
 
 from .allocation import allocate
-from .alarms import active_warning, alarm_status
-from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS
+from .alarms import active_warning, alarm_status, code_name
+from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, notify_targets
 from .departure import plan_departure
 from .device_rules import decide
 from .history import CHARGING_MIN_W, source_category
@@ -28,7 +29,7 @@ from .priority import PriorityScores, ranking_key
 from .wallbox_notifications import WallboxNotifications
 from .policy import (
     EVInput, EVPlan, GRID_VOLTAGE_V, IDLE_STATUSES, KNOWN_STATUSES, MIN_A, NIGHT_TARIFF_DELAY,
-    SOURCE_IDLE_SECONDS, SOURCE_SETTLE_SECONDS, plan_ev, plan_solar,
+    NO_BATTERY_RULES, SOURCE_IDLE_SECONDS, SOURCE_SETTLE_SECONDS, battery_eta, grid_charge, plan_ev, plan_solar,
 )
 
 RAMP_DELAYS = {"solar": "ev_solar_step_s", "night": "ev_night_step_s",
@@ -55,9 +56,10 @@ class EnergyController:
         self._unsubscribe_indicator = None
         self._unsubscribe_notifications = None
         self._notifications = WallboxNotifications(self)
-        self._device_memory = {"ev": SentenceMemory(), "boiler": SentenceMemory()}
+        self._device_memory = {"ev": SentenceMemory(), "boiler": SentenceMemory(), "battery": SentenceMemory()}
         self._device_index = {}
         self._ev_forced = None
+        self._ev_stop = False
         self._outlet_generation = 0
         self._appliance_runs = {}
         self._task = None
@@ -92,6 +94,10 @@ class EnergyController:
         self._thermal_recovery_since = None
         self._preheat_climate_on = None
         self._auto_preheat_reason = ""
+        self._charge_samples = deque()
+        self.battery_eta_min = None
+        self._battery_charging = False
+        self._battery_charge_reason = ""
         self._manual_ev_start = None
         self._manual_ev_dispatched = False
         self._manual_ev_stop_reason = None
@@ -261,7 +267,7 @@ class EnergyController:
             amps = self._grid_available_amps(maximum, data)
             return EVPlan("manual", "Ruční nabíjení" if amps else "Síť nemá potvrzenou proudovou rezervu",
                           data.source_solar if amps else None, amps)
-        plan = plan_solar(data, {**self.config, "solar_max_a": maximum})
+        plan = plan_solar(data, {**self.config, **NO_BATTERY_RULES, "solar_max_a": maximum})
         return replace(plan, mode="manual")
 
     @callback
@@ -398,7 +404,21 @@ class EnergyController:
 
     def _state(self, key):
         entity = self.entities.get(key)
-        return self.hass.states.get(entity) if entity else None
+        state = self.hass.states.get(entity) if entity else None
+        if key == "boiler" and state is not None and entity.startswith("switch."):
+            return self._relay_as_thermostat(state)
+        return state
+
+    def _relay_as_thermostat(self, state):
+        """A bare heating element relay behaves like a thermostat with only heat and off."""
+        mode = {"on": "heat", "off": "off"}.get(state.state, state.state)
+        power = self._power("boiler_power") if self.entities.get("boiler_power") else None
+        heating = mode == "heat" and (power is None or power >= 50)
+        return SimpleNamespace(
+            entity_id=state.entity_id, state=mode, last_changed=state.last_changed,
+            last_updated=state.last_updated, last_reported=getattr(state, "last_reported", state.last_updated),
+            attributes={"hvac_modes": ["off", "heat"], "hvac_action": "heating" if heating else "idle"},
+        )
 
     def _value(self, key):
         state = self._state(key)
@@ -542,7 +562,23 @@ class EnergyController:
             self.entities["inverter_alarm_code"], self._value("inverter_alarm_code"),
             self.entities["inverter_status"], self._value("inverter_status"),
             (self._value("inverter_warning_code"), self._value("inverter_warning_text")), self.config,
+            self.entities["inverter_warning_code"] or self.entities["inverter_warning_text"],
+            self._value("inverter_warning_code" if self.entities["inverter_warning_code"] else "inverter_warning_text"),
         )
+
+    def _inverter_signals(self):
+        """What the inverter says right now, each code with its own or the inverter's text."""
+        signals = []
+        for title, code_role, text_role, names in (
+                ("Stav", "inverter_status", "inverter_status_text", "alarm_names_status"),
+                ("Varování", "inverter_warning_code", "inverter_warning_text", "alarm_names_warn"),
+                ("Alarm", "inverter_alarm_code", "inverter_alarm_text", "alarm_names_code")):
+            code = self._value(code_role)
+            # The user's own text for a code wins over the inverter's text.
+            text = code_name(self.config[names], code) or self._value(text_role)
+            parts = [part for part in (code, text) if part not in (None, "")]
+            signals.append(f"{title}: " + (" – ".join(dict.fromkeys(parts)) or "—"))
+        return signals
 
     def _check_eps_recovery(self, eps, alarm, now):
         limit = self.config["inverter_limit_w"]
@@ -615,6 +651,8 @@ class EnergyController:
             return False
         self._attempts[attempt] = now
         self._last_power_command = now
+        if key == "boiler" and service == "set_hvac_mode" and entity_id.startswith("switch."):
+            service, data = ("turn_off" if data["hvac_mode"] == "off" else "turn_on"), {}
         try:
             async with asyncio.timeout(8):
                 await self.hass.services.async_call(
@@ -649,6 +687,14 @@ class EnergyController:
                         raise ValueError("Oznámení patří k dřívějšímu připojení auta.")
                 await self._set_charge_profile(command, context, enable_only=notification_plug is not None)
                 return
+            if command in {"solar_mode", "night_mode"}:
+                if type(value) is not bool:
+                    raise ValueError("Přepínač režimu není dostupný.")
+                key = "ev_solar" if command == "solar_mode" else "ev_night"
+                if self.hass.config_entries.async_update_entry(self.entry, options={**self.entry.options, key: value}):
+                    self.audit.record("settings", "mode_change", details={key: value})
+                self._request()
+                return
             key, service, data = manual_service(self, command, value)
             if command == "ev_current":
                 self._manual_ev_target = value
@@ -680,25 +726,110 @@ class EnergyController:
         if command == "charge_profile_manual":
             changes = {"control_ev": False, "control_source": False}
         else:
-            helper = "solar_enabled" if command == "charge_profile_solar" else "night_enabled"
-            previous = self._flag(helper)
-            if previous is None:
-                raise ValueError("Přepínač tohoto režimu není dostupný.")
+            key = "ev_solar" if command == "charge_profile_solar" else "ev_night"
+            previous = self.ev_mode(key.removeprefix("ev_"))
             enabled = enable_only or not self.config["control_ev"] or not previous
-            if previous != enabled and not await self._call(helper, "turn_on" if enabled else "turn_off", context=context):
-                raise ValueError(self._errors.get(helper, "Režim se nepodařilo přepnout."))
-            changes = {"control_ev": True}
+            changes = {"control_ev": True, key: enabled}
+            # Choosing a mode ends a manual ON or OFF, the same as the buttons in the panel.
+            rules = dict(self.entry.options.get("device_rules", {}))
+            rules["ev"] = {**rules.get("ev", {}), "override": None}
+            changes["device_rules"] = rules
+            other = "night" if key == "ev_solar" else "solar"
+            self._ev_stop = not enabled and not self.ev_mode(other)
         options = {**self.entry.options, **changes}
         if self.hass.config_entries.async_update_entry(self.entry, options=options):
+            changes.pop("device_rules", None)
             self.apply_controls({**self.config, **changes})
             self.audit.record("settings", "mode_change", details=changes)
+
+    def _update_battery_eta(self, soc):
+        """Own estimate from a ten minute average of the charging power."""
+        clock, power = monotonic(), self._signed_power("battery_power")
+        samples = self._charge_samples
+        if power is None:
+            samples.clear()
+        else:
+            samples.append((clock, power))
+        while samples and clock - samples[0][0] > 600:
+            samples.popleft()
+        average = sum(value for _, value in samples) / len(samples) if samples else None
+        capacity = self.config["home_battery_capacity_kwh"] if self.config["has_battery"] else 0
+        # Without a capacity an assigned ETA sensor still serves.
+        self.battery_eta_min = (battery_eta(soc, average, capacity) if capacity
+                                else self._measurement("eta", "duration"))
+        return self.battery_eta_min
+
+    def _ev_battery_w(self):
+        """Grid charging of the battery must not look like a surplus for the car."""
+        power = self._signed_power("battery_power")
+        return min(power, 0) if power is not None and self._battery_charging else power
+
+    async def _evaluate_battery_charge(self, data, soc, fault, decision):
+        """While the battery rules are in charge, HEM owns the assigned charging entities."""
+        roles = [role for role in ("battery_charge_mode", "battery_charge_current", "battery_charge_switch")
+                 if self.entities[role]]
+        if not roles or decision is None and not self._battery_charging:
+            self._battery_charge_reason = ""
+            return
+        rules = self.entry.options.get("device_rules", {}).get("battery", {}).get("sentences", [])
+        index = None if decision is None else decision.index
+        low = index is not None and not decision.forced and rules[index].get("source") == "low"
+        wanted, reason = grid_charge(bool(decision and decision.run), low, data.tariff_age, soc, fault)
+        problem = self._battery_charge_problem(roles) if wanted else None
+        if problem:
+            wanted, reason = False, problem
+        confirmed = True
+        # The switch goes on last and off first.
+        for role in roles if wanted else reversed(roles):
+            confirmed = await self._set_battery_charge(role, wanted) and confirmed
+        self._battery_charging = wanted or not confirmed
+        self._battery_charge_reason = reason
+
+    def _battery_charge_problem(self, roles):
+        if "battery_charge_current" in roles:
+            state = self._state("battery_charge_current")
+            if not self.config["battery_grid_a"]:
+                return "Nastav proud nabíjení baterie"
+            if roles == ["battery_charge_current"] and (finite(state.attributes.get("min")) if state else None) != 0:
+                return "Proud nabíjení nejde nastavit na 0 A, přiřaď i přepínač"
+        if "battery_charge_mode" in roles:
+            state = self._state("battery_charge_mode")
+            options = state.attributes.get("options", []) if state else []
+            if any(self.config[key] not in options for key in ("battery_mode_charge", "battery_mode_idle")):
+                return "Vyplň názvy režimů měniče"
+        return None
+
+    async def _set_battery_charge(self, role, charging):
+        """Send one charging command when needed; True once the entity shows the wanted state."""
+        value = self._value(role)
+        if value is None:
+            return False
+        if role == "battery_charge_switch":
+            service, data, done = "turn_on" if charging else "turn_off", {}, value == ("on" if charging else "off")
+        elif role == "battery_charge_mode":
+            option = self.config["battery_mode_charge" if charging else "battery_mode_idle"]
+            if not option:
+                return True
+            service, data, done = "select_option", {"option": option}, value == option
+        else:
+            amps = self.config["battery_grid_a"] if charging else 0
+            limits = self._state(role).attributes
+            low, high = finite(limits.get("min")), finite(limits.get("max"))
+            if not charging and low:
+                return True  # it cannot go to zero; the switch or the mode stops the charging
+            amps = min(amps, high) if high is not None else amps
+            current = finite(value)
+            service, data, done = "set_value", {"value": amps}, current is not None and isclose(current, amps)
+        if not done:
+            await self._call(role, service, **data)
+        return done
 
     async def _evaluate(self):
         outlet_generation = self._outlet_generation
         battery_soc = self._measurement("soc", "percent", fresh=True)
         data = EVInput(
-            solar=self._flag("solar_enabled") if self.config["control_ev"] else False,
-            night=self._flag("night_enabled") if self.config["control_ev"] else False,
+            solar=self.ev_mode("solar") if self.config["control_ev"] else False,
+            night=self.ev_mode("night") if self.config["control_ev"] else False,
             tariff=self._flag("tariff"), tariff_age=self._age("tariff"),
             connected=self._flag("connected"), status=self._value("ev_status"),
             session=self._flag("session"),
@@ -706,6 +837,10 @@ class EnergyController:
             pv_w=self._power("pv"), eps_w=self._eps(),
             ev_w=self._read_wallbox_measurement("ev_power", "power", fresh=True),
             soc=battery_soc if self.config["has_battery"] else 100,
+            battery_w=self._ev_battery_w(),
+            eta_min=self._update_battery_eta(battery_soc),
+            current_a=self._read_wallbox_measurement("current", "setpoint"),
+            settled_s=monotonic() - self._last_power_command,
         )
         ev_rule = self._device_decision("ev", data)
         if ev_rule is not None and not ev_rule.forced:
@@ -723,7 +858,8 @@ class EnergyController:
                 # Hand the start to the normal recovery, which waits for a confirmed reserve.
                 modes = [mode for mode in thermostat.attributes.get("hvac_modes", []) if mode != "off"]
                 if modes:
-                    self._restore_mode = "heat" if "heat" in modes else modes[0]
+                    wanted = boiler_rule.mode if boiler_rule.mode in modes else None
+                    self._restore_mode = wanted or ("heat" if "heat" in modes else modes[0])
                     self._restore_cause = "rule_resume"
         boiler_grid = bool(boiler_rule and boiler_rule.run and boiler_rule.grid
                            and (boiler_rule.forced or data.tariff is True))
@@ -732,6 +868,7 @@ class EnergyController:
         clock = monotonic()
         alarm = self.alarm_state()
         inverter_alarm = alarm == "fault"
+        await self._evaluate_battery_charge(data, battery_soc, inverter_alarm, self._device_decision("battery", data))
         hard_overload = inverter_alarm or (data.eps_w is not None and data.eps_w > self.config["inverter_limit_w"])
         recovering = self._check_eps_recovery(data.eps_w, alarm, clock)
         eps_hold = alarm == "unknown" or data.eps_w is None or recovering
@@ -743,7 +880,7 @@ class EnergyController:
         supply_ready = self.wallbox_source_ready()
         self._observe_wallbox(data, supply_ready)
         target_reached = (self.config["control_ev"] and data.status in IDLE_STATUSES | {"charging"}
-                          and vehicle_soc is not None and vehicle_soc >= self.config["vehicle_target_soc"])
+                          and vehicle_soc is not None and vehicle_soc >= self.target_soc())
         climate = vehicle_climate_active(self._state("vehicle_climate"), self.entities["vehicle_climate"] or "")
         self._auto_preheat(data, climate)
         ev_history = self._record_car(data, climate)
@@ -775,7 +912,8 @@ class EnergyController:
             budget_data = replace(budget_data, solar=False)
         budget_config = {**self.config, "ev_priority": -1, "boiler_priority": -1}
         if window and window["solar"]:
-            budget_config.update(control_ev=True, solar_max_a=self.config["ev_preheat_max_a"])
+            # Preheating before a trip does not wait for the home battery.
+            budget_config.update(NO_BATTERY_RULES, control_ev=True, solar_max_a=self.config["ev_preheat_max_a"])
         headroom = (min(data.pv_w - data.eps_w - self.config["pv_reserve_w"],
                         self.config["inverter_limit_w"] - self.config["eps_reserve_w"] - data.eps_w)
                     if None not in (data.pv_w, data.eps_w) else None)
@@ -867,6 +1005,10 @@ class EnergyController:
             if self.config["control_ev"] and (data.session is True or data.status == "charging") and not self.wallbox_source_ready():
                 plan = EVPlan(plan.mode, "Poloha zdroje wallboxu není potvrzená", amps=0)
             action, reason = None, plan.reason
+        if self._ev_stop and (data.session is not True or self.ev_mode("solar") or self.ev_mode("night")):
+            self._ev_stop = False
+        if self._ev_stop and not window:
+            plan = EVPlan("manual", "Pravidla nabíjení jsou vypnutá", amps=0)
         ev_forced = None if window or ev_rule is None else ev_rule.forced
         if self._ev_forced == "on" and not ev_forced and not self.config["control_ev"] and data.session is True:
             # Nobody would regulate a session left over from ON, so AUTO ends it.
@@ -876,7 +1018,7 @@ class EnergyController:
         self._ev_forced = ev_forced
         if ev_forced:
             self._manual_ev_start = None
-            full = vehicle_soc is not None and vehicle_soc >= self.config["vehicle_target_soc"]
+            full = vehicle_soc is not None and vehicle_soc >= self.target_soc()
             if ev_forced == "off" or full:
                 plan = EVPlan("manual", "Ručně vypnuto" if ev_forced == "off" else "Auto má cílové nabití", amps=0)
             else:
@@ -951,7 +1093,8 @@ class EnergyController:
             self._manual_ev_stop_reason = reason
             if data.session is False and data.status != "charging":
                 self._manual_ev_start = None
-        if action and self.active and (window or self.config["control_ev"] or manual_owned or ev_forced or reset_action):
+        if action and self.active and (window or self.config["control_ev"] or manual_owned or ev_forced or self._ev_stop
+                                       or reset_action):
             key, service, fields = action
             if key != "source" or self.config["control_source"]:
                 if key == "source":
@@ -988,12 +1131,16 @@ class EnergyController:
             "vehicle_soc_last": self._last_wallbox_readings.get("ev_soc"),
             "inverter_temperature_c": temp,
             "wallbox_thermal_reason": thermal_reason if data.source_solar is True else "",
-            "vehicle_target_soc": self.config["vehicle_target_soc"],
+            "vehicle_target_soc": self.target_soc(),
+            "solar_enabled": self.ev_mode("solar"),
+            "night_enabled": self.ev_mode("night"),
             "vehicle_battery_capacity_kwh": self.config["vehicle_battery_capacity_kwh"],
             "inverter_alarm": inverter_alarm,
             "inverter_alarm_status": alarm,
             "inverter_alarm_code": self._value("inverter_alarm_code"),
-            "inverter_alarm_text": self._value("inverter_alarm_text"),
+            "inverter_alarm_text": code_name(self.config["alarm_names_code"], self._value("inverter_alarm_code"))
+                or self._value("inverter_alarm_text"),
+            "inverter_signals": self._inverter_signals(),
             "inverter_warning": " · ".join(value for value in (self._value("inverter_warning_code"),
                                                               self._value("inverter_warning_text")) if active_warning(value)),
             "ats_manual_available": bool(self.config["ats_switching_verified"] and self.entities["ats_feedback"]
@@ -1014,7 +1161,9 @@ class EnergyController:
             "vehicle_climate": climate,
             "history": ev_history,
             "battery_capacity_measured_kwh": self.history.capacity() if self.history else None,
-            "battery_eta_min": self._measurement("eta", "duration"),
+            "battery_eta_min": self.battery_eta_min,
+            "battery_charge": {"charging": self._battery_charging, "reason": self._battery_charge_reason,
+                               "rule_index": self._device_index.get("battery")},
             "statistics": self._statistics("ev", data.ev_w, True if ev_running else (
                 None if data.status is None or data.session is None else False), "ev_energy_today"),
             "pv_statistics": self._statistics("pv", data.pv_w, None, "pv_energy_today"),
@@ -1035,6 +1184,7 @@ class EnergyController:
             "manual_max_a": self.config["ev_manual_max_a"],
             "pv_w": data.pv_w,
             "pv_capacity_w": self.config["pv_capacity_w"],
+            "grid_capacity_w": self.config["grid_capacity_w"],
             "eps_w": data.eps_w,
             "eps_limit_w": self.config["inverter_limit_w"],
             "eps_reserve_w": self.config["eps_reserve_w"],
@@ -1043,6 +1193,7 @@ class EnergyController:
             "indicator": self._indicator("ev", data.ev_w, True if data.status == "charging" else None,
                                          self.config["ev_indicator_w"], self.config["ev_indicator_hold_s"]),
             "battery_soc": battery_soc if self.config["has_battery"] else None,
+            "devices": {key: self.config[key] for key in ("has_battery", "has_ats", "has_wallbox", "has_boiler")},
             "battery_power_w": self._signed_power("battery_power"),
             "grid_current_a": self._measurement("grid_current", "current", fresh=True),
             "available_w": round(plan.available_w) if plan.available_w is not None else None,
@@ -1053,7 +1204,7 @@ class EnergyController:
             boiler_block = None
         await self._evaluate_boiler(boiler_demand, boiler_allowed, inverter_alarm, eps_hold and not hard_overload,
                                     rule_block=boiler_block, grid=boiler_grid,
-                                    forced=bool(boiler_rule and boiler_rule.forced))
+                                    forced=bool(boiler_rule and boiler_rule.forced), wanted=boiler_rule)
         if outlet_generation == self._outlet_generation:
             await self._evaluate_outlets(outlets, outlet_plan, appliance, appliance_budget)
         self._schedule_indicator_expiry()
@@ -1066,9 +1217,52 @@ class EnergyController:
             protection=protection, mode=plan.mode,
         )
 
+    def target_soc(self):
+        """The limit set in the car wins over the one entered in the panel."""
+        car = self._measurement("ev_target_soc", "percent")
+        return car if car is not None and 0 < car <= 100 else self.config["vehicle_target_soc"]
+
+    def ev_mode(self, name):
+        """Whether the SOLAR or the low tariff (night) rule is switched on."""
+        key = f"ev_{name}"
+        if key in self.entry.options:
+            return self.entry.options[key]
+        # Take over the state of the helper used before HEM had its own switches.
+        helper = self.entry.data.get(f"{name}_enabled")
+        if not helper:
+            return False
+        state = self.hass.states.get(helper)
+        value = {"on": True, "off": False}.get(state.state if state else None)
+        if value is not None:
+            self.hass.config_entries.async_update_entry(self.entry, options={**self.entry.options, key: value})
+        return value
+
+    async def async_set_ev_modes(self, *, solar=None, night=None):
+        """A press of SOLAR or NT: switch the rule and hand charging back to the automation."""
+        async with self.action_lock:
+            if self.departure:
+                raise ValueError("Během přípravy vozidla nelze měnit pravidla nabíjení.")
+            options = {**self.entry.options, "control_ev": True}
+            for key, value in (("ev_solar", solar), ("ev_night", night)):
+                if value is not None:
+                    options[key] = value
+            rules = dict(options.get("device_rules", {}))
+            rules["ev"] = {**rules.get("ev", {}), "override": None}
+            options["device_rules"] = rules
+            if self.hass.config_entries.async_update_entry(self.entry, options=options):
+                self.apply_controls({**self.config, "control_ev": True})
+                self.audit.record("settings", "mode_change",
+                                  details={"ev_solar": options.get("ev_solar"), "ev_night": options.get("ev_night")})
+            # Switching the last rule off also ends what it was charging.
+            self._ev_stop = not options.get("ev_solar") and not options.get("ev_night")
+            self._request()
+
     def _device_decision(self, device, data):
         """Read the sentence rules of the charger or the boiler and send their notices."""
         saved = self.entry.options.get("device_rules", {}).get(device) or {}
+        if device == "ev":
+            # The car has fixed rules (SOLAR, NT, ON); only the ON/OFF press is stored here.
+            saved = {"override": saved["override"]} if saved.get("override") else {}
         memory = self._device_memory[device]
         enabled = self.active and self.config[f"control_{device}"]
         if not saved or not self.active:
@@ -1078,6 +1272,9 @@ class EnergyController:
         if device == "ev":
             power = data.ev_w
             running = data.session is True
+        elif device == "battery":
+            power = self._signed_power("battery_power")
+            running = self._battery_charging
         else:
             thermostat = self._state("boiler")
             running = bool(thermostat and thermostat.attributes.get("hvac_action") == "heating")
@@ -1092,7 +1289,7 @@ class EnergyController:
         if surplus is not None and running and data.source_solar is True and power is not None:
             surplus += power
         item = SimpleNamespace(entity=device, on=False, age=0, watts=0, measured_w=power, last_measured_w=power,
-                               automation={"name": "Auto" if device == "ev" else "Bojler"})
+                               automation={"name": {"ev": "Auto", "boiler": "Bojler", "battery": "Domácí baterie"}[device]})
         facts = self._sentence_facts(item, data, dt_util.as_local(dt_util.utcnow()), surplus)
         facts.pop("running", None)
         facts["device"] = "on" if running else "off"
@@ -1390,6 +1587,7 @@ class EnergyController:
             "forecast": quantity_value(self._state("pv_forecast_today"), "energy"),
             "soc": self._measurement("soc", "percent", fresh=True),
             "invtemp": self._measurement("inverter_temperature", "temperature", fresh=True),
+            "eta": self.battery_eta_min,
             "car": self._read_wallbox_measurement("ev_soc", "percent", fresh=True),
             "temp": finite(thermostat.attributes.get("current_temperature")) if thermostat else None,
             "running": item.age / 60 if item.on else 0 if item.on is False else None,
@@ -1468,7 +1666,10 @@ class EnergyController:
         task.add_done_callback(self._background.discard)
 
     async def _appliance_notice(self, item, message, target=None):
-        _, _, service = (target or self.config["ev_notify_service"]).partition(".")
+        for phone in notify_targets(target or self.config["ev_notify_service"]):
+            await self._send_appliance_notice(item, message, phone.partition(".")[2])
+
+    async def _send_appliance_notice(self, item, message, service):
         if not service or not self.hass.services.has_service("notify", service):
             return
         try:
@@ -1722,8 +1923,22 @@ class EnergyController:
         value = round(low + steps * step, 6)
         return value if value >= MIN_A else None
 
+    async def _set_thermostat(self, wanted):
+        """Put a running thermostat into the mode, preset and temperature of the winning rule."""
+        state = self._state("boiler")
+        attributes = state.attributes
+        if wanted.mode and wanted.mode != state.state and wanted.mode in attributes.get("hvac_modes", []):
+            await self._call("boiler", "set_hvac_mode", hvac_mode=wanted.mode)
+        if (wanted.preset and wanted.preset != attributes.get("preset_mode")
+                and wanted.preset in attributes.get("preset_modes", [])):
+            await self._call("boiler", "set_preset_mode", preset_mode=wanted.preset)
+        if wanted.target is not None and attributes.get("temperature") is not None:
+            goal = max(attributes.get("min_temp", wanted.target), min(wanted.target, attributes.get("max_temp", wanted.target)))
+            if goal != attributes["temperature"]:
+                await self._call("boiler", "set_temperature", temperature=goal)
+
     async def _evaluate_boiler(self, demand, allowed, alarm=False, eps_hold=False, *, rule_block=None,
-                               grid=False, forced=False):
+                               grid=False, forced=False, wanted=None):
         mode = self._value("boiler")
         overload_w = self._eps()
         pv = self._power("pv")
@@ -1783,6 +1998,8 @@ class EnergyController:
                     state = self._state("boiler")
                     if self._restore_mode in state.attributes.get("hvac_modes", []):
                         await self._call("boiler", "set_hvac_mode", hvac_mode=self._restore_mode)
+        elif control and wanted is not None and wanted.run:
+            await self._set_thermostat(wanted)
         thermostat = self._state("boiler")
         mode = self._value("boiler")
         action = thermostat.attributes.get("hvac_action") if mode is not None else None

@@ -1,7 +1,7 @@
 """Deterministic energy rules with no Home Assistant dependencies."""
 
 from dataclasses import dataclass
-from math import floor
+from math import ceil, floor
 
 IDLE_STATUSES = frozenset({"charged", "plugged_in", "idle", "sleep", "waiting", "paused"})
 KNOWN_STATUSES = IDLE_STATUSES | {"charging", "fault"}
@@ -10,6 +10,7 @@ GRID_VOLTAGE_V = 230
 NIGHT_TARIFF_DELAY = 600
 SOURCE_IDLE_SECONDS = 10
 SOURCE_SETTLE_SECONDS = 20
+CHARGING_EFFICIENCY = 0.95
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,10 @@ class EVInput:
     eps_w: float | None
     ev_w: float | None
     soc: float | None
+    battery_w: float | None = None  # positive while the home battery charges
+    eta_min: float | None = None  # minutes until the home battery is full
+    current_a: float | None = None  # wallbox setpoint
+    settled_s: float = 999  # since the last command that changed the load
 
 
 @dataclass(frozen=True)
@@ -61,12 +66,97 @@ def plan_ev(data: EVInput, config: dict) -> EVPlan:
     return EVPlan("waiting", "Mimo nízký tarif", amps=0)
 
 
+def battery_eta(soc, charge_w, capacity_kwh):
+    """Minutes until the home battery is full, or None while it cannot be told."""
+    if soc is None or not capacity_kwh:
+        return None
+    if soc >= 99.5:
+        return 0
+    if charge_w is None or charge_w < 50:
+        return None
+    return ceil((100 - soc) / 100 * capacity_kwh * 60000 / (charge_w * CHARGING_EFFICIENCY))
+
+
+def grid_charge(wanted, source_low, tariff_age, soc, fault):
+    """The limits that apply whatever the rules of the home battery say."""
+    if not wanted:
+        return False, "Pravidla nenabíjejí"
+    if fault:
+        return False, "Porucha měniče"
+    if soc is not None and soc >= 100:
+        return False, "Baterie je plná"
+    if source_low and tariff_age < NIGHT_TARIFF_DELAY:
+        return False, "Čekám na ustálený nízký tarif"
+    return True, "Nabíjím baterii ze sítě"
+
+
+def follows_battery(config):
+    return bool(config.get("has_battery", True) and config.get("ev_solar_discharge_w"))
+
+
+# A charge asked for by hand or for a trip does not wait for the home battery.
+NO_BATTERY_RULES = dict.fromkeys(("ev_solar_soc_start", "ev_solar_soc_stop", "ev_solar_eta_min",
+                                  "ev_solar_discharge_w"), 0)
+
+
+def battery_block(data, config, ongoing):
+    """Say why the home battery does not let solar charging start or go on."""
+    if not config.get("has_battery", True):
+        return None
+    start, stop = config.get("ev_solar_soc_start", 0), config.get("ev_solar_soc_stop", 0)
+    eta = config.get("ev_solar_eta_min", 0)
+    if not (start or stop or eta):
+        return None
+    if data.soc is None:
+        return "Stav domácí baterie není dostupný"
+    if stop and data.soc < stop:
+        return f"Domácí baterie je pod {stop} %"
+    if ongoing or not (start or eta):
+        return None
+    if start and data.soc >= start or eta and data.eta_min is not None and data.eta_min <= eta:
+        return None
+    wanted = ([f"baterii {start} %"] if start else []) + ([f"nabití do {eta} min"] if eta else [])
+    return "Čekám na " + " nebo ".join(wanted)
+
+
+def _follow_battery(data, config, house_w, watts_per_amp, start_w, ongoing):
+    """One amp at a time: up while the battery still charges, down once it discharges too much."""
+    if data.battery_w is None:
+        return EVPlan("solar", "Chybí výkon domácí baterie", amps=0)
+    ceiling = min(config["solar_max_a"],
+                  floor((config["inverter_limit_w"] - config.get("eps_reserve_w", 0) - house_w) / watts_per_amp))
+    if ceiling < MIN_A:
+        return EVPlan("solar", "Na měniči není volný výkon", amps=0)
+    draining = data.battery_w < -config["ev_solar_discharge_w"]
+    if not ongoing:
+        if data.pv_w < start_w:
+            return EVPlan("solar", "FVE teď vyrábí málo", amps=0)
+        if draining:
+            return EVPlan("solar", "Domácí baterie se vybíjí", amps=0)
+        return EVPlan("solar", "Start podle domácí baterie", True, MIN_A)
+    current = MIN_A if data.current_a is None else int(data.current_a)
+    amps, reason = current, "Proud drží domácí baterie"
+    if draining:
+        if current > MIN_A:
+            # The battery needs a moment to answer the previous step.
+            if data.settled_s >= 10:
+                amps, reason = current - 1, "Ubírám, domácí baterie se vybíjí"
+        elif not config.get("ev_solar_soc_stop"):
+            return EVPlan("solar", "Domácí baterie se vybíjí", amps=0)
+    elif data.battery_w > config.get("ev_solar_charge_w", 0):
+        amps, reason = current + 1, "Baterie se nabíjí, přidávám"
+    return EVPlan("solar", reason, True, max(MIN_A, min(amps, ceiling)))
+
+
 def plan_solar(data: EVInput, config: dict) -> EVPlan:
     if None in (data.pv_w, data.eps_w, data.ev_w, data.source_solar):
         return EVPlan("solar", "Chybí platná měření FVE, EPS nebo zdroje", amps=0)
     if data.session is None:
         return EVPlan("solar", "Stav nabíjecí relace není dostupný", amps=0)
     ongoing_solar = data.session and data.source_solar
+    blocked = battery_block(data, config, ongoing_solar)
+    if blocked:
+        return EVPlan("solar", blocked, amps=0)
 
     house_w = max(0, data.eps_w - data.ev_w) if data.source_solar else data.eps_w
     available_w = min(data.pv_w - house_w - config["pv_reserve_w"],
@@ -75,6 +165,8 @@ def plan_solar(data: EVInput, config: dict) -> EVPlan:
     minimum = MIN_A * watts_per_amp
     if not ongoing_solar:
         minimum += config["ev_solar_start_reserve_w"]
+    if follows_battery(config):
+        return _follow_battery(data, config, house_w, watts_per_amp, minimum, ongoing_solar)
     if available_w < minimum:
         return EVPlan("solar", "Nedostatek FV přebytku", amps=0, available_w=available_w)
     amps = min(config["solar_max_a"], floor(available_w / watts_per_amp))

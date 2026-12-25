@@ -5,8 +5,10 @@ from time import monotonic
 
 from homeassistant.exceptions import HomeAssistantError
 
+from .const import notify_targets
 
-PROFILES = {"manual": "Manuál", "solar": "Povolit Solár", "night": "Povolit NT"}
+
+PROFILES = {"manual": "Manuál", "solar": "Povolit SOLAR", "night": "Povolit NT"}
 ACTION_LIFETIME = 600
 CONFIRMATIONS = {"manual": "Manuál nastaven.", "solar": "Solár povolen.", "night": "NT povolen."}
 
@@ -78,7 +80,10 @@ class WallboxNotifications:
             await self._send(CONFIRMATIONS[profile])
 
     async def _send(self, message, *, choices=()):
-        _, _, service = self.controller.config["ev_notify_service"].partition(".")
+        for phone in notify_targets(self.controller.config["ev_notify_service"]):
+            await self._send_to(phone.partition(".")[2], message, choices)
+
+    async def _send_to(self, service, message, choices):
         if not service.startswith("mobile_app_") or not self.hass.services.has_service("notify", service):
             return
         data = {"url": "/smart-energy", "clickAction": "/smart-energy"}

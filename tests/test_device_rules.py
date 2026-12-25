@@ -53,3 +53,8 @@ def test_only_supported_rules_are_saved():
     assert not valid_device_rules({"sentences": [{"action": "manual"}]})
     assert not valid_device_rules({"override": "maybe"})
     assert not valid_device_rules({"extra": 1})
+
+def test_thermostat_settings_are_validated():
+    rule = {"action": "on", "source": "solar", "when": [], "mode": "heat", "preset": "eco", "target": 55}
+    assert valid_device_rules({"sentences": [rule]})
+    assert not valid_device_rules({"sentences": [{**rule, "target": 500}]})

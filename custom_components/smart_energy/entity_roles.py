@@ -22,7 +22,8 @@ ROLE_QUANTITIES = {
                      "battery_charge_today", "battery_discharge_today"), "energy"),
     "eps_voltage": "voltage",
     "inverter_temperature": "temperature",
-    "current": "setpoint", "eta": "duration", "soc": "percent", "ev_soc": "percent",
+    "current": "setpoint", "battery_charge_current": "setpoint", "eta": "duration", "soc": "percent", "ev_soc": "percent",
+    "ev_target_soc": "percent",
 }
 
 

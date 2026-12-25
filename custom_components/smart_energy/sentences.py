@@ -5,12 +5,16 @@ Home Assistant imports; the controller supplies measured facts and entity states
 """
 
 from dataclasses import dataclass, field
+
 from math import isfinite
+
 from re import fullmatch
+
+from .const import valid_notify_targets
 
 # These name how HEM treats the appliance; only notifications may stand next to them.
 ALONE = {"monitor", "manual", "protection"}
-NUMBERS = {"surplus", "pv", "eps", "grid", "forecast", "soc", "invtemp", "car", "temp", "running", "power"}
+NUMBERS = {"surplus", "pv", "eps", "grid", "forecast", "soc", "eta", "invtemp", "car", "temp", "running", "power"}
 CHOICES = {
     "tariff": {"low", "high"}, "inverter": {"normal", "warning", "fault"}, "ats": {"solar", "grid"},
     "charger": {"connected", "disconnected"}, "climate": {"on", "off"}, "boiler": {"heating", "idle"},
@@ -18,7 +22,7 @@ CHOICES = {
 }
 OPERATORS = {"ge", "le", "gt", "lt", "eq", "ne"}
 SOURCES = {"solar", "low", "solar_low", "high", "any"}
-UNTIL = {"conditions", "minutes", "time", "car", "temp", "tariff_end", "sunset"}
+UNTIL = {"conditions", "minutes", "time", "car", "temp", "soc", "tariff_end", "sunset"}
 MISSING = {None, "", "unknown", "unavailable"}
 
 
@@ -54,11 +58,17 @@ def valid_sentences(rules):
                 and type(rule.get("paused", False)) is bool
                 and type(rule.get("hold", 0)) is int and 0 <= rule.get("hold", 0) <= 1440):
             return False
+        # What a thermostat should be set to while the rule heats.
+        if any(not (isinstance(rule.get(key, ""), str) and len(rule.get(key, "")) <= 50) for key in ("mode", "preset")):
+            return False
+        heat_to = rule.get("target")
+        if heat_to is not None and not (type(heat_to) in (int, float) and 5 <= heat_to <= 95):
+            return False
         after = rule.get("after_w", 0)
         if type(after) is not int or not 0 <= after <= 100000:
             return False
         target = rule.get("to", "")
-        if not (isinstance(target, str) and (not target or fullmatch(r"notify\.mobile_app_[a-z0-9_]+", target))):
+        if not (isinstance(target, str) and len(target) <= 512 and valid_notify_targets(target)):
             return False
         text = rule.get("text")
         repeat = rule.get("repeat", 0)
@@ -73,7 +83,7 @@ def valid_sentences(rules):
             return False
         if until == "time" and not _clock(value):
             return False
-        if until in {"minutes", "car", "temp"} and (_number(value) is None or _number(value) <= 0):
+        if until in {"minutes", "car", "temp", "soc"} and (_number(value) is None or _number(value) <= 0):
             return False
         when = rule.get("when", [])
         if not isinstance(when, list) or len(when) > 12 or not all(_valid_condition(item) for item in when):
@@ -205,7 +215,7 @@ class SentenceMemory:
                     del self.active[index]
                     if done:
                         self.latched.add(index)
-                        if rule.get("until") in {"car", "temp"}:
+                        if rule.get("until") in {"car", "temp", "soc"}:
                             self.reached.add(index)
                 elif (rule["action"] == "notify" and rule.get("repeat")
                       and clock - self.active[index] >= rule["repeat"] * 60):
@@ -226,7 +236,7 @@ class SentenceMemory:
             return started is not None and clock - started >= _number(value) * 60
         if until == "time":
             return local.strftime("%H:%M") == value
-        if until in {"car", "temp"}:
+        if until in {"car", "temp", "soc"}:
             current = facts.get(until)
             return current is not None and current >= _number(value)
         if until == "tariff_end":
