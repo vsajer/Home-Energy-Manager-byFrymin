@@ -83,7 +83,11 @@ function control(parent, label, model, key, options = {}) {
   return element;
 }
 
-// Icons offered for an appliance, each with words to find it by (written without accents).
+// Accents and doubled letters do not matter when searching, so "satelit" finds "satellite".
+const plain = (value) => value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/(\D)\1+/g, "$1");
+const iconChoice = (icon, text) => ({ icon: "mdi:" + icon, text, find: plain(text) });
+
+// Icons offered first for an appliance, each with Czech words to find it by (written without accents).
 const iconChoices = `washing-machine pracka prani|tumble-dryer susicka pradlo|dishwasher mycka nadobi|iron zehlicka
 coffee-maker kavovar kava|kettle konvice voda|toaster topinkovac|microwave mikrovlnka|stove trouba sporak varna|pot-steam hrnec varic
 fridge lednice chladnicka|fridge-bottom mrazak|blender mixer|grill gril|
@@ -113,35 +117,66 @@ fountain fontana jezirko|snowflake-melt rozmrazovani|fishbowl akvarium|baby-carr
 bicycle-electric elektrokolo|scooter-electric kolobezka|motorbike-electric motorka|elevator vytah|medical-bag zdravotni pristroj
 lightning-bolt energie|meter-electric elektromer|transmission-tower sit distribuce|home-battery baterie domu
 desk-lamp stolni lampa|floor-lamp stojaci lampa|ceiling-light stropni svetlo|chandelier lustr|wall-sconce nastenne svetlo
-light-switch vypinac`
-  .split(/[|\n]/).filter(Boolean).map((line) => line.split(" ")).map(([icon, ...words]) => ({ icon: "mdi:" + icon, text: icon + " " + words.join(" ") }));
+light-switch vypinac|satellite-uplink satelit parabola prijimac|satellite-variant satelit druzice`
+  .split(/[|\n]/).filter(Boolean).map((line) => line.split(" ")).map(([icon, ...words]) => iconChoice(icon, icon + " " + words.join(" ")));
 
-// The list opens with the field and narrows as you type; any other MDI name can still be written.
+// Home Assistant serves the names and keywords of all its icons; they are read once, when first needed.
+let haIcons;
+const loadHaIcons = () => haIcons ??= fetch("/static/mdi/iconList.json")
+  .then((response) => response.ok ? response.json() : [])
+  .then((list) => list.map(({ name, keywords }) => iconChoice(name, [name, ...(keywords ?? [])].join(" "))))
+  .catch(() => []);
+
+// The list opens with the field and narrows as you type; more icons are added as you scroll.
 function iconPicker(element) {
   const row = element.closest("label");
   const column = create("div", { className: "form-field-suggestions" });
   const list = create("div", { className: "icon-choices", hidden: true });
-  const show = () => {
-    const query = element.value.trim().toLowerCase().replace(/^mdi:/, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    const chosen = iconChoices.some((item) => item.icon === element.value.trim());
-    list.replaceChildren(...iconChoices.filter((item) => chosen || item.text.includes(query)).map((item) => {
-      const choice = create("button", { type: "button", className: "icon-choice", title: item.text });
-      choice.setAttribute("aria-label", item.text);
-      choice.setAttribute("aria-pressed", String(item.icon === element.value.trim()));
-      choice.append(Object.assign(document.createElement("ha-icon"), { icon: item.icon }));
-      choice.firstChild.setAttribute("icon", item.icon);
-      // The field keeps the focus, so the list does not close under the pointer.
-      choice.addEventListener("mousedown", (event) => event.preventDefault());
-      choice.addEventListener("click", () => {
-        element.value = item.icon;
-        element.dispatchEvent(new Event("input", { bubbles: true }));
-        element.dispatchEvent(new Event("change", { bubbles: true }));
-        list.hidden = true;
-      });
-      return choice;
-    }));
-    list.hidden = false;
+  let all = iconChoices;
+  let matches = [];
+  let shown = 0;
+  const choiceFor = (item) => {
+    const choice = create("button", { type: "button", className: "icon-choice", title: item.text });
+    choice.setAttribute("aria-label", item.text);
+    choice.setAttribute("aria-pressed", String(item.icon === element.value.trim()));
+    choice.append(Object.assign(document.createElement("ha-icon"), { icon: item.icon }));
+    choice.firstChild.setAttribute("icon", item.icon);
+    // The field keeps the focus, so the list does not close under the pointer.
+    choice.addEventListener("mousedown", (event) => event.preventDefault());
+    choice.addEventListener("click", () => {
+      element.value = item.icon;
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+      element.dispatchEvent(new Event("change", { bubbles: true }));
+      list.hidden = true;
+    });
+    return choice;
   };
+  // Thousands of buttons at once would freeze the page.
+  const more = () => {
+    list.append(...matches.slice(shown, shown + 200).map(choiceFor));
+    shown += 200;
+  };
+  const show = () => {
+    const value = element.value.trim();
+    const query = plain(value.replace(/^mdi:/i, ""));
+    const chosen = all.some((item) => item.icon === value);
+    matches = all.filter((item) => chosen || item.find.includes(query));
+    shown = 0;
+    list.replaceChildren();
+    list.hidden = false;
+    list.scrollTop = 0;
+    more();
+  };
+  list.addEventListener("scroll", () => {
+    if (shown < matches.length && list.scrollTop + list.clientHeight > list.scrollHeight - 80) more();
+  });
+  element.addEventListener("focus", async () => {
+    const extra = await loadHaIcons();
+    if (all !== iconChoices || !extra.length) return;
+    const known = new Set(iconChoices.map((item) => item.icon));
+    all = [...iconChoices, ...extra.filter((item) => !known.has(item.icon))];
+    if (!list.hidden) show();
+  });
   element.placeholder = "Vyber ikonu nebo napiš mdi:…";
   for (const type of ["focus", "click", "input"]) element.addEventListener(type, show);
   element.addEventListener("blur", () => { list.hidden = true; });
@@ -967,7 +1002,7 @@ export class ApplianceEditor {
     const phases = create("div", { className: "appliance-phases" });
     phases.append(create("h4", { textContent: "Text stavu podle příkonu" }),
       create("p", { className: "hint", textContent: "Zobrazí se stav s nejvyšší mezí, kterou naměřený příkon dosáhl. Potřebuje senzor příkonu." }),
-      this.stateTemplates(), this.phaseList, button("+ Přidat stav", () => {
+      this.phaseList, button("+ Přidat stav", () => {
         if (this.model.power_states.length >= 10) return;
         this.model.power_states.push({ above: 10, label: "" });
         this.drawPhases();
@@ -1104,27 +1139,6 @@ export class ApplianceEditor {
     control(fields, "Když má stav", this.model, "alert_state", { initial: "on", maxLength: 40 });
     control(fields, "Věta (např. Plná nádobka)", this.model, "alert_text", { maxLength: 60 });
     return box;
-  }
-
-  // Ready-made texts by power draw; only the states change, the rules stay as they are.
-  stateTemplates() {
-    const fields = create("div", { className: "form-grid" });
-    const picker = { value: "" };
-    const select = control(fields, "Hotový vzor", picker, "value", { choices: { "": "Vyber spotřebič" } });
-    for (const group of new Set(Object.values(applianceTypes).map((item) => item.group))) {
-      const options = create("optgroup", { label: group });
-      for (const [key, item] of Object.entries(applianceTypes)) {
-        if (item.group === group && item.states.length) options.append(new Option(item.label, key));
-      }
-      if (options.children.length) select.append(options);
-    }
-    select.addEventListener("input", () => {
-      if (!applianceTypes[select.value]) return;
-      this.model.power_states = typeSettings(select.value).power_states;
-      select.value = "";
-      this.drawPhases();
-    });
-    return fields;
   }
 
   drawPhases() {

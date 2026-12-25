@@ -1,7 +1,7 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.6.1";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.6.2";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.6.1";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.6.2";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -218,7 +218,7 @@ const layout = `
     .icon-color-choices button { width:28px; height:28px; padding:0; border-radius:50%; cursor:pointer; color:inherit; font-size:10px;
       border:2px solid transparent; background:var(--swatch, var(--energy-surface)); box-shadow:0 0 0 1px var(--energy-line); }
     .icon-color-choices button[aria-pressed=true] { border-color:var(--energy-surface); box-shadow:0 0 0 3px var(--energy-accent); }
-    .icon-choices { grid-column:2; display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; max-height:160px; overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--energy-line) transparent; }
+    .icon-choices { grid-column:2; display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; max-height:260px; overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--energy-line) transparent; }
     .icon-choices[hidden], .text-choices[hidden] { display:none; }
     .text-choices { grid-column:2; display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; max-height:140px; overflow-y:auto; }
     .text-choices button { padding:5px 10px; color:inherit; font:inherit; font-size:12px; cursor:pointer;

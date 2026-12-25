@@ -5,7 +5,7 @@ from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.const import Platform
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.start import async_at_started
 
@@ -113,14 +113,24 @@ async def async_setup_entry(hass, entry):
     )
     entry.async_on_unload(partial(frontend.async_remove_panel, hass, PANEL_PATH))
     entry.async_on_unload(async_at_started(hass, controller.start))
+
+    # Home Assistant stops without unloading entries, and the counters are otherwise saved once a minute.
+    async def save_counters(_event):
+        await _flush(controller)
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, save_counters))
     return True
+
+
+async def _flush(controller):
+    await controller.audit.flush()
+    await controller.statistics.flush()
+    await controller.history.flush()
 
 
 async def async_unload_entry(hass, entry):
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
     await entry.runtime_data.stop()
-    await entry.runtime_data.audit.flush()
-    await entry.runtime_data.statistics.flush()
-    await entry.runtime_data.history.flush()
+    await _flush(entry.runtime_data)
     return True

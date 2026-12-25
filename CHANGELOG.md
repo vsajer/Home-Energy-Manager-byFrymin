@@ -1,5 +1,14 @@
 # Změny
 
+## 2.6.2
+
+**Spotřebiče**
+- Výběr ikony nabízí **všechny ikony Home Assistantu**. Nahoře zůstávají ikony pro spotřebiče s českými názvy, další se načítají při posouvání.
+- Stavy podle příkonu se vyplní samy po výběru **Typu spotřebiče**. Samostatný seznam „Hotový vzor“ zmizel.
+
+**Opraveno**
+- Restart nebo vypnutí Home Assistantu už neubere počitadlům energie a běhu poslední minutu.
+
 ## 2.6.1
 
 **Nové**
