@@ -36,6 +36,10 @@ Na záložce **Bojler** přiřaď termostat nebo relé spirály.
 
 Ohřev má stejná pevná pravidla jako auto: **SOLAR** ohřívá z přebytku, **NT** v nízkém tarifu, obě mohou běžet zároveň. **ON** ohřívá hned, **OFF** ohřev vypne. Dokud nezvolíš SOLAR nebo NT, HEM bojler podle přebytku ani tarifu neřídí.
 
+### Záloha a obnova
+
+Na záložce **Solární systém** v bloku **Záloha a obnova** stáhneš nastavení HEM do souboru JSON: přiřazené entity, pravidla, spotřebiče a počítadla. Obnova současné nastavení přepíše a nechá **Řízení HEM** vypnuté. Počítadla se nikdy nesníží. Soubor obsahuje názvy tvých entit, nesdílej ho veřejně.
+
 ## 4. Spotřebiče
 
 ![Seznam spotřebičů](images/spotrebice.jpg)
@@ -44,6 +48,9 @@ Klepni na **Přidat spotřebič**, vyber ovládací entitu a typ a zkontroluj pr
 
 - **Název a místnost** jde vybrat z Home Assistantu, **ikonu** ze seznamu s hledáním.
 - V sekci **Ikona a stavy podle příkonu** nastavíš rozsvícení, barvu ikony a texty stavu (například od 100 W „Čerpá“).
+- **Odhadovaný příkon bez měřiče:** když spotřebič elektroměr nemá, HEM po dobu sepnutí počítá zadané watty a vytvoří senzor energie pro panel Energie.
+- **Motohodiny a cykly** si zapneš u spotřebiče; stav se drží i po restartu a má vlastní senzor.
+- **Varování:** vyber entitu, stav a text, který se ukáže u ikony (například „Plná nádobka“).
 
 ## 5. Zapnutí řízení
 

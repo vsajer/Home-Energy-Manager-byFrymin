@@ -49,6 +49,9 @@ class EnergyStatistics:
             return value if updated_today else None
         return round(max(0, value - meter["base"]), 3)
 
+    def total_kwh(self, identifier):
+        return round(self.records.get(identifier, {}).get("total_wh", 0) / 1000, 3)
+
     def record(self, identifier, now, watts, drawing, *, daily_meter=None):
         day = now.date().isoformat()
         row = self.records.setdefault(identifier, {})
@@ -72,6 +75,8 @@ class EnergyStatistics:
             row["timed"] = True
         if valid and watts is not None and prev_watts is not None:
             row["wh"] += (prev_watts + watts) / 2 * seconds_today / 3600
+            # Never reset: the running total behind the entity of an estimated appliance.
+            row["total_wh"] = row.get("total_wh", 0) + (prev_watts + watts) / 2 * elapsed / 3600
         if valid and prev_drawing:
             row["seconds"] += seconds_today
 

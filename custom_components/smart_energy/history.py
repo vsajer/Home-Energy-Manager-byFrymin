@@ -8,6 +8,7 @@ from .const import DOMAIN
 
 CATEGORIES = {"ev": ("solar", "nt", "vt", "away"), "boiler": ("solar", "nt", "vt")}
 MAX_INTERVAL_SECONDS = 20
+CYCLE_MIN_SECONDS = 60
 CHARGING_MIN_W = 50
 # Share of the energy measured at the wall that ends up in the car battery.
 CHARGING_EFFICIENCY = 0.9
@@ -30,6 +31,14 @@ def source_category(source_solar, tariff_low, has_tariff):
     if tariff_low is None:
         return None
     return "nt" if tariff_low else "vt"
+
+
+def counts_hours(automation):
+    """Operating hours are counted only where they were turned on or a service limit needs them."""
+    source = automation.get("hours_source")
+    if automation.get("hours"):
+        return False
+    return source in ("on", "power") or (source != "off" and bool(automation.get("service_hours")))
 
 
 class EnergyHistory:
@@ -125,6 +134,30 @@ class EnergyHistory:
             if 0 < elapsed <= MAX_INTERVAL_SECONDS:
                 totals[entity] = totals.get(entity, 0) + elapsed
         return totals.get(entity, 0)
+
+    def hours(self, entity, offset=0):
+        """Operating hours of an appliance since the offset it was last reset at, in seconds."""
+        return round(max(0, self.data.get("runtime", {}).get(entity, 0) - offset) / 3600, 2)
+
+    def cycle(self, entity, now, watts, above, pause):
+        """Count the runs of an appliance; breaks shorter than the pause belong to the same run."""
+        row = self.data.setdefault("cycles", {}).setdefault(
+            entity, {"count": 0, "start": None, "quiet": None, "counted": False})
+        stamp = now.timestamp()
+        if watts is None:
+            return row["count"]
+        if watts > above:
+            row["quiet"] = None
+            row["start"] = stamp if row["start"] is None else row["start"]
+            # A short spike, such as switching the socket on, is not a run.
+            if not row["counted"] and stamp - row["start"] >= CYCLE_MIN_SECONDS:
+                row["count"] += 1
+                row["counted"] = True
+        elif row["start"] is not None:
+            row["quiet"] = stamp if row["quiet"] is None else row["quiet"]
+            if not row["counted"] or stamp - row["quiet"] >= pause:
+                row.update(start=None, quiet=None, counted=False)
+        return row["count"]
 
     def capacity(self):
         return round(median(self.data["estimates"]), 1) if self.data["estimates"] else None

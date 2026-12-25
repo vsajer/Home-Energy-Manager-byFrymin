@@ -1,4 +1,4 @@
-import { describeRule } from "./appliance-editor.js?v=2.5.0";
+import { describeRule } from "./appliance-editor.js?v=2.6.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -628,7 +628,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.5.0" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.6.0" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -1129,7 +1129,7 @@ class SmartEnergyCard extends HTMLElement {
     holder.style.cssText = "position:fixed; width:0; height:0; overflow:hidden";
     this.detail = holder;
     try {
-      await import("./energy-panel.js?v=2.5.0");
+      await import("./energy-panel.js?v=2.6.0");
       const panel = document.createElement("smart-energy-panel");
       panel.route = { path: "/" };
       panel.narrow = window.matchMedia("(max-width: 870px)").matches;
@@ -1385,6 +1385,13 @@ export function applianceProgram(config, states, watts) {
 }
 
 // "79 → 55 %": what the assigned thermostat measures and aims at.
+// The sentence of the appliance warning while its entity is in the watched state.
+export function applianceAlert(config, states) {
+  const state = config?.alert_entity && states[config.alert_entity];
+  if (!state || String(state.state).toLowerCase() !== String(config.alert_state || "on").toLowerCase()) return "";
+  return config.alert_text || "Varování";
+}
+
 export function thermostatReading(config, states) {
   const state = config?.thermostat && states[config.thermostat];
   if (!state || state.state === "unavailable") return "";
@@ -1397,6 +1404,7 @@ export function thermostatReading(config, states) {
 }
 
 function appliancePhase(entry) {
+  if (entry.alert) return [entry.alert];
   if (entry.program) return [entry.program];
   if (entry.device?.on === false) return ["Vypnuto"];
   if (entry.device?.on == null && entry.device) return ["Nedostupné"];
@@ -1564,6 +1572,9 @@ class SmartEnergyAppliances extends HTMLElement {
         .tile[data-rest] .demand, .tile[data-rest] .used, .tile[data-rest] .run { color:#8d96a2; }
         .tile[data-rest] .emblem { color:#8d96a2; }
         .emblem::after { content:""; position:absolute; pointer-events:none; opacity:0; }
+        .emblem .warning { display:none; position:absolute; top:-7px; right:-7px; --mdc-icon-size:18px; color:#ffb020; }
+        .tile[data-alert] .emblem .warning { display:block; }
+        .tile[data-alert] .phase { color:#ffb020; }
         [data-motion="spin"] .emblem::after, [data-motion="wash"] .emblem::after {
           opacity:.95; border:1.5px dashed var(--glyph); inset:3px; border-radius:50%;
           animation:drum 1s linear infinite; }
@@ -1667,11 +1678,13 @@ class SmartEnergyAppliances extends HTMLElement {
         indicator: device.indicator ?? { active: Boolean(device.on), glow: Boolean(device.on) },
         watts: device.measured_w ?? device.last_measured_w, stats: device.statistics, sensor: device.power_sensor,
         meterStatus: device.meter_status, age: device.power_age_s, reading: thermostatReading(config, states),
+        alert: applianceAlert(config, states),
       });
     }
     // A dashboard card may show only some appliances.
     const { entities: chosen = [], hide = [], activeOnly = false, sort = "" } = this.filter ?? {};
-    const resting = (entry) => !entry.indicator.active || ["Připraveno", "Vypnuto", "Klid"].includes(appliancePhase(entry)[0]);
+    const resting = (entry) => !entry.alert
+      && (!entry.indicator.active || ["Připraveno", "Vypnuto", "Klid"].includes(appliancePhase(entry)[0]));
     for (let index = entries.length - 1; index >= 0; index -= 1) {
       if (chosen.length && !chosen.includes(entries[index].id) || hide.includes(entries[index].id)) entries.splice(index, 1);
     }
@@ -1723,10 +1736,11 @@ class SmartEnergyAppliances extends HTMLElement {
       button.toggleAttribute("data-rest", status === "Připraveno" || status === "Vypnuto");
       button.toggleAttribute("data-fading", glow && !entry.indicator.active);
       button.style.setProperty("--glyph", entry.look[1]);
+      button.toggleAttribute("data-alert", Boolean(entry.alert));
       icon.setAttribute("icon", entry.look[0]);
       demand.toggleAttribute("data-stale", stale);
       button.toggleAttribute("data-drawing", !stale && entry.watts > 5);
-      demand.textContent = (stale && Number.isFinite(entry.watts) ? "~ " : "") + watts;
+      demand.textContent = (stale && Number.isFinite(entry.watts) ? "~ " : entry.device?.estimated ? "≈ " : "") + watts;
     }
     if (this.dialog.open) this.updateDetailState(this.entries.get(this.openId));
   }
@@ -1741,7 +1755,10 @@ class SmartEnergyAppliances extends HTMLElement {
     emblem.className = "emblem";
     const icon = document.createElement("ha-icon");
     icon.setAttribute("aria-hidden", "true");
-    emblem.append(icon);
+    const warning = document.createElement("ha-icon");
+    warning.className = "warning";
+    warning.setAttribute("icon", "mdi:alert");
+    emblem.append(icon, warning);
     const demand = document.createElement("span");
     demand.className = "demand";
     const phase = document.createElement("span");

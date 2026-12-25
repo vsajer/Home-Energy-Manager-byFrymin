@@ -1,5 +1,26 @@
 # Změny
 
+## 2.6.0
+
+**Záloha a obnova**
+- V **Nastavení → Solární systém** stáhneš celé nastavení HEM do souboru JSON a zase ho obnovíš. Po obnově zůstane **Aktivní řízení HEM** vypnuté.
+
+**Spotřebiče**
+- **Virtuální spotřeba:** spotřebiči bez elektroměru zadáš odhadovaný příkon. HEM z něj počítá energii a vytvoří senzor pro panel Energie.
+- **Motohodiny** si zapneš u spotřebiče, kde je chceš, a volitelně **počítání cyklů** (praní, mytí). Obojí má vlastní senzor v Home Assistantu.
+- **Varování** u spotřebiče podle entity, například plná nádobka odvlhčovače.
+- **Hotové vzory** stavů podle příkonu, asi 150 ikon a víc barev.
+
+**Ostatní**
+- Tlačítka **ON / SOLAR / NT / OFF** auta a bojleru jsou nad pravidly v samostatném rámečku.
+- Popisky počitadel energie ukazují dnešní hodnotu i stav počitadla.
+
+**Opraveno**
+- Formulář plánu nabíjení mohl vyvolat chybu při otevření detailu pravidel.
+- Vybraná ikona se někdy zobrazila prázdná.
+
+**Po aktualizaci** restartuj Home Assistant a obnov stránku.
+
 ## 2.5.0
 
 **Plán nabíjení auta**

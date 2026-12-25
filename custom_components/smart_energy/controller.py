@@ -19,7 +19,7 @@ from .charge_plan import advance as advance_plan, holds as plan_holds, new_plan,
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, notify_targets
 from .departure import plan_departure
 from .device_rules import decide, fixed_decision
-from .history import CHARGING_MIN_W, source_category
+from .history import CHARGING_MIN_W, source_category, counts_hours
 from .entity_roles import quantity_value, vehicle_climate_active
 from .indicator import Indicator
 from .manual import manual_service
@@ -1536,6 +1536,11 @@ class EnergyController:
                 else:
                     meter_status = "fresh"
                     measured = last_w
+            # A switch without a meter: the entered power counts for as long as it is on.
+            estimate = 0 if meter else automation.get("estimate_w", 0)
+            if estimate and on is not None:
+                measured = last_w = estimate if on else 0
+                power_age, meter_status = 0, "fresh"
             outlets.append(Outlet(**item, on=on, age=age, measured_w=measured,
                                   last_measured_w=last_w, power_age_s=power_age, meter_status=meter_status,
                                   start_blocked=blocked,
@@ -2103,11 +2108,17 @@ class EnergyController:
 
         # What is shown and counted is the plug itself, also when HEM steers its thermostat.
         plugged = {item.entity: self._plug_on(item) for item in outlets}
-        runtimes = {}
+        runtimes, cycles = {}, {}
         if self.history:
             stamp = dt_util.utcnow()
             for item in outlets:
                 config = item.automation or {}
+                if config.get("cycles"):
+                    cycles[item.entity] = self.history.cycle(
+                        item.entity, stamp, 0 if plugged[item.entity] is False else item.measured_w,
+                        config.get("cycle_w", 10), config.get("cycle_pause_min", 5) * 60)
+                if not counts_hours(config):
+                    continue
                 watts = item.measured_w if item.measured_w is not None else item.last_measured_w
                 active = (watts is not None and watts > config.get("hours_w", 10)
                           if config.get("hours_source") == "power" else plugged[item.entity] is True)
@@ -2120,11 +2131,13 @@ class EnergyController:
             "outlets": [{
                 "entity": item.entity, "watts": item.watts,
                 "power_sensor": item.power_sensor, "measured_w": item.measured_w,
+                "estimated": bool(not item.power_sensor and (item.automation or {}).get("estimate_w")),
                 "automation": ({key: value for key, value in item.automation.items() if key != "rules"}
                                if item.automation else None),
                 "linked_boiler": item.entity == self.entities["boiler"],
                 "rule_reason": self._appliance_runs[item.entity].reason if item.entity in self._appliance_runs else "",
                 "runtime_s": runtimes.get(item.entity),
+                "cycles": cycles.get(item.entity),
                 "rule_index": self._appliance_runs[item.entity].winner if item.entity in self._appliance_runs else None,
                 "remaining_s": self._appliance_remaining(item.entity, now),
                 "last_measured_w": item.last_measured_w, "power_age_s": round(item.power_age_s) if item.power_age_s is not None else None,

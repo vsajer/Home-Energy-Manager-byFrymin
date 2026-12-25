@@ -1,11 +1,11 @@
 """Expose the decisions as dashboard and automation inputs."""
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import UnitOfEnergy
+from homeassistant.const import UnitOfEnergy, UnitOfTime
 from homeassistant.core import callback
 
 from .const import DOMAIN, SHORT_NAME
-from .history import CATEGORIES
+from .history import CATEGORIES, counts_hours
 
 DEVICE_NAMES = {"ev": "EV Charging", "boiler": "Water Heater"}
 CATEGORY_NAMES = {"solar": "Solar", "nt": "Low Tariff", "vt": "High Tariff", "away": "Away"}
@@ -21,6 +21,38 @@ async def async_setup_entry(hass, entry, async_add_entities):
         CapacitySensor(entry),
         BatteryEtaSensor(entry),
     ])
+
+    controller = entry.runtime_data
+    added = set()
+
+    @callback
+    def add_appliances():
+        # Appliances are added while HEM runs, so their entities appear without a restart.
+        new = []
+        for item in controller.outlet_settings:
+            wanted = []
+            if controller.history is not None and counts_hours(item.get("automation") or {}):
+                wanted.append(HoursSensor)
+            if controller.history is not None and (item.get("automation") or {}).get("cycles"):
+                wanted.append(CyclesSensor)
+            if controller.statistics is not None and estimated(controller, item):
+                wanted.append(EstimatedEnergySensor)
+            for kind in wanted:
+                if (kind, item["entity"]) not in added:
+                    added.add((kind, item["entity"]))
+                    new.append(kind(entry, item["entity"]))
+        if new:
+            async_add_entities(new)
+
+    controller.listeners.append(add_appliances)
+    entry.async_on_unload(lambda: controller.listeners.remove(add_appliances))
+    add_appliances()
+
+
+def estimated(controller, item):
+    """True for an appliance whose consumption HEM works out from the entered power."""
+    return bool((item.get("automation") or {}).get("estimate_w") and not item.get("power_sensor")
+                and item["entity"] != controller.entities["boiler"])
 
 
 class DecisionSensor(SensorEntity):
@@ -88,6 +120,84 @@ class EnergySensor(HistorySensor):
     @property
     def native_value(self):
         return self.controller.history.total_kwh(self.device, self.category)
+
+
+class ApplianceSensor(HistorySensor):
+    """One value of one appliance, named after it."""
+
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+
+    def __init__(self, entry, appliance):
+        super().__init__(entry, f"{self.suffix}_{appliance.replace('.', '_')}", "")
+        self.appliance = appliance
+        self.entity_id = f"sensor.{DOMAIN}_{appliance.partition('.')[2]}_{self.suffix}"
+
+    @property
+    def name(self):
+        item = self._item()
+        state = self.hass.states.get(self.appliance)
+        label = ((item or {}).get("automation") or {}).get("name") or (state.name if state else self.appliance)
+        return f"{SHORT_NAME} {label} {self.title}"
+
+    def _item(self):
+        return next((item for item in self.controller.outlet_settings if item["entity"] == self.appliance), None)
+
+    @property
+    def available(self):
+        return self._item() is not None
+
+
+class HoursSensor(ApplianceSensor):
+    """Operating hours, as counted for the service reminder."""
+
+    suffix, title = "hours", "Operating Hours"
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.HOURS
+    _attr_icon = "mdi:timer-outline"
+
+    @property
+    def available(self):
+        item = self._item()
+        return item is not None and counts_hours(item.get("automation") or {})
+
+    @property
+    def native_value(self):
+        automation = (self._item() or {}).get("automation") or {}
+        return self.controller.history.hours(self.appliance, automation.get("hours_offset", 0))
+
+
+class CyclesSensor(ApplianceSensor):
+    """Finished and running cycles, such as washes of a washing machine."""
+
+    suffix, title = "cycles", "Cycles"
+    _attr_icon = "mdi:counter"
+
+    @property
+    def available(self):
+        return bool(((self._item() or {}).get("automation") or {}).get("cycles"))
+
+    @property
+    def native_value(self):
+        automation = (self._item() or {}).get("automation") or {}
+        total = self.controller.history.data.get("cycles", {}).get(self.appliance, {}).get("count", 0)
+        return max(0, total - automation.get("cycles_offset", 0))
+
+
+class EstimatedEnergySensor(ApplianceSensor):
+    """kWh of an appliance without a meter, counted from its entered power."""
+
+    suffix, title = "energy", "Energy"
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+
+    @property
+    def available(self):
+        item = self._item()
+        return item is not None and estimated(self.controller, item)
+
+    @property
+    def native_value(self):
+        return self.controller.statistics.total_kwh(self.appliance)
 
 
 class CapacitySensor(HistorySensor):

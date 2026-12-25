@@ -96,8 +96,25 @@ printer tiskarna|printer-3d 3d tisk|router-wireless router wifi sit|server serve
 lamp lampa svetlo|lightbulb zarovka svetlo|led-strip-variant led pasek|outdoor-lamp venkovni svetlo|string-lights vanoce retez
 power-socket-eu zasuvka|power-plug zastrcka|car-electric auto elektromobil|ev-station wallbox nabijecka|
 battery-charging nabijecka baterie|tools naradi dilna|air-filter kompresor filtr|garage garaz|gate brana|
-paw mazlicek pes kocka|bed postel loznice|sofa obyvak|home dum`
-  .split(/[|\n]/).map((line) => line.split(" ")).map(([icon, ...words]) => ({ icon: "mdi:" + icon, text: icon + " " + words.join(" ") }));
+paw mazlicek pes kocka|bed postel loznice|sofa obyvak|home dum
+coffee kava hrnek|coffee-maker-outline kavovar|rice ryzovar|french-fries fritovaci hrnec friteza|toaster-oven mini trouba
+countertop linka kuchyne|snowflake mrazak mraz|ice-cream zmrzlinovac|bread-slice pekarna chleb|pot-mix multicooker robot
+food-steak susicka masa gril|cup-water vydejnik vody|kettle-steam parni hrnec
+thermostat termostat|thermometer teplomer|home-thermometer teplota domu|fire ohen kotel|solar-power solar fve|solar-panel panel
+wind-turbine vetrnik|weather-windy vitr|window-open-variant okno|blinds zaluzie|roller-shade rolety|curtains zavesy|door-open dvere
+garage-open garazova vrata|dresser skrin|broom uklid|hanger vesak satna|vacuum-outline tycovy vysavac|spray-bottle cistic
+toilet toaleta wc|water voda|razor-double-edge holici strojek|mirror zrcadlo
+cellphone telefon mobil|tablet tablet|gamepad-variant herni konzole|controller ovladac|headphones sluchatka|radio radio
+projector projektor|television-box set top box|monitor obrazovka|camera fotoaparat|watch hodinky|quadcopter dron
+doorbell-video zvonek|alarm-light alarm majak|smoke-detector hlasic koure|shield-home zabezpeceni|lock zamek
+saw-blade pila|screwdriver sroubovak|hammer kladivo|hand-saw pilka|car-wash myti auta wapka tlakovy cistic|gauge kompresor tlak
+flower kvetina|tree strom zahrada|pine-tree vanocni stromek|greenhouse sklenik|grass travnik|mower-bag sekacka|water-well studna
+fountain fontana jezirko|snowflake-melt rozmrazovani|fishbowl akvarium|baby-carriage kocarek dite|cradle postylka
+bicycle-electric elektrokolo|scooter-electric kolobezka|motorbike-electric motorka|elevator vytah|medical-bag zdravotni pristroj
+lightning-bolt energie|meter-electric elektromer|transmission-tower sit distribuce|home-battery baterie domu
+desk-lamp stolni lampa|floor-lamp stojaci lampa|ceiling-light stropni svetlo|chandelier lustr|wall-sconce nastenne svetlo
+light-switch vypinac`
+  .split(/[|\n]/).filter(Boolean).map((line) => line.split(" ")).map(([icon, ...words]) => ({ icon: "mdi:" + icon, text: icon + " " + words.join(" ") }));
 
 // The list opens with the field and narrows as you type; any other MDI name can still be written.
 function iconPicker(element) {
@@ -161,8 +178,12 @@ export function textPicker(element, choices) {
 }
 
 // The colour of the icon while the appliance runs; a resting one stays grey.
-const iconColors = [["", "Automaticky"], ["#a1c8f4", "Modrá"], ["#6fe3d6", "Tyrkysová"], ["#8fe388", "Zelená"],
-  ["#ffdd33", "Žlutá"], ["#ffaa55", "Oranžová"], ["#ff7a7a", "Červená"], ["#f59ac8", "Růžová"], ["#c4a7ff", "Fialová"], ["#ffffff", "Bílá"]];
+const iconColors = [["", "Automaticky"],
+  ["#5b8cff", "Tmavě modrá"], ["#a1c8f4", "Modrá"], ["#4fd0ff", "Azurová"], ["#6fe3d6", "Tyrkysová"], ["#b6f5cf", "Mátová"],
+  ["#8fe388", "Zelená"], ["#4cc764", "Tmavě zelená"], ["#c6f04d", "Limetková"], ["#ffdd33", "Žlutá"], ["#ffc233", "Jantarová"],
+  ["#ffaa55", "Oranžová"], ["#ff9b85", "Korálová"], ["#ff7a7a", "Červená"], ["#e5484d", "Tmavě červená"], ["#f59ac8", "Růžová"],
+  ["#e56bdf", "Purpurová"], ["#c4a7ff", "Fialová"], ["#9b8cff", "Levandulová"], ["#c99a6b", "Hnědá"], ["#ead9b5", "Béžová"],
+  ["#9aa4ad", "Šedá"], ["#ffffff", "Bílá"]];
 
 function colorPicker(model) {
   const row = create("div", { className: "icon-color" });
@@ -369,7 +390,7 @@ export const applianceTypes = {
   heating: type("Topení a klima", "Přímotop", /primotop|topen|heating|radiator/, "radiator", 1500, "first",
     [[100, "Topí"]], [solar(1500, [season("winter")])]),
   dehumidifier: type("Topení a klima", "Odvlhčovač", /odvlh|dehumid/, "air-humidifier-off", 500, "normal",
-    [[50, "Odvlhčuje"]], [solar(500, [{ kind: "soc", op: "ge", value: 60 }], { until: "minutes", until_value: 60 })]),
+    [[10, "Fouká"], [100, "Odvlhčuje"]], [solar(500, [{ kind: "soc", op: "ge", value: 60 }], { until: "minutes", until_value: 60 })]),
   humidifier: type("Topení a klima", "Zvlhčovač", /zvlhc|humidif/, "air-humidifier", 50, "normal",
     [[10, "Zvlhčuje"]], manual()),
   fan: type("Topení a klima", "Ventilátor", /ventil|\bfan\b/, "fan", 60, "normal", [[5, "Fouká"]], manual()),
@@ -909,6 +930,9 @@ export class ApplianceEditor {
     this.entityIds = Object.keys(this.getStates()).sort();
     this.settings.replaceChildren();
     const identity = this.group(this.settings, "Zařízení a měření");
+    control(identity, "Odhadovaný příkon bez měřiče (W, 0 nepočítat)", this.model, "estimate_w",
+      { type: "number", max: 20000, initial: 0 }).parentElement.title =
+      "Spotřebič jen se spínačem: HEM počítá spotřebu po dobu sepnutí a vytvoří entitu kWh pro panel Energie.";
     for (const [label, key, options] of [
       ["Vlastní název", "name"], ["Místnost", "room"], ["Ikona MDI", "icon"],
       ["Energie dnes · entita", "energy", { entities: this.entityIds, maxLength: 255 }],
@@ -920,19 +944,20 @@ export class ApplianceEditor {
       if (key === "name" || key === "room") textPicker(field, () => this.haChoices?.()[key] ?? []);
     }
     this.hoursFields(identity);
+    this.cycleFields(identity);
     control(identity, "Servis po (h, 0 bez oznámení)", this.model, "service_hours",
       { type: "number", max: 1000000, initial: 0 });
     this.phaseList = create("div", { className: "appliance-phase-list" });
     const phases = create("div", { className: "appliance-phases" });
     phases.append(create("h4", { textContent: "Text stavu podle příkonu" }),
       create("p", { className: "hint", textContent: "Zobrazí se stav s nejvyšší mezí, kterou naměřený příkon dosáhl. Potřebuje senzor příkonu." }),
-      this.phaseList, button("+ Přidat stav", () => {
+      this.stateTemplates(), this.phaseList, button("+ Přidat stav", () => {
         if (this.model.power_states.length >= 10) return;
         this.model.power_states.push({ above: 10, label: "" });
         this.drawPhases();
       }));
     // The texts by power draw share one fold with the lighting of the icon.
-    this.form.querySelector(".phase-slot").replaceChildren(colorPicker(this.model), phases);
+    this.form.querySelector(".phase-slot").replaceChildren(colorPicker(this.model), this.alertFields(), phases);
     this.drawPhases();
     // A program entity names the phases itself; without one they come from the measured power.
     const rows = [...identity.children];
@@ -948,7 +973,7 @@ export class ApplianceEditor {
     // Only name, room and icon stay in sight; the rarely used rest is folded away.
     const more = create("details", { className: "fold appliance-more" });
     const rest = create("div", { className: identity.className });
-    rest.append(...[...identity.children].slice(3));
+    rest.append(...[...identity.children].slice(4));
     more.append(create("summary", { textContent: "Další nastavení" }), rest);
     identity.parentElement.append(more);
     const limits = this.group(this.settings, "Blokace a limity");
@@ -1007,15 +1032,44 @@ export class ApplianceEditor {
     return fields;
   }
 
+  // Washes and other runs; counted, and published as an entity, only where turned on.
+  cycleFields(parent) {
+    const picker = { value: this.model.cycles ? "on" : "off" };
+    const source = control(parent, "Počítat cykly (praní, mytí…)", picker, "value", { choices: { off: "ne", on: "ano" } });
+    const limit = control(parent, "Cyklus běží od (W)", this.model, "cycle_w", { type: "number", max: 100000, initial: 10 });
+    const pause = control(parent, "Cyklus končí po klidu (min)", this.model, "cycle_pause_min",
+      { type: "number", max: 240, initial: 5 });
+    const total = () => this.getCycles?.() ?? 0;
+    const count = () => Math.max(0, total() - (this.model.cycles_offset ?? 0));
+    const text = create("span", { textContent: "Napočítáno cyklů: " + count() });
+    const row = create("div", { className: "form-row" });
+    row.append(text, button("Vynulovat", () => {
+      this.model.cycles_offset = total();
+      text.textContent = "Napočítáno cyklů: 0";
+    }));
+    parent.append(row);
+    const show = () => {
+      limit.parentElement.hidden = pause.parentElement.hidden = row.hidden = source.value !== "on";
+    };
+    source.addEventListener("input", () => {
+      this.model.cycles = source.value === "on";
+      show();
+    });
+    show();
+  }
+
   // HEM counts the operating hours itself; an already assigned sensor stays editable.
   hoursFields(parent) {
     if (this.model.hours) control(parent, "Motohodiny · entita", this.model, "hours", { entities: this.entityIds, maxLength: 255 });
     const source = control(parent, "Motohodiny počítat", this.model, "hours_source",
-      { choices: { on: "když je sepnutý", power: "když odběr přesáhne" }, initial: "on" });
+      { choices: { off: "nepočítat", on: "když je sepnutý", power: "když odběr přesáhne" },
+        initial: this.model.service_hours ? "on" : "off" });
     const limit = control(parent, "Odběr nad (W)", this.model, "hours_w", { type: "number", max: 100000, initial: 10 });
-    const show = () => { limit.parentElement.hidden = source.value !== "power"; };
+    const show = () => {
+      limit.parentElement.hidden = source.value !== "power";
+      row.hidden = source.value === "off";
+    };
     source.addEventListener("input", show);
-    show();
     const total = () => this.getRuntime?.() ?? 0;
     const text = create("span");
     const write = () => {
@@ -1025,6 +1079,41 @@ export class ApplianceEditor {
     const row = create("div", { className: "form-row" });
     row.append(text, button("Vynulovat", () => { this.model.hours_offset = Math.round(total()); write(); }));
     parent.append(row);
+    show();
+  }
+
+  // A warning the appliance reports itself, such as a full water tank.
+  alertFields() {
+    const box = create("div", { className: "appliance-alert" });
+    const fields = create("div", { className: "form-grid" });
+    box.append(create("h4", { textContent: "Varování" }),
+      create("p", { className: "hint", textContent: "Když entita přejde do zadaného stavu, na ikoně se ukáže výstraha a tvoje věta." }),
+      fields);
+    control(fields, "Entita varování", this.model, "alert_entity", { entities: this.entityIds, maxLength: 255 });
+    control(fields, "Když má stav", this.model, "alert_state", { initial: "on", maxLength: 40 });
+    control(fields, "Věta (např. Plná nádobka)", this.model, "alert_text", { maxLength: 60 });
+    return box;
+  }
+
+  // Ready-made texts by power draw; only the states change, the rules stay as they are.
+  stateTemplates() {
+    const fields = create("div", { className: "form-grid" });
+    const picker = { value: "" };
+    const select = control(fields, "Hotový vzor", picker, "value", { choices: { "": "Vyber spotřebič" } });
+    for (const group of new Set(Object.values(applianceTypes).map((item) => item.group))) {
+      const options = create("optgroup", { label: group });
+      for (const [key, item] of Object.entries(applianceTypes)) {
+        if (item.group === group && item.states.length) options.append(new Option(item.label, key));
+      }
+      if (options.children.length) select.append(options);
+    }
+    select.addEventListener("input", () => {
+      if (!applianceTypes[select.value]) return;
+      this.model.power_states = typeSettings(select.value).power_states;
+      select.value = "";
+      this.drawPhases();
+    });
+    return fields;
   }
 
   drawPhases() {

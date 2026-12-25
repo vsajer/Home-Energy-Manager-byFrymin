@@ -1,5 +1,7 @@
 """Administrator-only settings actions for the HEM panel."""
 
+from datetime import datetime, timezone
+
 try:
     import probatio as vol
 except ImportError:
@@ -12,10 +14,11 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dis
 from homeassistant.helpers import entity_registry as er
 
 from .device_rules import DEVICES, valid_device_rules
+from .backup import export, merge_counters, parse
 from .changes import changed
 from .const import (
     CONTROL_DEFAULTS, CONTROL_RANGES, DEVICE_CONTROLS, DOMAIN, ENTITY_DOMAINS, INDICATOR_OUTLET_RANGES, OPTIONAL_ENTITIES,
-    OUTLET_DEFAULTS, OUTLET_RANGES, valid_control_limits,
+    OUTLET_DEFAULTS, OUTLET_RANGES, VERSION, valid_control_limits,
 )
 from .entity_roles import QUANTITIES, ROLE_QUANTITIES, quantity_spec, unit_factor
 from .outlets import discoverable, NON_OUTLET_METERS, valid_outlet_meter
@@ -58,6 +61,19 @@ def async_register_commands(hass):
     websocket_api.async_register_command(hass, subscribe_audit)
     websocket_api.async_register_command(hass, write_mode)
     websocket_api.async_register_command(hass, write_departure)
+    websocket_api.async_register_command(hass, export_backup)
+    websocket_api.async_register_command(hass, import_backup)
+
+
+def _check_controls(settings):
+    if not valid_control_limits(CONTROLS_SCHEMA(settings)):
+        raise ValueError
+
+
+def _check_outlet(entity, settings):
+    settings = OUTLET_SCHEMA(settings)
+    if "automation" in settings:
+        validate_automation(settings["automation"], entity)
 
 
 def _loaded_entry(hass, connection, msg):
@@ -529,3 +545,46 @@ async def manual_appliance(hass, connection, msg):
         connection.send_error(msg["id"], "blocked", str(err))
         return
     connection.send_result(msg["id"])
+
+
+@callback
+@websocket_api.require_admin
+@websocket_api.websocket_command({"type": "smart_energy/backup/export", vol.Required("entry_id"): str})
+def export_backup(hass, connection, msg):
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    controller = entry.runtime_data
+    connection.send_result(msg["id"], export(
+        entry.data, entry.options, controller.statistics.records, controller.history.data,
+        VERSION, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/backup/import", vol.Required("entry_id"): str, vol.Required("backup"): dict,
+})
+@websocket_api.async_response
+async def import_backup(hass, connection, msg):
+    """Replace the setup with a backup and reload; management stays off."""
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    controller = entry.runtime_data
+    async with controller.action_lock:
+        if entry.state is not ConfigEntryState.LOADED or entry.runtime_data is not controller:
+            connection.send_error(msg["id"], "conflict", "Integrace se právě načítá. Zkus to znovu.")
+            return
+        if controller.departure:
+            connection.send_error(msg["id"], "blocked", "Nejprve ukonči přípravu vozidla.")
+            return
+        try:
+            data, options = parse(msg["backup"], _check_controls, _check_outlet)
+        except ValueError as err:
+            connection.send_error(msg["id"], "invalid_format", str(err))
+            return
+        # Unloading flushes both stores, so the merged counters are written before the reload.
+        merge_counters(msg["backup"], controller.statistics.records, controller.history.data)
+        hass.config_entries.async_update_entry(entry, data={**entry.data, **data}, options=options)
+        controller.apply_outlets(options["outlets"])
+        controller.audit.record("settings", "backup_restore", details={"created": str(msg["backup"].get("created"))[:40]})
+    connection.send_result(msg["id"])
+    hass.config_entries.async_schedule_reload(entry.entry_id)

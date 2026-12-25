@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from hem.history import EnergyHistory, source_category
+from hem.history import EnergyHistory, counts_hours, source_category
 
 START = datetime(2026, 5, 1, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -82,3 +82,43 @@ def test_runtime_counts_only_working_intervals():
     assert history.runtime("switch.a", at(10), False) == 10
     assert history.runtime("switch.a", at(20), True) == 10
     assert history.runtime("switch.a", at(100), True) == 10  # a gap is not counted
+
+def test_operating_hours_count_from_the_last_reset():
+    history = EnergyHistory(None, "test")
+    history.data["runtime"] = {"switch.pool": 5400}
+    assert history.hours("switch.pool") == 1.5
+    assert history.hours("switch.pool", 3600) == 0.5
+    assert history.hours("switch.pool", 9000) == 0
+    assert history.hours("switch.unknown") == 0
+
+
+def test_operating_hours_are_opt_in():
+    assert not counts_hours({})
+    assert counts_hours({"hours_source": "on"})
+    assert counts_hours({"service_hours": 100})
+    assert not counts_hours({"hours_source": "off", "service_hours": 100})
+    assert not counts_hours({"hours_source": "on", "hours": "sensor.pump_hours"})
+
+
+def test_a_break_inside_a_wash_is_one_cycle():
+    history = EnergyHistory(None, "test")
+    start = datetime(2026, 5, 1, 12, 0, tzinfo=timezone.utc)
+    def at(seconds, watts):
+        return history.cycle("switch.washer", start + timedelta(seconds=seconds), watts, 10, 300)
+    assert at(0, 2000) == 0
+    assert at(60, 200) == 1
+    assert at(120, 3) == 1
+    assert at(300, 500) == 1
+    assert at(600, 2) == 1
+    assert at(900, 2) == 1
+    assert at(1000, 900) == 1
+    assert at(1070, 900) == 2
+    assert at(1100, None) == 2
+
+
+def test_a_short_spike_is_not_a_cycle():
+    history = EnergyHistory(None, "test")
+    start = datetime(2026, 5, 1, 12, 0, tzinfo=timezone.utc)
+    history.cycle("switch.washer", start, 50, 10, 300)
+    history.cycle("switch.washer", start + timedelta(seconds=10), 0, 10, 300)
+    assert history.cycle("switch.washer", start + timedelta(seconds=200), 50, 10, 300) == 0

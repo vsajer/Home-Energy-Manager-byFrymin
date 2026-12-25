@@ -75,3 +75,12 @@ def test_daily_counter_is_taken_as_it_is():
     # A counter seen to drop restarts by itself.
     assert stats.meter_today("pv", tomorrow, "sensor.pv", 0.1, True, False) == 0.1
     assert stats.meter_today("pv", tomorrow, "sensor.pv", 0.4, False, False) is None
+
+
+def test_total_keeps_growing_over_midnight():
+    stats = make_statistics()
+    late = START.replace(hour=23, minute=59, second=55)
+    stats.record("switch.pool", late, 720, True)
+    stats.record("switch.pool", late + timedelta(seconds=10), 720, True)
+    assert stats.total_kwh("switch.pool") == 0.002
+    assert stats.total_kwh("switch.unknown") == 0
