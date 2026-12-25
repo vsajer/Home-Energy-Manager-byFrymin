@@ -1,5 +1,11 @@
 # Změny
 
+## 2.6.3
+
+**Karty na nástěnce**
+- Ve schématu je pod **Sítí** aktuální tarif **NT / VT** a čas přepnutí (potřebuje nastavený HDO rozvrh).
+- **Zdroj wallboxu** ukáže místo „Neověřený“ například „Síť · NT · odhad“, když ATS nemá zpětnou vazbu a na výstupu EPS není napětí. Automatika dál čeká na potvrzenou polohu.
+
 ## 2.6.2
 
 **Spotřebiče**

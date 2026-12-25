@@ -1,4 +1,4 @@
-import { describeRule } from "./appliance-editor.js?v=2.6.2";
+import { describeRule } from "./appliance-editor.js?v=2.6.3";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -275,6 +275,9 @@ class SmartEnergySolar extends HTMLElement {
       .inverter .inverter-status:empty, .inverter .inverter-alarm:empty { display:none; }
       .pv { --x:19%; --y:16%; --tone:#c6f497; }
       .grid { --x:81%; --y:16%; }
+      .node .tariff-now { color:#ffd38b; font-weight:650; white-space:nowrap; }
+      .node .tariff-now[data-low] { color:#c6f497; }
+      .node .tariff-now:empty { display:none; }
       .battery { --x:19%; --y:84%; --tone:#aff1ad; }
       .inverter { --x:50%; --y:50%; --tone:#94dbff; }
       .ats { --x:81%; --y:50%; --tone:#ffd38b; }
@@ -327,7 +330,7 @@ class SmartEnergySolar extends HTMLElement {
         <div class="node pv">${gauge("pv", "mdi:solar-power-variant")}
           <span class="name">FVE</span><strong data-field="pv"></strong><small data-field="pv-today"></small><small data-field="pv-forecast"></small></div>
         <div class="node grid">${gauge("grid", "mdi:transmission-tower")}
-          <span class="name">Síť</span><strong data-field="grid"></strong><small data-field="grid-detail"></small></div>
+          <span class="name">Síť</span><strong data-field="grid"></strong><small data-field="grid-detail"></small><small class="tariff-now" data-field="tariff"></small></div>
         <div class="node inverter"><ha-icon icon="mdi:solar-power" aria-hidden="true"></ha-icon>
           <span class="name">Měnič</span><small class="inverter-status" data-field="inverter-status"></small>
           <small class="inverter-alarm" data-field="inverter-alarm"></small></div>
@@ -426,9 +429,9 @@ class SmartEnergySolar extends HTMLElement {
     relay.dataset.state = data.grid_relay_on === true ? "closed" : data.grid_relay_on === false ? "open" : "unknown";
     relay.setAttribute("aria-label", "Relé GRID: " + { closed:"sepnuté", open:"rozepnuté", unknown:"stav neznámý" }[relay.dataset.state]);
     const { eps_w: eps, eps_limit_w: limit, pv_w: pv, battery_power_w: battery, grid_power_w: grid,
-      house_bypass_w: bypass, eps_voltage_v: voltage } = data;
+      house_bypass_w: bypass } = data;
     const position = data.ats_house_source ?? (data.ats_confirmed ? data.actual_source : null);
-    const inferredGrid = !position && data.ats_has_relay === true && Number.isFinite(voltage) && voltage >= 0 && voltage < 10;
+    const inferredGrid = gridByVoltage(data);
     const fromGrid = position === "síť" || inferredGrid;
     const fromInverter = position === "FVE" || (!data.ats_has_relay && data.actual_source === "FVE" && !position);
     const houseWatts = fromGrid ? bypass : fromInverter ? eps : null;
@@ -505,7 +508,9 @@ class SmartEnergySolar extends HTMLElement {
     root.querySelector(".card").toggleAttribute("data-warning", warning);
     inverter.querySelector(".inverter-status").title = data.inverter_status || alarmLabel;
     inverter.querySelector(".inverter-alarm").title = alarmInfo;
+    root.querySelector(".tariff-now").toggleAttribute("data-low", data.tariff_low === true);
     updateFields(root, {
+      tariff: tariffText(data),
       wallbox: power(data.ev_w), boiler: power(boiler?.boiler_w), other: power(otherWatts),
       monitored: power(monitoredWatts), "monitored-today": today(monitoredToday, true),
       "wallbox-today": today(data.statistics?.today_kwh, data.statistics?.estimated),
@@ -539,6 +544,21 @@ class SmartEnergySolar extends HTMLElement {
         ? (eps > limit ? "Překročen limit EPS" : "") : "",
     });
   }
+}
+
+// With no confirmed ATS position, a dead EPS output still means the house is on the grid.
+function gridByVoltage(data) {
+  const voltage = data.eps_voltage_v;
+  return data.ats_has_relay === true && !data.ats_house_source && !data.ats_confirmed
+    && Number.isFinite(voltage) && voltage >= 0 && voltage < 10;
+}
+
+// "NT do 04:11": the tariff now and when it switches; without an HDO schedule only the tariff.
+function tariffText(data) {
+  if (typeof data.tariff_low !== "boolean") return "";
+  const until = data.tariff_plan?.low === data.tariff_low ? data.tariff_plan.until : null;
+  return (data.tariff_low ? "NT" : "VT") + (until
+    ? " do " + new Date(until * 1000).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" }) : "");
 }
 
 class SmartEnergyVehicle extends HTMLElement {
@@ -628,7 +648,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.6.2" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.6.3" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -721,8 +741,12 @@ class SmartEnergyVehicle extends HTMLElement {
     const connected = data.vehicle_connected === true;
     const charging = connected && data.vehicle_charging === true;
     const drawing = connected && (data.ev_w > 0 || (charging && !Number.isFinite(data.ev_w)));
-    const source = data.wallbox_source_confirmed === false ? null :
+    // Shown only: the automation still waits for a confirmed position before it charges.
+    const guessed = gridByVoltage(data);
+    const source = guessed ? "síť" : data.wallbox_source_confirmed === false ? null :
       data.ats_house_source ?? (data.ats_confirmed || data.ats_has_relay === false ? data.actual_source : null);
+    root.querySelector('[data-field="source"]').title = guessed
+      ? "Poloha ATS není potvrzená, síť je odhad podle napětí na výstupu EPS. Automatika proto nabíjení neřídí." : "";
     const garage = root.querySelector(".garage");
     garage.toggleAttribute("data-connected", connected);
     garage.toggleAttribute("data-drawing", drawing);
@@ -819,7 +843,9 @@ class SmartEnergyVehicle extends HTMLElement {
       eta: reached ? "Cíl dosažen" : eta === null ? "—" : "≈ " + display(eta, "min") + " · do "
         + new Date(Date.now() + eta * 60000).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" }),
       amps: lastReading(data.current_setpoint_a, data.current_setpoint_a_last, (value) => display(value, "A")),
-      source: source === "FVE" ? "Měnič / EPS" : source === "síť" ? "Síť" : "Neověřený",
+      source: source === "FVE" ? "Měnič / EPS" : source !== "síť" ? "Neověřený"
+        : ["Síť", typeof data.tariff_low === "boolean" && (data.tariff_low ? "NT" : "VT"), guessed && "odhad"]
+          .filter(Boolean).join(" · "),
       today: energy(data.statistics?.today_kwh, data.statistics?.estimated),
       "charge-time": duration(data.statistics?.today_s),
       night: plan?.state === "expired" ? "Rozvrh neplatí" : need === null ? ""
@@ -1129,7 +1155,7 @@ class SmartEnergyCard extends HTMLElement {
     holder.style.cssText = "position:fixed; width:0; height:0; overflow:hidden";
     this.detail = holder;
     try {
-      await import("./energy-panel.js?v=2.6.2");
+      await import("./energy-panel.js?v=2.6.3");
       const panel = document.createElement("smart-energy-panel");
       panel.route = { path: "/" };
       panel.narrow = window.matchMedia("(max-width: 870px)").matches;

@@ -1222,6 +1222,7 @@ class EnergyController:
         self._warn_tariff(tariff_warning)
         self._publish("ev", {
             "tariff_plan": None if tariff_found is None else {**tariff_found, "state": tariff_warning},
+            "tariff_low": self._flag("tariff"),
             "vehicle_night_w": self.config["night_a"] * GRID_VOLTAGE_V * self.config["phases"],
             "charge_plan": None if self._charge_plan is None else {
                 key: self._charge_plan[key] for key in ("start", "stop_s", "stop_kwh", "done")
