@@ -618,6 +618,8 @@ class EnergyController:
         self._tariff_warned = level
 
     async def _send_tariff_notice(self, message, target):
+        if not target.startswith("media_player."):
+            message = f"{message}\n{dt_util.as_local(dt_util.utcnow()).strftime('%H:%M')}"
         try:
             async with asyncio.timeout(8):
                 await send_notice(self.hass, target, "Tarif HDO", message,

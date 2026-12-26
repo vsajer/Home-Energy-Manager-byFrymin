@@ -34,19 +34,19 @@ class WallboxNotifications:
 
     def _car(self):
         soc = self.controller._last_wallbox_readings.get("ev_soc")
-        return "" if soc is None else f" Auto má {round(soc)} %, cíl {round(self.controller.target_soc())} %."
+        return [] if soc is None else [f"auto {round(soc)} %, cíl {round(self.controller.target_soc())} %"]
 
     def _finished(self, key, verb):
         """How long it took and what the car took, when HEM saw it start."""
         started = self._started.pop(key, None)
         if started is None:
-            return ""
+            return []
         since, energy = started
-        text = f" {verb} {length(monotonic() - since)}"
+        parts = [f"{verb} {length(monotonic() - since)}"]
         now = self._energy()
         if None not in (energy, now) and now - energy >= 0.05:
-            text += f", nabito {amount(now - energy)} kWh"
-        return text + "."
+            parts.append(f"nabito {amount(now - energy)} kWh")
+        return parts
 
     async def update(self, *, connected, charging, preparing, protection, mode):
         config = self.controller.config
@@ -72,29 +72,28 @@ class WallboxNotifications:
                     self._actions[action] = (profile, now + ACTION_LIFETIME, (plug.entity_id, plug.last_changed), config["ev_notify_service"])
                     choices.append({"action": action, "title": label, "authenticationRequired": True})
             selected = {"solar": "SOLAR", "night": "NT", "departure": "Předehřev", "waiting": "Čeká", "manual": "ON"}
-            await self._send(f"Auto připojeno v {_clock()}. Režim: {selected.get(mode, 'Čeká')}.{self._car()}",
-                             choices=choices)
+            await self._send(f"Auto připojeno. Režim: {selected.get(mode, 'Čeká')}.", self._car(), choices=choices)
         for key, started, ended, verb in (
-            ("session", "Nabíjení auta začalo", "Nabíjení auta skončilo", "Trvalo"),
-            ("preheat", "Příprava vozidla začala", "Příprava vozidla skončila", "Trvala"),
+            ("session", "Nabíjení auta začalo.", "Nabíjení auta skončilo.", "trvalo"),
+            ("preheat", "Příprava vozidla začala.", "Příprava vozidla skončila.", "trvala"),
         ):
             value = states[key]
             if previous.get(key) is None or value is None or value == previous[key]:
                 continue
-            took = "" if value else self._finished(key, verb)
+            details = [] if value else self._finished(key, verb)
             if not config[f"ev_notify_{key}"]:
                 continue
-            if value:
-                source = {True: " z FVE", False: " ze sítě"}.get(self.controller.source_solar(), "")
-                text = f"{started} v {_clock()}{source if key == 'session' else ''}."
-            else:
-                text = f"{ended} v {_clock()}.{took}"
-            await self._send(text + (self._car() if key == "session" else ""))
+            if key == "session":
+                source = {True: "z FVE", False: "ze sítě"}.get(self.controller.source_solar())
+                if value and source:
+                    details.append(source)
+                details += self._car()
+            await self._send(started if value else ended, details)
         if protection and protection != previous.get("protection") and config["ev_notify_protection"]:
             now = monotonic()
             if now - self._last_notice.get(protection, float("-inf")) >= 60:
                 self._last_notice[protection] = now
-                await self._send(f"{protection} ({_clock()})")
+                await self._send(protection)
 
     async def handle_action(self, event):
         action = event.data.get("action")
@@ -119,9 +118,12 @@ class WallboxNotifications:
         else:
             await self._send(CONFIRMATIONS[profile])
 
-    async def _send(self, message, *, choices=()):
+    async def _send(self, message, details=(), *, choices=()):
+        figures = " · ".join([_clock(), *details])
         for output in notify_targets(self.controller.config["ev_notify_service"]):
-            await self._send_to(output, message, choices)
+            # A speaker reads the sentence only; figures belong on a screen.
+            text = message if output.startswith("media_player.") else f"{message}\n{figures}"
+            await self._send_to(output, text, choices)
 
     async def _send_to(self, target, message, choices):
         data = {"url": "/smart-energy", "clickAction": "/smart-energy"}

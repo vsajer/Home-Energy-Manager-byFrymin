@@ -1,5 +1,10 @@
 # Změny
 
+## 2.9.3
+
+**Upraveno**
+- Všechna oznámení HEM mají stejný druhý řádek: čas a k němu údaje, které k dané věci patří. Platí i pro potvrzení z tlačítek v oznámení a pro hlášení o rozvrhu nízkého tarifu.
+
 ## 2.9.2
 
 **Nové**
