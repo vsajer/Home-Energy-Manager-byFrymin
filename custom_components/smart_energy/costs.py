@@ -172,7 +172,7 @@ class EnergyCosts:
                 row[key] = row.get(key, 0) + value
         self._save_later(now)
 
-    def device(self, key, now, kwh, price, full=None):
+    def device(self, key, now, kwh, price, full=None, estimated=False):
         """Price what a device's kWh of today have grown by, and return the Kč it has cost today.
 
         `price` is Kč per kWh while the device is fed from the grid, 0 while it runs from the sun
@@ -189,6 +189,11 @@ class EnergyCosts:
             total.setdefault(key, 0)
             saved = self.data.setdefault("device_saved", {})
             saved.setdefault(key, 0)
+            # A device with its own meter is priced by that alone once it has spoken today.
+            if estimated and row.get("metered"):
+                return self.device_today(key, today)
+            if not estimated:
+                row["metered"] = True
             # What was there before the first look cannot be priced: nobody knows where it came from.
             seen = row.get("seen", kwh)
             # A figure that drops back to nothing has started over; a smaller dip is another meter

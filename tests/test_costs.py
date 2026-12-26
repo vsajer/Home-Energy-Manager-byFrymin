@@ -106,6 +106,11 @@ def test_cost_of_one_device():
     assert costs.device("tv", day, 2.0, 2.0, 4.0) == 2.0
     assert costs.device_today("tv", "2026-12-28", "saved") == 8.0
     assert costs.device_total("tv", "device_saved") == 8.0
+    # While a meter is silent, HEM's own estimate stands in; it must not read as a counter starting over.
+    costs.device("car", day, 2.0, 4.0, estimated=False)
+    costs.device("car", day, 4.0, 4.0, estimated=False)
+    costs.device("car", day, 0, 4.0, estimated=True)
+    assert costs.device("car", day, 4.0, 4.0, estimated=False) == 8.0
     costs.device("ev", now + timedelta(days=1), 0, 4.0)
     costs.device("ev", now + timedelta(days=1, hours=1), 1.0, 4.0)
     assert costs.device_total("ev") == 16.0

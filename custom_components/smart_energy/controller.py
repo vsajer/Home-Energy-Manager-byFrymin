@@ -773,8 +773,10 @@ class EnergyController:
             return None
         # From the inverter, only what it takes from the grid itself just then is paid for.
         share = self._grid_share if source_solar else 1
-        return self.costs.device(key, dt_util.now(), (statistics or {}).get("today_kwh"),
-                                 None if source_solar is None else price_now * share, price_now)
+        statistics = statistics or {}
+        return self.costs.device(key, dt_util.now(), statistics.get("today_kwh"),
+                                 None if source_solar is None else price_now * share, price_now,
+                                 statistics.get("estimated", True))
 
     def _device_saved(self, key):
         """The Kč the sun and the battery have saved a device today."""

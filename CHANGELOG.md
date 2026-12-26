@@ -1,5 +1,10 @@
 # Změny
 
+## 3.1.1
+
+**Opraveno**
+- U auta a bojleru s vlastním měřičem se po výpadku měřiče mohly stejné kWh ocenit podruhé, takže cena vyšla vyšší, než byla.
+
 ## 3.1.0
 
 **Cena u každé kWh**
