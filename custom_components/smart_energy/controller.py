@@ -1522,6 +1522,7 @@ class EnergyController:
         for item in self.outlet_settings:
             state = self.hass.states.get(item["entity"])
             on = None if state is None or state.state in {"unknown", "unavailable"} else state.state != "off"
+            plug_on = on  # what draws power, also when HEM steers a thermostat
             thermostat = thermostat_of(item.get("automation"))
             if thermostat:
                 # For HEM such an appliance is "on" while its thermostat aims at the surplus value.
@@ -1560,8 +1561,8 @@ class EnergyController:
                     measured = last_w
             # A switch without a meter: the entered power counts for as long as it is on.
             estimate = 0 if meter else automation.get("estimate_w", 0)
-            if estimate and on is not None:
-                measured = last_w = estimate if on else 0
+            if estimate and plug_on is not None:
+                measured = last_w = estimate if plug_on else 0
                 power_age, meter_status = 0, "fresh"
             outlets.append(Outlet(**item, on=on, age=age, measured_w=measured,
                                   last_measured_w=last_w, power_age_s=power_age, meter_status=meter_status,

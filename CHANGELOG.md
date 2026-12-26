@@ -1,5 +1,10 @@
 # Změny
 
+## 2.6.6
+
+**Opraveno**
+- Spotřebič bez měřiče řízený hygrostatem nebo termostatem počítá zadaný příkon podle toho, jestli jeho zásuvka běží, ne podle nastavené hodnoty.
+
 ## 2.6.5
 
 **Opraveno – regulátor (IN Grid relé bez snímače polohy)**
