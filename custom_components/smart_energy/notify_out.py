@@ -1,6 +1,17 @@
 """Deliver one notice to a phone, a notify service or entity, or speak it on a media player."""
 
 
+def length(seconds):
+    """A duration as people say it."""
+    minutes = round(seconds / 60)
+    return f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
+
+
+def amount(value):
+    """Energy in kWh with a decimal comma."""
+    return f"{value:.1f}".replace(".", ",") if value >= 1 else f"{value:.2f}".replace(".", ",")
+
+
 def _voice(hass):
     """The text-to-speech entity used for speakers, a Czech one first."""
     voices = sorted(hass.states.async_entity_ids("tts"))

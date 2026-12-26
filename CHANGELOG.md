@@ -1,5 +1,13 @@
 # Změny
 
+## 2.9.2
+
+**Nové**
+- Oznámení říkají víc: čas, u nabíjení auta délku, nabité kWh, stav a cíl baterie auta a zdroj; u spotřebičů čas, dnešní spotřebu a dobu běhu. Reproduktory čtou jen samotnou větu.
+
+**Opraveno**
+- Tlačítko ON u bojleru zapne ohřev hned. Dřív čekalo 5 minut na stabilní odběr; čeká jen po vypnutí kvůli přetížení.
+
 ## 2.9.1
 
 **Nové**

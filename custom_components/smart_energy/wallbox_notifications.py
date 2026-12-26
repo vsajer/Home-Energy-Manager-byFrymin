@@ -4,14 +4,19 @@ from secrets import token_urlsafe
 from time import monotonic
 
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
 from .const import notify_targets
-from .notify_out import send_notice
+from .notify_out import amount, length, send_notice
 
 
 PROFILES = {"solar": "Povolit SOLAR", "night": "Povolit NT"}
 ACTION_LIFETIME = 600
 CONFIRMATIONS = {"solar": "SOLAR povolen.", "night": "NT povolen."}
+
+
+def _clock():
+    return dt_util.as_local(dt_util.utcnow()).strftime("%H:%M")
 
 
 class WallboxNotifications:
@@ -21,6 +26,27 @@ class WallboxNotifications:
         self._previous = {}
         self._actions = {}
         self._last_notice = {}
+        self._started = {}  # what is running now: when it began and the car's energy counter then
+
+    def _energy(self):
+        statistics = self.controller.statistics
+        return statistics.total_kwh("ev") if statistics else None
+
+    def _car(self):
+        soc = self.controller._last_wallbox_readings.get("ev_soc")
+        return "" if soc is None else f" Auto má {round(soc)} %, cíl {round(self.controller.target_soc())} %."
+
+    def _finished(self, key, verb):
+        """How long it took and what the car took, when HEM saw it start."""
+        started = self._started.pop(key, None)
+        if started is None:
+            return ""
+        since, energy = started
+        text = f" {verb} {length(monotonic() - since)}"
+        now = self._energy()
+        if None not in (energy, now) and now - energy >= 0.05:
+            text += f", nabito {amount(now - energy)} kWh"
+        return text + "."
 
     async def update(self, *, connected, charging, preparing, protection, mode):
         config = self.controller.config
@@ -29,6 +55,9 @@ class WallboxNotifications:
         self._previous.update((key, value) for key, value in states.items() if value is not None)
         if connected is not True:
             self._actions.clear()
+        for key in ("session", "preheat"):
+            if previous.get(key) is False and states[key] is True:
+                self._started[key] = (monotonic(), self._energy())
         if not config["ev_notify_service"]:
             return
         if connected is True and previous.get("connected") is False and config["ev_notify_connected"]:
@@ -42,20 +71,30 @@ class WallboxNotifications:
                     action = f"HEM_{token}_{profile}"
                     self._actions[action] = (profile, now + ACTION_LIFETIME, (plug.entity_id, plug.last_changed), config["ev_notify_service"])
                     choices.append({"action": action, "title": label, "authenticationRequired": True})
-            selected = {"solar": "SOLAR", "night": "NT", "departure": "Předehřev", "waiting": "Čeká", "manual": "Manuál"}
-            await self._send(f"Auto připojeno. Režim: {selected.get(mode, 'Čeká')}.", choices=choices)
-        for key, started, ended in (
-            ("session", "Nabíjení auta začalo.", "Nabíjení auta skončilo."),
-            ("preheat", "Příprava vozidla začala.", "Příprava vozidla skončila."),
+            selected = {"solar": "SOLAR", "night": "NT", "departure": "Předehřev", "waiting": "Čeká", "manual": "ON"}
+            await self._send(f"Auto připojeno v {_clock()}. Režim: {selected.get(mode, 'Čeká')}.{self._car()}",
+                             choices=choices)
+        for key, started, ended, verb in (
+            ("session", "Nabíjení auta začalo", "Nabíjení auta skončilo", "Trvalo"),
+            ("preheat", "Příprava vozidla začala", "Příprava vozidla skončila", "Trvala"),
         ):
             value = states[key]
-            if config[f"ev_notify_{key}"] and previous.get(key) is not None and value is not None and value != previous[key]:
-                await self._send(started if value else ended)
+            if previous.get(key) is None or value is None or value == previous[key]:
+                continue
+            took = "" if value else self._finished(key, verb)
+            if not config[f"ev_notify_{key}"]:
+                continue
+            if value:
+                source = {True: " z FVE", False: " ze sítě"}.get(self.controller.source_solar(), "")
+                text = f"{started} v {_clock()}{source if key == 'session' else ''}."
+            else:
+                text = f"{ended} v {_clock()}.{took}"
+            await self._send(text + (self._car() if key == "session" else ""))
         if protection and protection != previous.get("protection") and config["ev_notify_protection"]:
             now = monotonic()
             if now - self._last_notice.get(protection, float("-inf")) >= 60:
                 self._last_notice[protection] = now
-                await self._send(protection)
+                await self._send(f"{protection} ({_clock()})")
 
     async def handle_action(self, event):
         action = event.data.get("action")

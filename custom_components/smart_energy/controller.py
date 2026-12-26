@@ -28,7 +28,7 @@ from .outlets import Outlet, OutletPlan, START_MARGIN_W, ranked_outlets, shed_ch
 from .appliance_rules import ApplianceRun, DOMAINS, conditions_hold, finite, matches, references
 from .thermostats import (boosted, command_calls, overload_hold, rule_command, target_call, thermostat_of,
                           window_of, window_open)
-from .notify_out import send_notice
+from .notify_out import amount, length, send_notice
 from .tariff import intervals as tariff_intervals, level as tariff_level, plan as tariff_plan
 from .sentences import SentenceMemory, sentence_references
 from .priority import PriorityScores, ranking_key
@@ -2170,7 +2170,21 @@ class EnergyController:
         for output in notify_targets(target or self.config["ev_notify_service"]):
             await self._send_appliance_notice(item, message, output)
 
+    def _notice_details(self, item):
+        """The time, and what the appliance took and how long it ran today."""
+        now = dt_util.as_local(dt_util.utcnow())
+        parts = [now.strftime("%H:%M")]
+        kwh, seconds = self.statistics.today(item.entity, now.date().isoformat()) if self.statistics else (None, None)
+        if kwh is not None and kwh >= 0.01:
+            parts.append(f"dnes {amount(kwh)} kWh")
+        if seconds is not None and seconds >= 60:
+            parts.append(f"běželo {length(seconds)}")
+        return " · ".join(parts)
+
     async def _send_appliance_notice(self, item, message, target):
+        if not target.startswith("media_player."):
+            # A speaker reads the sentence only; figures belong on a screen.
+            message = f"{message}\n{self._notice_details(item)}"
         try:
             async with asyncio.timeout(8):
                 await send_notice(self.hass, target, (item.automation or {}).get("name") or item.entity, message,
@@ -2636,6 +2650,8 @@ class EnergyController:
         elif mode == "off" and rule_block and rule_block["effect"] == "stop":
             self._restore_mode = None
             self._restore_cause = None
+        # A press of ON starts at once; only a stop for overload still waits for a calm load.
+        delay = 0 if forced and self._restore_cause != "overload" else self.config["boiler_resume_s"]
         ready_to_recover = (overload_w is not None and not overload
                             and overload_w + self.config["boiler_w"] <= limit
                             and (self._restore_cause != "overload" or overload_w <= self.config["boiler_resume_w"])
@@ -2668,7 +2684,7 @@ class EnergyController:
             reason = "Termostat zůstává vypnutý"
             if self._boiler_recovery_since is not None:
                 reason = f"Čekám na stabilní odběr po dobu {self.config['boiler_resume_s']} s"
-                if (control and now - self._boiler_recovery_since >= self.config["boiler_resume_s"]
+                if (control and now - self._boiler_recovery_since >= delay
                         and now - self._last_power_command >= 15):
                     state = self._state("boiler")
                     if self._restore_mode in state.attributes.get("hvac_modes", []):

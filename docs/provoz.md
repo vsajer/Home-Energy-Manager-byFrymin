@@ -29,6 +29,6 @@ V **Nastavení → Spotřebiče → Wallbox · teplota měniče** můžeš zapno
 
 Při připojeném vozidle lze povolit odběr na 10 až 60 minut, ihned nebo během následujících 24 hodin. HEM použije potvrzený zdroj, jehož rezerva pokryje odběr. Automatické nabíjení i příprava ze sítě vyžadují nízký tarif; tlačítko **ON** nabíjí hned a bez dostatku slunce bere ze sítě i ve vysokém tarifu. V **Nastavení → Spotřebiče → Wallbox** lze zapnout automatické otevření okna při startu klimatizace, pokud wallbox čeká nebo je pozastavený a relace ještě neběží. Klimatizaci spouští vozidlo. Vypnutá **Automatika wallboxu** zastaví automatické spouštění relace, přepínání ATS a automatickou přípravu vozidla.
 
-V **Nastavení → Notifikace** vyber telefon a události wallboxu. Tlačítka v oznámení o připojení platí deset minut pro stejné připojení kabelu. Volba režimu vyžaduje správce Home Assistantu a zapnuté řízení HEM.
+V **Nastavení → Notifikace** vyber telefon a události wallboxu. Oznámení obsahují čas a u konce nabíjení i délku a nabité kWh. Tlačítka v oznámení o připojení platí deset minut pro stejné připojení kabelu. Volba režimu vyžaduje správce Home Assistantu a zapnuté řízení HEM.
 
 Pro wallbox přiřaď dostupnost kabelu, relaci, setpoint A, výkon a stav. Pokud zařízení vrací vlastní stavy, vytvoř šablonový senzor se stavy plug-in zařízení `plugged_in`, `idle`, `sleep`, `waiting`, `paused`, `charging`, `charged` nebo `fault`.

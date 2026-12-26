@@ -49,6 +49,14 @@ class EnergyStatistics:
             return value if updated_today else None
         return round(max(0, value - meter["base"]), 3)
 
+    def today(self, identifier, day):
+        """Energy in kWh and running time that record() has collected on this day."""
+        row = self.records.get(identifier, {})
+        if row.get("day") != day:
+            return None, None
+        return (round(row["wh"] / 1000, 3) if row.get("metered") else None,
+                round(row["seconds"]) if row.get("timed") else None)
+
     def total_kwh(self, identifier):
         return round(self.records.get(identifier, {}).get("total_wh", 0) / 1000, 3)
 
