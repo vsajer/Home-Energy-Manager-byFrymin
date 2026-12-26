@@ -55,7 +55,7 @@ def _check_ev_capacity(controller, amps, session):
         raise ValueError("Připojení auta a stav nabíječky musí umožňovat nabíjení.")
     if not controller.wallbox_source_ready():
         raise ValueError("Čekám na dostupnou a ustálenou polohu zdroje.")
-    if not controller.source_solar():
+    if not controller.wallbox_source_solar():
         tariff = controller._flag("tariff")
         if tariff is not True:
             raise ValueError("Stav tarifu není potvrzený." if tariff is None else "Odběr ze sítě je možný v nízkém tarifu.")

@@ -72,6 +72,39 @@ def test_entity_conditions_and_references():
     assert set(sentence_references(rules)) == {"sun.sun", "sensor.a", "zone.home"}
 
 
+def test_sun_condition_reaches_over_midnight_and_moves_by_the_offset():
+    night = [on([{"kind": "sun", "from": "sunset", "from_offset": 20, "to": "sunrise", "to_offset": -10}])]
+    sun = {"sunrise": 8 * 60, "sunset": 16 * 60}
+
+    def holds(hour, minute, **facts):
+        return run(SentenceMemory(), night, local=datetime(2026, 12, 28, hour, minute), **facts) == 0
+
+    assert not holds(16, 19, **sun)
+    assert holds(16, 20, **sun)
+    assert holds(0, 0, **sun)
+    assert holds(7, 49, **sun)
+    assert not holds(7, 50, **sun)
+    assert not holds(12, 0, **sun)
+    assert not holds(0, 0)  # without sunrise and sunset nothing is assumed
+
+
+def test_weekdays_condition():
+    rules = [on([{"kind": "weekdays", "days": ["mo", "we"]}])]
+    active = [day for day in range(7, 14)  # 7 December 2026 is a Monday
+              if run(SentenceMemory(), rules, local=datetime(2026, 12, day, 12, 0)) == 0]
+    assert active == [7, 9]
+
+
+def test_sun_and_weekdays_are_validated():
+    sun = {"kind": "sun", "from": "sunset", "to": "sunrise"}
+    assert valid_sentences([on([sun, {"kind": "weekdays", "days": ["su"]}])])
+    assert not valid_sentences([on([{**sun, "from": "noon"}])])
+    assert not valid_sentences([on([{**sun, "from_offset": 721}])])
+    assert not valid_sentences([on([{**sun, "to_offset": 1.5}])])
+    assert not valid_sentences([on([{"kind": "weekdays", "days": []}])])
+    assert not valid_sentences([on([{"kind": "weekdays", "days": ["monday"]}])])
+
+
 def test_validation():
     assert valid_sentences([on([SURPLUS, {"kind": "time", "from": "22:00", "to": "06:00"}])])
     assert not valid_sentences([on([{"kind": "surplus", "op": "ge", "value": "x"}])])

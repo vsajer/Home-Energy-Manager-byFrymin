@@ -89,7 +89,7 @@ def _result(entry):
         "outlets": entry.options.get("outlets", []),
         "defaults": OUTLET_DEFAULTS,
         "ignored": entry.options.get("discovery_ignored", []),
-        "excluded": [entity for key in ("source", "session") if (entity := entry.data.get(key))]
+        "excluded": [entity for key in ("source", "wallbox_source", "session") if (entity := entry.data.get(key))]
                     + ["switch.smart_energy_ev_solar", "switch.smart_energy_ev_night",
                        "switch.smart_energy_boiler_solar", "switch.smart_energy_boiler_night"],
     }
@@ -152,7 +152,7 @@ def subscribe_audit(hass, connection, msg):
 def _validate_assignment(entry, role, entity, state=None):
     domain = ENTITY_DOMAINS[role]
     domains = (domain,) if isinstance(domain, str) else domain
-    if entry.options.get("departure_window") and role in {"connected", "ev_status", "ev_power", "source", "session", "current"}:
+    if entry.options.get("departure_window") and role in {"connected", "ev_status", "ev_power", "source", "wallbox_source", "session", "current"}:
         raise ValueError("Nejprve ukonči přípravu vozidla.")
     if entity is None and role in OPTIONAL_ENTITIES:
         if entry.options.get("interventions_active"):
@@ -162,7 +162,7 @@ def _validate_assignment(entry, role, entity, state=None):
         raise ValueError(f"Vyber entitu typu {' nebo '.join(domains)}.")
     if state is not None and (spec := quantity_spec(role)) and unit_factor(state, ROLE_QUANTITIES[role]) is None:
         raise ValueError(f"Vyber měření v jednotkách {spec['label']}.")
-    for group in (("source", "session", "boiler"),):
+    for group in (("source", "wallbox_source", "session", "boiler"),):
         if role in group and any(entity == entry.data.get(key) for key in group if key != role):
             raise ValueError("Pro tyto dvě role vyber různé entity.")
     outlets = entry.options.get("outlets", [])
@@ -170,7 +170,7 @@ def _validate_assignment(entry, role, entity, state=None):
         raise ValueError("Spínač je už přiřazený jako solární zásuvka.")
     if role in NON_OUTLET_METERS and any(item.get("power_sensor") == entity for item in outlets):
         raise ValueError("Senzor už měří příkon solární zásuvky.")
-    control = {"source": "control_ev", "session": "control_ev", "current": "control_ev",
+    control = {"source": "control_ev", "wallbox_source": "control_ev", "session": "control_ev", "current": "control_ev",
                "boiler": "control_boiler",
                **dict.fromkeys(("battery_charge_switch", "battery_charge_mode", "battery_charge_current"),
                                "control_battery")}.get(role)

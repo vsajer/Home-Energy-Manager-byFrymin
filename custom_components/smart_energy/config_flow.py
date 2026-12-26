@@ -53,8 +53,11 @@ class SmartConfigFlow(ConfigFlow, domain=DOMAIN):
     def _entity_form(self, step, defaults, user_input, entry=None):
         errors = {}
         if user_input is not None:
-            if user_input.get("source") and user_input.get("session") == user_input["source"]:
-                errors["source"] = "entities_conflict"
+            for role in ("source", "wallbox_source"):
+                if user_input.get(role) and user_input.get("session") == user_input[role]:
+                    errors[role] = "entities_conflict"
+            if user_input.get("wallbox_source") and user_input.get("source") == user_input["wallbox_source"]:
+                errors["wallbox_source"] = "entities_conflict"
             for role, kind in ROLE_QUANTITIES.items():
                 entity = user_input.get(role)
                 if entity and entity != defaults.get(role):
@@ -139,7 +142,7 @@ class SmartOptionsFlow(OptionsFlowWithReload):
         other = [x for x in self.config_entry.options.get("outlets", []) if x["entity"] != self._selected]
         current = next((x for x in self._outlets if x["entity"] == self._selected), {})
         if user_input is not None:
-            reserved = {self.config_entry.data.get("session"), self.config_entry.data.get("source")}
+            reserved = {self.config_entry.data.get(role) for role in ("session", "source", "wallbox_source")}
             meter = user_input.get("power_sensor")
             if user_input["entity"] in reserved | {x["entity"] for x in other}:
                 errors["entity"] = "outlet_reserved"

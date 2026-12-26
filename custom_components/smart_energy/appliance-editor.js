@@ -277,17 +277,27 @@ const sentenceConditions = {
   power: numberCondition("Zařízení", "příkon zařízení", "W", 10, "lt"),
   entity: { group: "Zařízení", label: "jiná entita" },
   time: { group: "Čas a dům", label: "čas je mezi" },
+  sun: { group: "Čas a dům", label: "podle slunce mezi" },
   days: stateCondition("Čas a dům", "den", { work: "je pracovní", weekend: "je víkend" }),
+  weekdays: { group: "Čas a dům", label: "den v týdnu" },
   season: stateCondition("Čas a dům", "období", { summer: "je léto (duben–září)", winter: "je zima (říjen–březen)" }),
   home: stateCondition("Čas a dům", "někdo", { yes: "je doma", no: "není doma" }),
 };
 const untilLabels = { conditions: "podmínky platí", minutes: "neuplyne (minut)", time: "nebude (čas)",
   car: "auto nemá (%)", temp: "voda nemá (°C)", soc: "baterie nemá (%)", tariff_end: "neskončí nízký tarif", sunset: "nezapadne slunce" };
 const untilDefaults = { minutes: 60, time: "06:00", car: 80, temp: 55, soc: 80 };
+const sunEvents = { sunrise: "východ", sunset: "západ" };
+// In the order of the week; short names for the switches, full ones for the sentence.
+const weekdays = { mo: ["Po", "pondělí"], tu: ["Út", "úterý"], we: ["St", "středa"], th: ["Čt", "čtvrtek"],
+  fr: ["Pá", "pátek"], sa: ["So", "sobota"], su: ["Ne", "neděle"] };
+const sunMoment = (event, offset) => (event === "sunrise" ? "východem" : "západem") + " slunce"
+  + (offset ? (offset > 0 ? " +" : " −") + Math.abs(offset) + " min" : "");
 
 function newCondition(kind) {
   const spec = sentenceConditions[kind];
   if (kind === "time") return { kind, from: "22:00", to: "06:00" };
+  if (kind === "sun") return { kind, from: "sunset", from_offset: 0, to: "sunrise", to_offset: 0 };
+  if (kind === "weekdays") return { kind, days: ["mo", "tu", "we", "th", "fr"] };
   if (kind === "entity") return { kind, entity: "", op: "eq", value: "on" };
   if (spec.states) return { kind, value: Object.keys(spec.states)[0] };
   return { kind, op: spec.op, value: spec.value };
@@ -296,6 +306,8 @@ function newCondition(kind) {
 function describeCondition(item) {
   const spec = sentenceConditions[item.kind];
   if (item.kind === "time") return "čas je mezi " + item.from + " a " + item.to;
+  if (item.kind === "sun") return "čas je mezi " + sunMoment(item.from, item.from_offset) + " a " + sunMoment(item.to, item.to_offset);
+  if (item.kind === "weekdays") return "den je " + (item.days ?? []).map((day) => weekdays[day]?.[1] ?? day).join(", ");
   if (item.kind === "entity") return (item.entity || "entita") + " " + operatorLabels[item.op] + " " + item.value;
   if (spec.states) return spec.label + " " + spec.states[item.value];
   return spec.label + " " + operatorLabels[item.op] + " " + item.value + " " + spec.unit;
@@ -937,6 +949,28 @@ export class SentenceEditor {
     if (condition.kind === "time") {
       chip.append(this.input("Od", "time", condition.from, change("from")), "a",
         this.input("Do", "time", condition.to, change("to")));
+    } else if (condition.kind === "sun") {
+      const moment = (label, key) => {
+        const offset = this.input(label + ", posun v minutách (minus = před)", "number", condition[key + "_offset"] ?? 0,
+          (value) => { condition[key + "_offset"] = Number.isFinite(value) ? Math.round(value) : 0; });
+        Object.assign(offset, { min: -720, max: 720, step: "1", title: "Minus = před, plus = po" });
+        return [this.select(label, sunEvents, condition[key], change(key)), offset, "min"];
+      };
+      // Its own element: two neighbouring texts would otherwise run together as "mina".
+      chip.append(...moment("Od", "from"), create("span", { textContent: "a" }), ...moment("Do", "to"));
+    } else if (condition.kind === "weekdays") {
+      for (const [day, [short]] of Object.entries(weekdays)) {
+        chip.append(switchRow(short, condition.days.includes(day), (on) => {
+          const days = Object.keys(weekdays).filter((key) => key === day ? on : condition.days.includes(key));
+          // A condition without a day would never hold, so the last one stays on.
+          if (!days.length) {
+            this.draw();
+            return;
+          }
+          condition.days = days;
+          chip.dispatchEvent(new Event("change", { bubbles: true }));
+        }, "day-row"));
+      }
     } else if (condition.kind === "entity") {
       const entity = this.input("Entita", "text", condition.entity, change("entity"));
       entity.setAttribute("list", "sentence-entities");

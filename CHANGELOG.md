@@ -1,5 +1,17 @@
 # Změny
 
+## 2.7.0
+
+**Nové**
+- Wallbox může mít vlastní přepínač zdroje (například Sonoff): nová entita „Přepínač zdroje wallboxu (FVE / síť)“. HEM podle něj pozná, odkud auto nabíjí, nezávisle na ATS domu.
+- Volba „Automaticky přepínat zdroj wallboxu“ (ve výchozím stavu vypnutá). Přepíná se jen po ukončení relace a při odběru pod 50 W.
+- Podmínka pravidel „podle slunce mezi“: východ a západ slunce s posunem v minutách.
+- Podmínka pravidel „den v týdnu“.
+
+**Upraveno**
+- Karta auta ukazuje u zdroje wallboxu stav jeho vlastního přepínače, pokud je přiřazený.
+- Spotřebiče a ATS domu se řídí dál podle zdroje domu.
+
 ## 2.6.6
 
 **Opraveno**

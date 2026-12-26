@@ -1,7 +1,7 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.6.6";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.7.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.6.6";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.7.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -132,6 +132,8 @@ const layout = `
     .phone-picker { display:grid; gap:6px; width:min(100%, 300px); }
     .phone-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
     .phone-row > span { overflow-wrap:anywhere; }
+    /* The day stands above its switch, so seven of them cannot be mistaken for each other. */
+    .day-row { display:flex; flex-direction:column; align-items:center; gap:2px; }
     .device-rules.absent { display:none; }
     /* The rule cards fold away like the other settings groups. */
     .device-rules:is([data-device], [data-fold]) { border:0; padding:0; margin:0; }
@@ -721,7 +723,7 @@ const deviceRoles = {
     "source", "ats_feedback",
     "inverter_status", "inverter_status_text", "inverter_temperature", "inverter_alarm", "inverter_alarm_code", "inverter_alarm_text",
     "inverter_warning_code", "inverter_warning_text"],
-  wallbox: ["ev_status", "ev_power", "current", "session", "ev_energy_today",
+  wallbox: ["ev_status", "ev_power", "current", "session", "wallbox_source", "ev_energy_today",
     "grid_current_l2", "grid_current_l3",
     "connected", "ev_soc", "ev_target_soc", "ev_range", "vehicle_climate"],
   bojler: ["boiler", "boiler_power", "boiler_energy_today"],
@@ -746,7 +748,7 @@ const groupRoles = {
   "Síť a tarif": ["grid_power", "grid_current", "house_bypass_power", "source"],
   "Tarif HDO": ["tariff", "tariff_schedule", "tariff_valid"],
   "ATS": ["ats_feedback"],
-  "Wallbox": ["ev_status", "ev_power", "current", "session", "ev_energy_today", "grid_current_l2", "grid_current_l3"],
+  "Wallbox": ["ev_status", "ev_power", "current", "session", "wallbox_source", "ev_energy_today", "grid_current_l2", "grid_current_l3"],
   "Vozidlo": ["connected", "ev_soc", "ev_target_soc", "ev_range"],
   "Předehřev": ["vehicle_climate"],
   "Bojler": ["boiler", "boiler_power", "boiler_energy_today"],
@@ -846,6 +848,8 @@ const settingGroups = [
   }, "solar"],
   ["Wallbox", {
     phases: "Počet fází nabíječky",
+    control_wallbox_source: "Automaticky přepínat zdroj wallboxu",
+    wallbox_source_on_is_solar: "Přepínač zdroje wallboxu zapnutý = FVE",
     ev_indicator_w: "Ikona · rozsvícení od (W)",
     ev_indicator_hold_s: "Ikona · dosvit (s)",
   }, "wallbox"],
@@ -908,6 +912,7 @@ const inputRoles = {
   connected: "Auto připojeno",
   tariff: "Nízký tarif HDO",
   source: "IN Grid relé",
+  wallbox_source: "Přepínač zdroje wallboxu (FVE / síť)",
   session: "Spínač nabíjecí relace",
   current: "Nastavený proud nabíječky",
   boiler: "Termostat nebo relé spirály",
@@ -2488,7 +2493,7 @@ class SmartEnergyPanel extends HTMLElement {
     const values = {
       eta: quantity(ev.battery_eta_min, "min"),
       ev_mode: stateLabel(states[diagnostics.ev]?.state, evModes),
-      actual_source: ev.actual_source ?? "—",
+      actual_source: (ev.wallbox_source_switch ? ev.wallbox_actual_source : ev.actual_source) ?? "—",
       grid_current: quantity(ev.grid_current_a, "A"),
       vehicle_connected: ev.vehicle_connected == null ? "Neznámý stav" : ev.vehicle_connected ? "Připojen" : "Odpojen",
       vehicle_soc: ev.vehicle_soc == null && Number.isFinite(ev.vehicle_soc_last)

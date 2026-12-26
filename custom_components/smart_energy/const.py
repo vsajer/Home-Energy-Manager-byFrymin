@@ -3,9 +3,12 @@
 from re import fullmatch
 
 DOMAIN = "smart_energy"
-VERSION = "2.6.6"
+VERSION = "2.7.0"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
+
+# Roles HEM switches to change where power comes from.
+SOURCE_ROLES = ("source", "wallbox_source")
 
 PRIORITY_RANGE = (-3, 3)
 OUTLET_DEFAULTS = {"enabled": False, "priority": -1, "watts": 500, "min_on_s": 120, "min_off_s": 60,
@@ -29,6 +32,7 @@ ENTITY_DOMAINS = {
     "tariff_schedule": "sensor",
     "tariff_valid": "binary_sensor",
     "source": "switch",
+    "wallbox_source": "switch",
     "session": "switch",
     "current": "number",
     "boiler": ("climate", "switch"),
@@ -69,7 +73,7 @@ OPTIONAL_ENTITIES = frozenset(ENTITY_DOMAINS) - {"pv", "eps"}
 DEVICE_CONTROLS = {
     "has_battery": ("control_battery",),
     "has_ats": ("control_source",),
-    "has_wallbox": ("control_ev", "control_source", "ev_auto_preheat"),
+    "has_wallbox": ("control_ev", "control_source", "control_wallbox_source", "ev_auto_preheat"),
     "has_boiler": ("control_boiler",),
 }
 
@@ -78,6 +82,8 @@ CONTROL_DEFAULTS = {
     "ev_auto_preheat": False,
     "ev_auto_preheat_minutes": 20,
     "control_source": False,
+    "control_wallbox_source": False,
+    "wallbox_source_on_is_solar": True,
     "ats_on_is_solar": True,
     "fixed_source_solar": True,
     "has_battery": True,

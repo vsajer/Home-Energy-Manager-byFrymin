@@ -21,6 +21,9 @@ CHOICES = {
     "device": {"on", "off"}, "days": {"work", "weekend"}, "season": {"summer", "winter"}, "home": {"yes", "no"},
 }
 OPERATORS = {"ge", "le", "gt", "lt", "eq", "ne"}
+WEEKDAYS = ("mo", "tu", "we", "th", "fr", "sa", "su")  # in the order of datetime.weekday()
+SUN_EVENTS = {"sunrise", "sunset"}
+SUN_OFFSET = 720  # minutes before or after the event
 SOURCES = {"solar", "low", "solar_low", "high", "any"}
 UNTIL = {"conditions", "minutes", "time", "car", "temp", "soc", "tariff_end", "sunset"}
 MISSING = {None, "", "unknown", "unavailable"}
@@ -104,6 +107,13 @@ def _valid_condition(item):
     kind = item.get("kind")
     if kind == "time":
         return _clock(item.get("from")) and _clock(item.get("to"))
+    if kind == "sun":
+        offsets = [item.get(key, 0) for key in ("from_offset", "to_offset")]
+        return (item.get("from") in SUN_EVENTS and item.get("to") in SUN_EVENTS
+                and all(type(offset) is int and -SUN_OFFSET <= offset <= SUN_OFFSET for offset in offsets))
+    if kind == "weekdays":
+        days = item.get("days")
+        return isinstance(days, list) and 0 < len(days) <= 7 and all(day in WEEKDAYS for day in days)
     if kind in NUMBERS:
         return item.get("op") in OPERATORS and _number(item.get("value")) is not None
     if kind in CHOICES:
@@ -133,13 +143,25 @@ def _compare(current, op, expected):
             "lt": current < expected, "eq": current == expected, "ne": current != expected}[op]
 
 
+def _within(now, start, end):
+    """True from start up to end; a start after the end reaches over midnight."""
+    return (now >= start or now < end) if start > end else start <= now < end
+
+
 def condition_holds(item, facts, states, local):
     """Unknown measurements never satisfy a condition."""
     kind = item["kind"]
     if kind == "time":
-        minute = local.strftime("%H:%M")
-        start, end = item["from"], item["to"]
-        return (minute >= start or minute < end) if start > end else start <= minute < end
+        return _within(local.strftime("%H:%M"), item["from"], item["to"])
+    if kind == "sun":
+        # Today's sunrise and sunset arrive as minutes after local midnight.
+        start, end = facts.get(item["from"]), facts.get(item["to"])
+        if start is None or end is None:
+            return False
+        return _within(local.hour * 60 + local.minute, (start + item.get("from_offset", 0)) % 1440,
+                       (end + item.get("to_offset", 0)) % 1440)
+    if kind == "weekdays":
+        return WEEKDAYS[local.weekday()] in item["days"]
     if kind == "entity":
         state = states.get(item["entity"])
         current = state.state if state else None
