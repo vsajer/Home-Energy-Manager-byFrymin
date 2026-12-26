@@ -1,5 +1,10 @@
 # Změny
 
+## 2.9.4
+
+**Nové**
+- Nadpis každého oznámení má ikonku podle toho, čeho se týká: auto 🚗, varování ⚠️, tarif ⏱️, bojler ♨️, baterie 🔋 a spotřebiče podle vybrané ikony nebo názvu (pračka 🧺, sušička 👕, myčka 🍽️, ventilátor 🌀 a další, jinak 🔌).
+
 ## 2.9.3
 
 **Upraveno**

@@ -28,7 +28,7 @@ from .outlets import Outlet, OutletPlan, START_MARGIN_W, ranked_outlets, shed_ch
 from .appliance_rules import ApplianceRun, DOMAINS, conditions_hold, finite, matches, references
 from .thermostats import (boosted, command_calls, overload_hold, rule_command, target_call, thermostat_of,
                           window_of, window_open)
-from .notify_out import amount, length, send_notice
+from .notify_out import amount, length, send_notice, sign
 from .tariff import intervals as tariff_intervals, level as tariff_level, plan as tariff_plan
 from .sentences import SentenceMemory, sentence_references
 from .priority import PriorityScores, ranking_key
@@ -622,7 +622,7 @@ class EnergyController:
             message = f"{message}\n{dt_util.as_local(dt_util.utcnow()).strftime('%H:%M')}"
         try:
             async with asyncio.timeout(8):
-                await send_notice(self.hass, target, "Tarif HDO", message,
+                await send_notice(self.hass, target, "⏱️ Tarif HDO", message,
                                   {"url": "/smart-energy", "clickAction": "/smart-energy"})
         except (HomeAssistantError, TimeoutError):
             self.audit.record("automatic", "appliance_notification", None,
@@ -2172,6 +2172,15 @@ class EnergyController:
         for output in notify_targets(target or self.config["ev_notify_service"]):
             await self._send_appliance_notice(item, message, output)
 
+    def _notice_title(self, item):
+        name = (item.automation or {}).get("name") or item.entity
+        picture = {"ev": "🚗", "boiler": "♨️", "battery": "🔋"}.get(item.entity)
+        if picture is None:
+            state = self.hass.states.get(item.entity)
+            icon = (item.automation or {}).get("icon") or (state.attributes.get("icon") if state else None)
+            picture = sign(name, icon)
+        return f"{picture} {name}"
+
     def _notice_details(self, item):
         """The time, and what the appliance took and how long it ran today."""
         now = dt_util.as_local(dt_util.utcnow())
@@ -2189,7 +2198,7 @@ class EnergyController:
             message = f"{message}\n{self._notice_details(item)}"
         try:
             async with asyncio.timeout(8):
-                await send_notice(self.hass, target, (item.automation or {}).get("name") or item.entity, message,
+                await send_notice(self.hass, target, self._notice_title(item), message,
                                   {"url": "/smart-energy", "clickAction": "/smart-energy"})
         except (HomeAssistantError, TimeoutError):
             self.audit.record("automatic", "appliance_notification", item.entity,

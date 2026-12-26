@@ -1,5 +1,32 @@
 """Deliver one notice to a phone, a notify service or entity, or speak it on a media player."""
 
+from re import search
+from unicodedata import combining, normalize
+
+
+# The same devices the panel draws, by the chosen mdi icon first and then by the name.
+ICON_SIGNS = (("washing-machine", "🧺"), ("tumble-dryer", "👕"), ("dishwasher", "🍽️"), ("fridge", "🧊"),
+              ("kettle", "🫖"), ("toaster", "🍞"), ("stove", "🍳"), ("pot", "🍳"), ("microwave", "🍲"), ("coffee", "☕"),
+              ("air-humidifier", "💧"), ("air-conditioner", "❄️"), ("snowflake", "❄️"), ("fan", "🌀"), ("pump", "💧"),
+              ("pool", "🏊"), ("water-boiler", "♨️"), ("radiator", "🔥"), ("fire", "🔥"), ("car", "🚗"),
+              ("ev-station", "🚗"), ("battery", "🔋"), ("lightbulb", "💡"), ("lamp", "💡"), ("television", "📺"),
+              ("satellite", "📡"), ("desktop", "💻"), ("laptop", "💻"), ("printer", "🖨️"))
+NAME_SIGNS = ((r"prack|washer", "🧺"), (r"susic|dryer", "👕"), (r"myck|dishwash", "🍽️"), (r"lednic|mrazak|fridge", "🧊"),
+              (r"konvic|kettle", "🫖"), (r"topink|toaster", "🍞"), (r"troub|sporak|oven|stove", "🍳"),
+              (r"kavovar|coffee", "☕"), (r"odvlh|dehumid", "💧"), (r"klim", "❄️"), (r"ventil|\bfan\b", "🌀"),
+              (r"bazen|pool", "🏊"), (r"cerpadl|pump", "💧"), (r"bojler|boiler", "♨️"), (r"topen|heater", "🔥"),
+              (r"svetl|lamp|light", "💡"), (r"televiz|\btv\b", "📺"), (r"satelit|satellite", "📡"))
+
+
+def sign(name, icon=None):
+    """The picture for an appliance, a plug when nothing more fitting is known."""
+    chosen = (icon or "").removeprefix("mdi:")
+    for start, found in ICON_SIGNS:
+        if chosen.startswith(start):
+            return found
+    hint = "".join(char for char in normalize("NFD", name) if not combining(char)).lower()
+    return next((found for pattern, found in NAME_SIGNS if search(pattern, hint)), "🔌")
+
 
 def length(seconds):
     """A duration as people say it."""

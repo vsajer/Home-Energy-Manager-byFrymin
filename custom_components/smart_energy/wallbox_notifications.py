@@ -93,7 +93,7 @@ class WallboxNotifications:
             now = monotonic()
             if now - self._last_notice.get(protection, float("-inf")) >= 60:
                 self._last_notice[protection] = now
-                await self._send(protection)
+                await self._send(protection, warning=True)
 
     async def handle_action(self, event):
         action = event.data.get("action")
@@ -118,19 +118,19 @@ class WallboxNotifications:
         else:
             await self._send(CONFIRMATIONS[profile])
 
-    async def _send(self, message, details=(), *, choices=()):
+    async def _send(self, message, details=(), *, choices=(), warning=False):
         figures = " · ".join([_clock(), *details])
         for output in notify_targets(self.controller.config["ev_notify_service"]):
             # A speaker reads the sentence only; figures belong on a screen.
             text = message if output.startswith("media_player.") else f"{message}\n{figures}"
-            await self._send_to(output, text, choices)
+            await self._send_to(output, text, choices, warning)
 
-    async def _send_to(self, target, message, choices):
+    async def _send_to(self, target, message, choices, warning):
         data = {"url": "/smart-energy", "clickAction": "/smart-energy"}
         if choices:
             data["actions"] = choices
             data["tag"] = "hem-wallbox-plug"
         try:
-            await send_notice(self.hass, target, "HEM · Wallbox", message, data)
+            await send_notice(self.hass, target, f"{'⚠️' if warning else '🚗'} HEM · Wallbox", message, data)
         except HomeAssistantError:
             self.controller.audit.record("automatic", "wallbox_notification", error="Oznámení se nepodařilo odeslat.")
