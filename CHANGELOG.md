@@ -1,5 +1,19 @@
 # Změny
 
+## 2.6.5
+
+**Opraveno – regulátor (IN Grid relé bez snímače polohy)**
+- Tlačítko ON a pravidla spotřebičů umí spotřebič zapnout. Dům se pozná jako napájený z měniče podle zatíženého výstupu EPS.
+- ON a pravidla „z libovolného zdroje“ už nečekají na solární přebytek, stačí rezerva na měniči.
+- Režim „Jen ochrana měniče“ při přetížení spotřebič opravdu vypne.
+- Pouhé varování měniče (například „Síť není dostupná“) neblokuje ruční ovládání spotřebičů.
+- Proud wallboxu HEM nepřestavuje, když nabíjení auta neřídí.
+
+**Karty na nástěnce**
+- Šipky u baterie: ▼ nabíjí, ▲ vybíjí.
+- Kliknutí na „Sledované“ otevře seznam zařízení podle dnešní spotřeby.
+- Bojler a wallbox v klidu ukazují 0 W a počítá se i „Ostatní“.
+
 ## 2.6.4
 
 **Karty na nástěnce**

@@ -129,7 +129,7 @@ class EnergyController:
     def _retain_statistics(self):
         """Drop statistics of removed outlets once, not on every evaluation."""
         if self.statistics is not None:
-            self.statistics.retain({"ev", "pv", "grid", "house", "boiler", *(item["entity"] for item in self.outlet_settings)})
+            self.statistics.retain({"ev", "pv", "grid", "house", "other", "boiler", *(item["entity"] for item in self.outlet_settings)})
 
     def _allowed_outlets(self, outlets):
         reserved = {self.entities["source"], self.entities["session"]}
@@ -166,6 +166,13 @@ class EnergyController:
 
     def wallbox_source_ready(self):
         return (not self.entities["source"] or bool(self.entities["ats_feedback"])) and self.source_ready()
+
+    def _eps_feeds_house(self, eps_w):
+        """Without a position feedback, a loaded inverter output is what feeds the house."""
+        if not self.entities["source"] or self.entities["ats_feedback"]:
+            return False
+        eps_v = self._measurement("eps_voltage", "voltage", fresh=True)
+        return eps_v is not None and eps_v >= 100 and eps_w is not None and eps_w > 50
 
     def grid_capacity(self, requested, session, observed=None):
         phases = ("grid_current",) if self.config["phases"] == 1 else ("grid_current", "grid_current_l2", "grid_current_l3")
@@ -369,7 +376,7 @@ class EnergyController:
             self._manual_ev_start = None
         if role in {"current", "session", "source", "ats_feedback", "connected", "ev_status"}:
             self._current_request = None
-            self._reset_current = True
+            self._reset_current = self.config["control_ev"] or self._manual_ev_start is not None
             self._ev_previous = None
         self.entities = {key: data.get(key) for key in ENTITY_DOMAINS}
         self._outlet_ready = None
@@ -584,7 +591,9 @@ class EnergyController:
         session_ended = old is not None and old[2] is True and data.session is not True
         source_changed = old is not None and old[3:] != state[3:]
         if (old != state and unsafe) or session_ended or source_changed:
-            self._reset_current = True
+            # A wallbox HEM does not charge with keeps the current somebody else has set.
+            if self.config["control_ev"] or self._manual_ev_start is not None or self.departure or self._ev_forced:
+                self._reset_current = True
             self._increase_since = None
         pending = self._current_request
         observed = self._numeric("current")
@@ -1038,8 +1047,10 @@ class EnergyController:
             now=clock,
         )
         # A rule request for a new EPS load competes in the same budget as the EV and boiler.
+        # ON and rules that allow any source only need room on the inverter, not a solar surplus.
         appliance_budget = (appliance and data.source_solar is True and not appliance[0].on
-                            and appliance[1][0] in {"on", "timer"})
+                            and appliance[1][0] in {"on", "timer"}
+                            and (appliance[0].automation or {}).get("solar_only", True))
         allocation_outlets = outlets
         if appliance_budget:
             allocation_outlets = [replace(item, automation=None) if item.entity == appliance[0].entity else item
@@ -1153,9 +1164,10 @@ class EnergyController:
             boiler_allowed = True
         if hard_overload or eps_hold:
             # Protection-only outlets are on the house supply. A relay command alone
-            # cannot establish that the house is powered by EPS.
-            house_on_eps = data.source_solar is True and self.source_ready() and (
-                not self.entities["source"] or bool(self.entities["ats_feedback"])
+            # cannot establish that the house is powered by EPS, the loaded output can.
+            house_on_eps = self._eps_feeds_house(data.eps_w) or (
+                data.source_solar is True and self.source_ready()
+                and (not self.entities["source"] or bool(self.entities["ats_feedback"]))
             )
             protected_outlets = sorted(
                 (item for item in ranked_outlets(outlets, include_protection=house_on_eps, emergency=True) if item.on),
@@ -1214,12 +1226,16 @@ class EnergyController:
                 self._why[key] = reason or plan.reason
                 await self._call(key, service, **fields)
         grid_w = self._signed_power("grid_power")
-        # Without a position feedback, a loaded inverter output is what feeds the house.
-        eps_v = self._measurement("eps_voltage", "voltage", fresh=True)
-        loaded = bool(self.entities["source"] and not self.entities["ats_feedback"]
-                      and eps_v is not None and eps_v >= 100 and data.eps_w is not None and data.eps_w > 50)
-        house_w = (data.eps_w if loaded or data.source_solar is True else
+        house_w = (data.eps_w if self._eps_feeds_house(data.eps_w) or data.source_solar is True else
                    self._watts(self._state("house_bypass_power")) if data.source_solar is False else None)
+        # What the house takes beyond the wallbox, the boiler and the listed appliances. Counted from power,
+        # so it holds even on a day when the house total was measured only partly.
+        # A meter resting at zero stops reporting, yet an idle wallbox or boiler takes nothing.
+        car_w = data.ev_w if data.ev_w is not None else 0 if data.status not in (None, "charging") else None
+        boiler_used = boiler_power if boiler_power is not None else 0 if heating is False else None
+        parts = (car_w if self.config["has_wallbox"] else 0, boiler_used if self.config["has_boiler"] else 0)
+        other_w = None if house_w is None or None in parts else max(0, house_w - sum(parts) - sum(
+            item.measured_w or 0 for item in outlets if item.entity != self.entities["boiler"]))
         ats_house_position = self._flag("ats_feedback")
         tariff_found, tariff_warning = self._tariff_level()
         self._warn_tariff(tariff_warning)
@@ -1295,6 +1311,7 @@ class EnergyController:
             "pv_statistics": self._statistics("pv", data.pv_w, None, "pv_energy_today"),
             "grid_statistics": self._statistics("grid", None if grid_w is None else max(0, grid_w), None),
             "house_statistics": self._statistics("house", house_w, None),
+            "other_statistics": self._statistics("other", other_w, None),
             "pv_forecast_today_kwh": quantity_value(self._state("pv_forecast_today"), "energy"),
             "grid_power_w": self._signed_power("grid_power"),
             "control_enabled": self.active and self.config["control_ev"],
@@ -1568,12 +1585,17 @@ class EnergyController:
         self.hass.config_entries.async_update_entry(self.entry, options={**self.entry.options, "appliance_deadlines": deadlines})
 
     def _appliance_start_allowed(self, item, source_solar, pv_w, eps_w, protection_hold):
-        if (protection_hold and source_solar is not False or not self.wallbox_source_ready()
-                or source_solar is None or monotonic() - self._last_power_command < 15):
+        # Appliances sit on the house supply, which a grid relay of the inverter does not switch.
+        on_inverter = self._eps_feeds_house(eps_w)
+        if (protection_hold and (on_inverter or source_solar is not False) or source_solar is None
+                or not (on_inverter or self.wallbox_source_ready()) or monotonic() - self._last_power_command < 15):
             return False
         solar_only = (item.automation or {}).get("solar_only", True)
         if source_solar is False:
-            return not solar_only
+            if solar_only:
+                return False
+            if not on_inverter:
+                return True
         if eps_w is None:
             return False
         available = self.config["inverter_limit_w"] - self.config["eps_reserve_w"] - eps_w
@@ -1853,7 +1875,8 @@ class EnergyController:
                 source_solar, eps_w = self.source_solar(), self._eps()
                 if eps_w is not None and eps_w > self.config["inverter_limit_w"]:
                     raise ValueError("EPS je nad nastaveným limitem.")
-                hold = source_solar is not False and (self.alarm_state() != "normal" or self._eps_tripped)
+                # A mere warning, such as a disconnected grid, must not block the buttons.
+                hold = self.alarm_state() in {"fault", "unknown"} or self._eps_tripped
                 if not self._appliance_start_allowed(item, source_solar, self._power("pv"), eps_w, hold):
                     raise ValueError("Čekám na potvrzený zdroj a výkonovou rezervu.")
             if not await self._apply_appliance_action(item, (kind, request, "replace", 0), context=context):
