@@ -1,5 +1,15 @@
 # Změny
 
+## 2.6.4
+
+**Karty na nástěnce**
+- **ATS a dům** ukážou „Měnič · odhad“ a spotřebu domu, když ATS nemá zpětnou vazbu a výstup EPS je pod napětím a zatížený. Dřív zůstávala pomlčka. Automatika dál čeká na potvrzenou polohu.
+- **Spotřebiče v klidu** ukazují „Připraveno“ nebo „Zapnuto“ místo pomlčky.
+- Denní součty **Dům** a **Ostatní** se skryjí, když je součet domu menší než jeho části (dům se neměřil celý den).
+
+**Opraveno**
+- Varování měniče už neopakuje kód („103 · 103 - Síť není dostupná“).
+
 ## 2.6.3
 
 **Karty na nástěnce**

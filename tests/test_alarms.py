@@ -1,4 +1,4 @@
-from hem.alarms import alarm_status, code_name
+from hem.alarms import alarm_status, code_and_text, code_name
 
 LEVELS = ("normal", "warning", "fault")
 
@@ -61,3 +61,11 @@ def test_zero_is_fine_and_a_comparison_catches_the_rest():
 def test_own_text_for_a_code():
     assert code_name("302 = Low battery; 401=Fan", "302") == "Low battery"
     assert code_name("", "302") is None
+
+
+def test_code_is_not_repeated_in_front_of_its_text():
+    assert code_and_text("103", "103 - No grid") == ["103 - No grid"]
+    assert code_and_text("0", "0") == ["0"]
+    assert code_and_text("10", "103 - No grid") == ["10", "103 - No grid"]
+    assert code_and_text("103", None) == ["103"]
+    assert code_and_text(None, "") == []

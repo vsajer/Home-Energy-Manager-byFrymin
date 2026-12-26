@@ -1,4 +1,4 @@
-import { describeRule } from "./appliance-editor.js?v=2.6.3";
+import { describeRule } from "./appliance-editor.js?v=2.6.4";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -386,7 +386,9 @@ class SmartEnergySolar extends HTMLElement {
     const rest = (total, ...parts) => Number.isFinite(total) && parts.every(Number.isFinite)
       ? Math.max(0, parts.reduce((left, part) => left - part, total)) : null;
     const has = (key) => data.devices?.[key] !== false;
-    const source = data.ats_house_source ?? (data.ats_confirmed || data.ats_has_relay === false ? data.actual_source : null);
+    const inferredInverter = inverterByLoad(data);
+    const source = inferredInverter ? "FVE"
+      : data.ats_house_source ?? (data.ats_confirmed || data.ats_has_relay === false ? data.actual_source : null);
     const house = source === "síť" ? data.house_bypass_w : source === "FVE" ? data.eps_w : null;
     // The boiler's socket may be on the appliance list too; it is counted as the boiler.
     const watched = (outlets?.outlets ?? []).filter((item) => item.entity !== powerEntities.thermostat);
@@ -395,8 +397,11 @@ class SmartEnergySolar extends HTMLElement {
     const monitoredToday = watched.length ? add(watched.map((item) => item.statistics?.today_kwh)) : null;
     const otherWatts = rest(house, has("has_wallbox") ? data.ev_w : 0, has("has_boiler") ? boiler?.boiler_w : 0,
       monitoredWatts ?? 0);
-    const otherToday = rest(data.house_statistics?.today_kwh, has("has_wallbox") ? data.statistics?.today_kwh : 0,
-      has("has_boiler") ? boiler?.statistics?.today_kwh : 0, monitoredToday ?? 0);
+    const partsToday = [has("has_wallbox") ? data.statistics?.today_kwh : 0,
+      has("has_boiler") ? boiler?.statistics?.today_kwh : 0, monitoredToday ?? 0];
+    // A house total smaller than its own parts was not measured the whole day.
+    const incomplete = add(partsToday) > data.house_statistics?.today_kwh + .1;
+    const otherToday = incomplete ? null : rest(data.house_statistics?.today_kwh, ...partsToday);
     const today = (kwh, estimated) => Number.isFinite(kwh) ? energy(kwh, estimated) : "";
     const carSoc = Number.isFinite(data.vehicle_soc) ? data.vehicle_soc : data.vehicle_soc_last;
     const carState = data.vehicle_fault ? "Porucha" : data.vehicle_connected === false ? "Odpojeno"
@@ -433,7 +438,7 @@ class SmartEnergySolar extends HTMLElement {
     const position = data.ats_house_source ?? (data.ats_confirmed ? data.actual_source : null);
     const inferredGrid = gridByVoltage(data);
     const fromGrid = position === "síť" || inferredGrid;
-    const fromInverter = position === "FVE" || (!data.ats_has_relay && data.actual_source === "FVE" && !position);
+    const fromInverter = inferredInverter || position === "FVE" || (!data.ats_has_relay && data.actual_source === "FVE" && !position);
     const houseWatts = fromGrid ? bypass : fromInverter ? eps : null;
     // With no meter for the house, what the measured parts draw still shows where it comes from.
     const drawn = add([loads.wallbox?.watts, loads.boiler?.watts, loads.monitored?.watts]);
@@ -529,7 +534,7 @@ class SmartEnergySolar extends HTMLElement {
       grid: power(Number.isFinite(grid) ? Math.abs(grid) : null),
       "grid-detail": Number.isFinite(data.grid_statistics?.today_kwh)
         ? energy(data.grid_statistics.today_kwh, data.grid_statistics.estimated) : "",
-      "house-today": Number.isFinite(data.house_statistics?.today_kwh)
+      "house-today": !incomplete && Number.isFinite(data.house_statistics?.today_kwh)
         ? energy(data.house_statistics.today_kwh, data.house_statistics.estimated) : "",
       "inverter-status": data.inverter_status || alarmLabel || "Stav neznámý",
       "inverter-alarm": alarmInfo || (data.inverter_status && data.inverter_alarm_status !== "normal" ? alarmLabel : ""),
@@ -537,7 +542,8 @@ class SmartEnergySolar extends HTMLElement {
       battery: Number.isFinite(battery) ? (battery > 0 ? "▲ " : battery < 0 ? "▼ " : "") + power(Math.abs(battery)) : "Výkon neznámý",
       "battery-plus": Number.isFinite(data.battery_charge_today_kwh) ? "↑ " + energy(data.battery_charge_today_kwh, false) : "",
       "battery-minus": Number.isFinite(data.battery_discharge_today_kwh) ? "↓ " + energy(data.battery_discharge_today_kwh, false) : "",
-      ats: inferredGrid ? "Bypass · odhad" : fromGrid ? "Bypass · síť" : position === "FVE" ? "Měnič / EPS" : "—",
+      ats: inferredGrid ? "Bypass · odhad" : fromGrid ? "Bypass · síť" : inferredInverter ? "Měnič · odhad"
+        : position === "FVE" ? "Měnič / EPS" : "—",
       house: power(houseWatts),
       eps: "",
       limit: hasLoad && !fromGrid
@@ -551,6 +557,12 @@ function gridByVoltage(data) {
   const voltage = data.eps_voltage_v;
   return data.ats_has_relay === true && !data.ats_house_source && !data.ats_confirmed
     && Number.isFinite(voltage) && voltage >= 0 && voltage < 10;
+}
+
+// And one that carries a load is what feeds the house.
+function inverterByLoad(data) {
+  return data.ats_has_relay === true && !data.ats_house_source && !data.ats_confirmed
+    && data.eps_voltage_v >= 100 && data.eps_w > 50;
 }
 
 // "NT do 04:11": the tariff now and when it switches; without an HDO schedule only the tariff.
@@ -648,7 +660,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.6.3" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.6.4" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -1155,7 +1167,7 @@ class SmartEnergyCard extends HTMLElement {
     holder.style.cssText = "position:fixed; width:0; height:0; overflow:hidden";
     this.detail = holder;
     try {
-      await import("./energy-panel.js?v=2.6.3");
+      await import("./energy-panel.js?v=2.6.4");
       const panel = document.createElement("smart-energy-panel");
       panel.route = { path: "/" };
       panel.narrow = window.matchMedia("(max-width: 870px)").matches;
@@ -1434,10 +1446,12 @@ function appliancePhase(entry) {
   if (entry.program) return [entry.program];
   if (entry.device?.on === false) return ["Vypnuto"];
   if (entry.device?.on == null && entry.device) return ["Nedostupné"];
+  // An idle plug reports only changes, so its old "nothing" still stands. Otherwise
+  // all that is sure is that the socket is on.
   if (entry.device && entry.meterStatus !== "fresh") {
-    return [entry.meterStatus === "unassigned" ? "Zapnuto" : "—"];
+    return [entry.meterStatus === "stale" && Number.isFinite(entry.watts) && entry.watts <= 1 ? "Připraveno" : "Zapnuto"];
   }
-  if (entry.device && !Number.isFinite(entry.watts)) return ["—"];
+  if (entry.device && !Number.isFinite(entry.watts)) return ["Zapnuto"];
   // The socket is on and the appliance takes next to nothing: it waits to be used.
   if (entry.device && entry.watts <= 1) return ["Připraveno"];
   if (!entry.indicator.active || (Number.isFinite(entry.watts) && entry.watts <= 0)) {

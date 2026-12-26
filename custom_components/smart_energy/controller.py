@@ -14,7 +14,7 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from homeassistant.util import dt as dt_util
 
 from .allocation import allocate
-from .alarms import active_warning, alarm_status, code_name
+from .alarms import active_warning, alarm_status, code_and_text, code_name
 from .charge_plan import advance as advance_plan, holds as plan_holds, new_plan, worth_saving
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, notify_targets
 from .departure import plan_departure
@@ -671,8 +671,7 @@ class EnergyController:
             code = self._value(code_role)
             # The user's own text for a code wins over the inverter's text.
             text = code_name(self.config[names], code) or self._value(text_role)
-            parts = [part for part in (code, text) if part not in (None, "")]
-            signals.append(f"{title}: " + (" – ".join(dict.fromkeys(parts)) or "—"))
+            signals.append(f"{title}: " + (" – ".join(code_and_text(code, text)) or "—"))
         return signals
 
     def _check_eps_recovery(self, eps, alarm, now):
@@ -1215,7 +1214,11 @@ class EnergyController:
                 self._why[key] = reason or plan.reason
                 await self._call(key, service, **fields)
         grid_w = self._signed_power("grid_power")
-        house_w = (data.eps_w if data.source_solar is True else
+        # Without a position feedback, a loaded inverter output is what feeds the house.
+        eps_v = self._measurement("eps_voltage", "voltage", fresh=True)
+        loaded = bool(self.entities["source"] and not self.entities["ats_feedback"]
+                      and eps_v is not None and eps_v >= 100 and data.eps_w is not None and data.eps_w > 50)
+        house_w = (data.eps_w if loaded or data.source_solar is True else
                    self._watts(self._state("house_bypass_power")) if data.source_solar is False else None)
         ats_house_position = self._flag("ats_feedback")
         tariff_found, tariff_warning = self._tariff_level()
@@ -1262,8 +1265,9 @@ class EnergyController:
             "inverter_alarm_text": code_name(self.config["alarm_names_code"], self._value("inverter_alarm_code"))
                 or self._value("inverter_alarm_text"),
             "inverter_signals": self._inverter_signals(),
-            "inverter_warning": " · ".join(value for value in (self._value("inverter_warning_code"),
-                                                              self._value("inverter_warning_text")) if active_warning(value)),
+            "inverter_warning": " · ".join(code_and_text(*(
+                value if active_warning(value) else None
+                for value in (self._value("inverter_warning_code"), self._value("inverter_warning_text"))))),
             "ats_manual_available": bool(self.config["ats_switching_verified"] and self.entities["ats_feedback"]
                                          and self.entities["source"] and self.source_ready()),
             "ats_has_relay": bool(self.entities["source"]),

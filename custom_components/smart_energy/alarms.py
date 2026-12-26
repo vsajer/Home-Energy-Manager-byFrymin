@@ -75,6 +75,15 @@ def alarm_status(legacy_configured, legacy, code_configured, code, status_config
     return next((level for level in ("fault", "unknown", "warning", "normal") if level in statuses), "unconfigured")
 
 
+def code_and_text(code, text):
+    """The code and its text, without repeating a code the inverter's text already starts with."""
+    parts = [str(part).strip() for part in (code, text) if part not in (None, "")]
+    if len(parts) == 2 and (parts[1] == parts[0]
+                            or parts[1].startswith(tuple(parts[0] + mark for mark in (" ", ":", "-", "–")))):
+        return parts[1:]
+    return parts
+
+
 def code_name(names, value):
     """The user's own text for a code, written as "302 = Low battery; 401 = Fan"."""
     sample = _normalise(value, False)
