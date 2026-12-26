@@ -52,6 +52,7 @@ BATTERY_GRID_A_PER_A = 0.38
 BATTERY_GRID_A_UNKNOWN = 8
 # A charge stopped for lack of room on the grid waits this long before the next try.
 BATTERY_HOLD_S = 600
+BOILER_GRID_HOLD_S = 600  # the changeover stays put between two heating cycles
 
 class EnergyController:
     def __init__(self, hass, entry, audit, statistics=None, history=None):
@@ -126,6 +127,7 @@ class EnergyController:
         self._battery_charge_reason = ""
         self._battery_hold_until = 0
         self._battery_forced = False  # the ON position of the battery charging selector
+        self._boiler_grid_until = 0
         self._relay_press_until = 0
         self._battery_wanted = False  # charging really asked for, not just being switched off
         self._ev_ending = False  # a session left over from ON that nobody else would end
@@ -936,6 +938,7 @@ class EnergyController:
             else:
                 options["ats_override"] = value
                 options.pop("ats_to_grid", None)
+                options.pop("ats_for_boiler", None)
         elif command == "grid_mode":
             if not self.entities["grid_relay"]:
                 raise ValueError("Přiřaď relé sítě na měniči.")
@@ -1206,6 +1209,14 @@ class EnergyController:
         data = replace(data, returning_w=self._returning_house_w(data.eps_w))
         now = dt_util.utcnow().timestamp()
         clock = monotonic()
+        # In the low tariff a heating boiler takes the house to the grid, and holds it there for a while.
+        cheap = bool(boiler_grid and boiler_block is None and data.tariff is True
+                     and (self.config["control_boiler"] or boiler_rule.forced))
+        if not cheap:
+            self._boiler_grid_until = 0
+        elif heating:
+            self._boiler_grid_until = clock + BOILER_GRID_HOLD_S
+        boiler_on_grid = clock < self._boiler_grid_until and self._boiler_grid_fits()
         alarm = self.alarm_state()
         inverter_alarm = alarm == "fault"
         await self._hold_grid_relay()
@@ -1387,7 +1398,8 @@ class EnergyController:
                                reason=thermal_reason)
         # ON keeps the house on the grid only while there is a car left to charge.
         charging_now = ev_forced == "on" and not (full or data.connected is False or data.status == "charged")
-        if self._house_goes_home(data, plan, window, ending, ev_forced, target_reached, charging_now):
+        if self._house_goes_home(data, plan, window, ending, ev_forced, target_reached,
+                                 charging_now or boiler_on_grid):
             plan = replace(plan, source_solar=True, amps=0)
         ats = None if window else self._ats_target()
         if ats is not None and not self.entities["wallbox_source"]:
@@ -1396,8 +1408,22 @@ class EnergyController:
                 plan = EVPlan("manual", f"Dům ručně přepínám, má být na {place}", ats, 0)
             elif plan.source_solar not in (None, ats):
                 plan = EVPlan(plan.mode, f"Dům je ručně na {place}", None, 0)
+        # The changeover for the boiler goes through the same checks as the one for the car.
+        boiler_move = bool(
+            boiler_on_grid and heating and not window and not (hard_overload or eps_hold)
+            and not self.entities["wallbox_source"] and self._can_switch_wallbox_source()
+            and self.source_solar() is True and self.source_ready()
+            and plan.source_solar is None and not plan.amps
+            and data.session is not True and data.status != "charging"
+            and not self._sun_covers_boiler(data, boiler_rule) and self._boiler_grid_fits(before_move=True))
+        if boiler_move:
+            plan = EVPlan("night", "Přepínám dům na síť kvůli bojleru", False, 0)
         if not window or not finishing:
             action, reason = self._ev_action(data, plan)
+            # Without a charger there is no session to wait for.
+            if (boiler_move and not action and not self.entities["session"]
+                    and monotonic() >= self._source_pending_until):
+                action = ("source", "turn_off" if self.config["ats_on_is_solar"] else "turn_on", {})
             # A house without its charger in the way is switched straight.
             if (ats is not None and not action and (self.entities["wallbox_source"] or not self.entities["session"])
                     and self.source_solar() not in (None, ats) and self.source_ready()
@@ -1449,11 +1475,13 @@ class EnergyController:
             elif action and self._adds_ev_load(action):
                 action, reason = None, "Čekám na potvrzení startovacích 6 A"
         if action and self.active and (window or self.config["control_ev"] or ending or ev_forced or self._ev_stop or ats is not None
-                                       or hold or reset_action):
+                                       or hold or reset_action or action[0] == "source" and (
+                                           boiler_move or self.entry.options.get("ats_for_boiler"))):
             key, service, fields = action
             if key not in SOURCE_ROLES or self.config["control_" + key] or key == "source" and ats is not None:
                 if key == "source" and plan.source_solar is False and ats is None:
                     self._save_option("ats_to_grid", round(self._house_base or 0))
+                    self._save_option("ats_for_boiler", True if boiler_move else None)
                 if key in SOURCE_ROLES:
                     self._source_pending_until = monotonic() + SOURCE_SETTLE_SECONDS
                     self._idle_since = None
@@ -2494,19 +2522,45 @@ class EnergyController:
                 options[key] = value
             self.hass.config_entries.async_update_entry(self.entry, options=options)
 
+    def _boiler_grid_fits(self, before_move=False):
+        """House and boiler together stay under the grid limit; the reserve is left to car and battery."""
+        if self._house_w is None:
+            return False
+        measured = self._power("boiler_power")
+        missing = self.config["boiler_w"] if measured is not None and measured < 50 else 0
+        total_a = (self._house_w + missing) / GRID_VOLTAGE_V
+        if not (self.config["grid_estimate"] and self.config["phases"] == 1):
+            return self.grid_capacity(total_a if before_move else 0, False)
+        limit = self.config["grid_limit_a"]
+        # The meter on the inverter input sees the battery charging; it gives way by itself once moved.
+        inverter_a = self._measurement("grid_current", "current") if before_move and self.entities["grid_current"] else 0
+        return not limit or total_a + (inverter_a or 0) <= limit
+
+    def _sun_covers_boiler(self, data, rule):
+        """With SOLAR or ON and enough sun the boiler stays on the inverter."""
+        if not (rule.forced or self.boiler_mode("solar")) or None in (data.pv_w, self._house_base):
+            return False
+        return data.pv_w - self._house_base - self.config["pv_reserve_w"] >= self.config["boiler_w"]
+
     def _house_goes_home(self, data, plan, window, ending, ev_forced, target_reached, charging_now):
         """HEM moved the whole house to the grid to charge; return it once that charging is over."""
         if self.entry.options.get("ats_to_grid") is None or self.entry.options.get("ats_override"):
             return False
         if self.source_solar() is True and self.source_ready():
             self._save_option("ats_to_grid", None)
+            self._save_option("ats_for_boiler", None)
             return False
         if window or ending or charging_now or plan.source_solar is not None:
             return False
         if self.entities["wallbox_source"] or data.source_solar is not False:
             return False
+        for_boiler = self.entry.options.get("ats_for_boiler")
+        # A session HEM does not run is not cut off to bring the house back.
+        if for_boiler and not self.config["control_ev"] and (data.session is True or data.status == "charging"):
+            return False
+        # Moved for the boiler, the house waits on the grid only for a car that is really there.
         night = data.night is True and data.tariff is True and not target_reached and ev_forced != "off"
-        return not night
+        return not (night and (not for_boiler or data.connected is True))
 
     def _ev_action(self, data, plan):
         now = monotonic()

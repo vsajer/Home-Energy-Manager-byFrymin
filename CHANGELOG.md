@@ -1,5 +1,11 @@
 # Změny
 
+## 2.9.5
+
+**Nové**
+- Když v nízkém tarifu bojler opravdu topí (volbou NT nebo tlačítkem ON), HEM se zapnutým automatickým přepínáním ATS přepne dům na síť, aby bojler nebral energii z domácí baterie. Na měnič se vrátí 10 minut po dotopení nebo s koncem tarifu.
+- Nepřepne, když slunce na bojler stačí, když by dům s bojlerem překročil proudový limit sítě (rezerva se tady nepřičítá) nebo je dům přepnutý ručně.
+
 ## 2.9.4
 
 **Nové**
