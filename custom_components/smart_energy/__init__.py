@@ -12,6 +12,7 @@ from homeassistant.helpers.start import async_at_started
 from .audit import AuditLog
 from .const import DOMAIN, NAME, SHORT_NAME, VERSION
 from .controller import EnergyController
+from .costs import EnergyCosts
 from .history import EnergyHistory
 from .panel_api import async_register_commands
 from .priority import migrate_priorities, migrate_priority_range
@@ -23,6 +24,7 @@ PANEL_ASSET = "/smart_energy_assets/energy-panel.js"
 CARD_ASSET = "/smart_energy_assets/energy-cockpit.js"
 APPLIANCE_EDITOR_ASSET = "/smart_energy_assets/appliance-editor.js"
 VEHICLE_ASSET = "/smart_energy_assets/vehicle-silver.webp"
+PRICES_ASSET = "/smart_energy_assets/prices.js"
 
 
 async def async_migrate_entry(hass, entry):
@@ -73,6 +75,7 @@ async def async_setup(hass, config):
         StaticPathConfig(PANEL_ASSET, str(Path(__file__).with_name("energy-panel.js")), False),
         StaticPathConfig(CARD_ASSET, str(Path(__file__).with_name("energy-cockpit.js")), False),
         StaticPathConfig(APPLIANCE_EDITOR_ASSET, str(Path(__file__).with_name("appliance-editor.js")), False),
+        StaticPathConfig(PRICES_ASSET, str(Path(__file__).with_name("prices.js")), False),
         StaticPathConfig(VEHICLE_ASSET, str(Path(__file__).with_name("vehicle-silver.webp")), True),
     ])
     async_register_commands(hass)
@@ -88,7 +91,9 @@ async def async_setup_entry(hass, entry):
     await statistics.load()
     history = EnergyHistory(hass, entry.entry_id)
     await history.load()
-    controller = entry.runtime_data = EnergyController(hass, entry, audit, statistics, history)
+    costs = EnergyCosts(hass, entry.entry_id)
+    await costs.load()
+    controller = entry.runtime_data = EnergyController(hass, entry, audit, statistics, history, costs)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     registry = er.async_get(hass)
     diagnostics = {
@@ -101,7 +106,7 @@ async def async_setup_entry(hass, entry):
         frontend_url_path=PANEL_PATH,
         webcomponent_name="smart-energy-panel",
         sidebar_title=SHORT_NAME,
-        sidebar_icon="mdi:solar-power",
+        sidebar_icon="hem:logo",
         module_url=f"{PANEL_ASSET}?v={VERSION}",
         config={
             "entry_id": entry.entry_id,
@@ -126,6 +131,7 @@ async def _flush(controller):
     await controller.audit.flush()
     await controller.statistics.flush()
     await controller.history.flush()
+    await controller.costs.flush()
 
 
 async def async_unload_entry(hass, entry):

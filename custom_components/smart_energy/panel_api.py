@@ -12,10 +12,12 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import Context, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from .device_rules import DEVICES, valid_device_rules
 from .backup import export, merge_counters, parse
 from .changes import changed
+from .costs import billing, clean as clean_prices, monthly_fee, period_for, unit_price
 from .const import (
     CONTROL_DEFAULTS, CONTROL_RANGES, DEVICE_CONTROLS, DOMAIN, ENTITY_DOMAINS, INDICATOR_OUTLET_RANGES, OPTIONAL_ENTITIES,
     OUTLET_DEFAULTS, OUTLET_RANGES, VERSION, valid_control_limits,
@@ -63,6 +65,8 @@ def async_register_commands(hass):
     websocket_api.async_register_command(hass, write_departure)
     websocket_api.async_register_command(hass, export_backup)
     websocket_api.async_register_command(hass, import_backup)
+    websocket_api.async_register_command(hass, read_prices)
+    websocket_api.async_register_command(hass, write_prices)
 
 
 def _check_controls(settings):
@@ -451,12 +455,14 @@ def write_outlet(hass, connection, msg):
 @websocket_api.require_admin
 @websocket_api.websocket_command({
     "type": "smart_energy/discovery/ignore", vol.Required("entry_id"): str, vol.Required("entity"): str,
+    vol.Optional("restore", default=False): bool,
 })
 def ignore_found(hass, connection, msg):
-    """Stop offering a found device."""
+    """Stop offering a found device or counting a stored meter, or take that back."""
     if (entry := _loaded_entry(hass, connection, msg)) is None:
         return
-    ignored = sorted({*entry.options.get("discovery_ignored", []), msg["entity"]})[:500]
+    before = set(entry.options.get("discovery_ignored", []))
+    ignored = sorted(before - {msg["entity"]} if msg["restore"] else before | {msg["entity"]})[:500]
     hass.config_entries.async_update_entry(entry, options={**entry.options, "discovery_ignored": ignored})
     connection.send_result(msg["id"], _result(entry))
 
@@ -556,7 +562,7 @@ def export_backup(hass, connection, msg):
     controller = entry.runtime_data
     connection.send_result(msg["id"], export(
         entry.data, entry.options, controller.statistics.records, controller.history.data,
-        VERSION, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+        VERSION, datetime.now(timezone.utc).isoformat(timespec="seconds"), controller.costs.data))
 
 
 @websocket_api.require_admin
@@ -583,8 +589,63 @@ async def import_backup(hass, connection, msg):
             return
         # Unloading flushes both stores, so the merged counters are written before the reload.
         merge_counters(msg["backup"], controller.statistics.records, controller.history.data)
+        controller.costs.merge((msg["backup"].get("counters") or {}).get("costs"))
         hass.config_entries.async_update_entry(entry, data={**entry.data, **data}, options=options)
         controller.apply_outlets(options["outlets"])
         controller.audit.record("settings", "backup_restore", details={"created": str(msg["backup"].get("created"))[:40]})
     connection.send_result(msg["id"])
     hass.config_entries.async_schedule_reload(entry.entry_id)
+
+
+def _prices(hass, entry):
+    """The price list with what it means today and what has been counted so far."""
+    controller = entry.runtime_data
+    prices = clean_prices(entry.options.get("prices"))
+    today = dt_util.now().date().isoformat()
+    period = period_for(prices["periods"], today)
+    registry = er.async_get(hass)
+    ids = {key: registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}")
+           for key in ("price_vt", "price_nt", "grid_vt_energy", "grid_nt_energy", "pv_savings")}
+    return {
+        "prices": prices,
+        "current": None if period is None else {
+            "from": period["from"], "vt": unit_price(period, False), "nt": unit_price(period, True),
+            "monthly": monthly_fee(period)},
+        "counters": controller.costs.data,
+        "billing": billing(prices, today),
+        "entities": ids,
+    }
+
+
+@callback
+@websocket_api.require_admin
+@websocket_api.websocket_command({"type": "smart_energy/prices", vol.Required("entry_id"): str})
+def read_prices(hass, connection, msg):
+    if (entry := _loaded_entry(hass, connection, msg)) is not None:
+        connection.send_result(msg["id"], _prices(hass, entry))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/prices/save", vol.Required("entry_id"): str, vol.Required("prices"): dict,
+})
+@websocket_api.async_response
+async def write_prices(hass, connection, msg):
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    try:
+        prices = clean_prices(msg["prices"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    controller = entry.runtime_data
+    async with controller.action_lock:
+        if entry.state is not ConfigEntryState.LOADED or entry.runtime_data is not controller:
+            connection.send_error(msg["id"], "conflict", "Integrace se právě načítá. Zkus to znovu.")
+            return
+        if hass.config_entries.async_update_entry(entry, options={**entry.options, "prices": prices}):
+            controller.audit.record("settings", "prices_save")
+            for update in list(controller.listeners):
+                update()
+    connection.send_result(msg["id"], _prices(hass, entry))
+

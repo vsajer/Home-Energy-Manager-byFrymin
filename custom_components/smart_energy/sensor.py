@@ -20,6 +20,12 @@ async def async_setup_entry(hass, entry, async_add_entities):
           for device, categories in CATEGORIES.items() for category in categories),
         CapacitySensor(entry),
         BatteryEtaSensor(entry),
+        PriceSensor(entry, "price", "Electricity Price", None),
+        PriceSensor(entry, "price_vt", "Electricity Price High Tariff", False),
+        PriceSensor(entry, "price_nt", "Electricity Price Low Tariff", True),
+        GridEnergySensor(entry, "grid_vt", "Grid Energy High Tariff"),
+        GridEnergySensor(entry, "grid_nt", "Grid Energy Low Tariff"),
+        SavingsSensor(entry),
     ])
 
     controller = entry.runtime_data
@@ -225,3 +231,61 @@ class BatteryEtaSensor(HistorySensor):
     @property
     def native_value(self):
         return self.controller.battery_eta_min
+
+
+class PriceSensor(HistorySensor):
+    """What a kWh costs, for the Home Assistant Energy dashboard."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:cash"
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, entry, key, name, low):
+        super().__init__(entry, key, name)
+        self.low = low
+
+    @property
+    def native_unit_of_measurement(self):
+        return f"{self.hass.config.currency}/kWh"
+
+    @property
+    def native_value(self):
+        return self.controller.price(self.low)
+
+
+class GridEnergySensor(HistorySensor):
+    """Energy taken from the grid in one tariff, worked out by HEM."""
+
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+
+    def __init__(self, entry, key, name):
+        super().__init__(entry, f"{key}_energy", name)
+        self.entity_id = f"sensor.{DOMAIN}_grid_energy_{key[-2:]}"
+        self.counter = key
+
+    @property
+    def native_value(self):
+        return self.controller.costs.total(self.counter)
+
+
+class SavingsSensor(HistorySensor):
+    """Money saved because the solar system supplied the house instead of the grid."""
+
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_icon = "mdi:piggy-bank-outline"
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, entry):
+        super().__init__(entry, "pv_savings", "Solar Savings")
+
+    @property
+    def native_unit_of_measurement(self):
+        return self.hass.config.currency
+
+    @property
+    def native_value(self):
+        return self.controller.costs.total("saved_kc")
+

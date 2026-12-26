@@ -10,6 +10,16 @@
 - Přepínač **Aktivní řízení HEM** je nahoře v Nastavení. Spotřebiče dříve vyňaté z řízení prioritou +3 se převedou do režimu **Jen sledovat**.
 - Klimatizaci auta lze přiřadit jako entitu `climate` nebo `binary_sensor`. HEM zobrazuje stav. Měřicí role v panelu filtrují odpovídající veličinu podle jednotky a dostupné třídy zařízení.
 - U staršího měření zásuvky Přehled zobrazuje poslední hodnotu a její stáří. Pro automatické rozhodování dál platí kontrola čerstvosti.
+- Pod schématem toků běží **řádek zpráv**. Nejdřív jsou varování, potom události s časem od nejbližší a nakonec současný stav. Po najetí myší se zastaví.
+  - Události: kdy domácí baterie dojde nebo bude plná (z průměru posledních 10 minut a zadané kapacity), začátek nabíjení baterie ze sítě podle pravidel, začátek a konec nízkého tarifu, nabíjení auta, ohřev bojleru, spotřebiče spouštěné podle hodin a východ slunce s předpovědí na zítra.
+  - Časy se znakem ≈ jsou odhady. Pravidla závislé na čidlech (okno, teplota, přebytek) se předem odhadnout nedají, a proto v řádku nejsou.
+- Kliknutím na **spotřebič** se nad grafem ukážou dlaždice s malou křivkou: **Dnes** (kWh a doba provozu), **Příkon** (poslední hodina a dnešní maximum), **Sepnutí dnes** a **7 dní**. Spotřebiči bez měření příkonu zůstanou jen ty, pro které HEM má údaje.
+- **Nastavení → Ceny**: ceník se zadává jako na faktuře (bez DPH, Kč/MWh a Kč/měsíc) a má datum platnosti; změnu cen přidej jako **Nový ceník**.
+  - HEM z něj vytvoří senzory ceny VT, NT a aktuální ceny, počítadla odběru ze sítě VT a NT a senzor úspory. Tlačítko **Propsat do Energie** je v Energii Home Assistantu nastaví jako dvě přípojky ze sítě.
+  - Bez hlavního elektroměru je odběr ze sítě odhad (spotřeba domu na síti, auto na síti a nabíjení domácí baterie). Přesné vyúčtování dávají odečty elektroměru v části **Vyúčtování a zálohy**.
+  - Úspora po měsících se bere z měřičů solárů a baterie v Energii a z ceníku pro daný měsíc.
+- Kliknutím na **Sledované** v Přehledu otevřeš spotřebu zařízení: **Dnes** z měření HEM, **Měsíc** a **Rok** z hodnot uložených v Energii Home Assistantu, včetně soláru, baterie a sítě. Křížkem vyřadíš druhé měření téhož spotřebiče a tlačítkem pod seznamem ho vrátíš.
+- Zařízení z Energie, které HEM ještě nezná a má jeden ovládací spínač, se nabídne v **Nastavení → Spotřebiče** mezi nalezenými a přidá se jako **Jen sledovat**.
 
 - V **Přehledu** otevřeš podrobnosti kliknutím na kartu soláru, wallboxu nebo bojleru. Karta bojleru přebírá režim, stav ohřevu a presety z termostatu. Teplotu řídí termostat. Automatika HEM může pozastavit ohřev kvůli prioritám nebo ochraně EPS a následně obnovit režim, který sama přerušila.
 - Když v nízkém tarifu bojler opravdu topí (volbou NT nebo tlačítkem ON) a auto se nenabíjí ze slunce, HEM se zapnutým automatickým přepínáním ATS přepne dům na síť. Vrátí ho 10 minut po dotopení nebo s koncem tarifu. Nepřepne, když slunce na bojler stačí, když by dům s bojlerem překročil proudový limit sítě (rezerva se tady nepřičítá) nebo je dům přepnutý ručně.

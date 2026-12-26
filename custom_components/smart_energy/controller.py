@@ -14,9 +14,11 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
 
+from .agenda import appliance_event, battery_charge
 from .allocation import allocate
 from .alarms import active_warning, alarm_status, code_and_text, code_name
 from .charge_plan import advance as advance_plan, holds as plan_holds, new_plan, worth_saving
+from .costs import clean as clean_prices, flows, period_for, unit_price
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, SOURCE_ROLES, notify_targets
 from .departure import plan_departure
 from .device_rules import decide, fixed_decision
@@ -35,7 +37,8 @@ from .priority import PriorityScores, ranking_key
 from .wallbox_notifications import WallboxNotifications
 from .policy import (
     EVInput, EVPlan, GRID_VOLTAGE_V, IDLE_STATUSES, KNOWN_STATUSES, MIN_A, NIGHT_TARIFF_DELAY,
-    NO_BATTERY_RULES, SOURCE_IDLE_SECONDS, SOURCE_SETTLE_SECONDS, battery_eta, grid_charge, plan_ev, plan_solar,
+    NO_BATTERY_RULES, SOURCE_IDLE_SECONDS, SOURCE_SETTLE_SECONDS, battery_empty, battery_eta, grid_charge, plan_ev,
+    plan_solar,
 )
 
 RAMP_DELAYS = {"solar": "ev_solar_step_s", "night": "ev_night_step_s",
@@ -55,13 +58,14 @@ BATTERY_HOLD_S = 600
 BOILER_GRID_HOLD_S = 600  # the changeover stays put between two heating cycles
 
 class EnergyController:
-    def __init__(self, hass, entry, audit, statistics=None, history=None):
+    def __init__(self, hass, entry, audit, statistics=None, history=None, costs=None):
         self.hass = hass
         self.entry = entry
         self.audit = audit
         self._why = {}  # what the regulator was reacting to, per command, for the log
         self.statistics = statistics
         self.history = history
+        self.costs = costs
         self.entities = {role: entry.data.get(role) for role in ENTITY_DOMAINS}
         self.config = {**CONTROL_DEFAULTS, **entry.options, "control_outlets": True}
         self.outlet_settings = self._allowed_outlets(entry.options.get("outlets", []))
@@ -123,6 +127,7 @@ class EnergyController:
         self._auto_preheat_reason = ""
         self._charge_samples = deque()
         self.battery_eta_min = None
+        self.battery_empty_min = None
         self._battery_charging = False
         self._battery_charge_reason = ""
         self._battery_hold_until = 0
@@ -727,6 +732,29 @@ class EnergyController:
             return None
         return quantity_value(state, "energy")
 
+    def price(self, low=None):
+        """Kč per kWh now, or in the given tariff. None without a price list."""
+        prices = clean_prices(self.entry.options.get("prices"))
+        period = period_for(prices["periods"], dt_util.now().date().isoformat())
+        if period is None:
+            return None
+        return unit_price(period, self._flag("tariff") is True if low is None else low)
+
+    def _record_costs(self, eps_w, house_on_inverter, house_solar, car_grid_w, grid_w):
+        """Count what was taken from the grid and what the own supply saved, by tariff."""
+        if self.costs is None:
+            return
+        # What the inverter itself takes from the grid, mostly to charge the home battery.
+        if self._flag("grid_relay") is False:
+            input_w = 0
+        else:
+            amps = self._measurement("grid_current", "current") if self.entities["grid_current"] else None
+            input_w = amps * GRID_VOLTAGE_V if amps is not None else grid_w
+        inverter_on_house = True if house_on_inverter else False if house_solar is False else None
+        found = flows(inverter_on_house, eps_w, self.costs.house(self._house_w), input_w, car_grid_w)
+        low = self._flag("tariff") is True
+        self.costs.record(dt_util.now(), found, low, self.price(low))
+
     def _statistics(self, key, watts, drawing, meter=None):
         if self.statistics is None:
             return {}
@@ -1016,7 +1044,34 @@ class EnergyController:
         # Without a capacity an assigned ETA sensor still serves.
         self.battery_eta_min = (battery_eta(soc, average, capacity) if capacity
                                 else self._measurement("eta", "duration"))
+        self.battery_empty_min = battery_empty(soc, average, capacity)
         return self.battery_eta_min
+
+    def _agenda(self, outlets, soc):
+        """Starts and ends to come that the stored rules and the clock already decide."""
+        if not self.active:
+            return []
+        local = dt_util.as_local(dt_util.utcnow())
+        facts = {"sunrise": self._sun_minute("sunrise", local), "sunset": self._sun_minute("sunset", local)}
+        found = []
+        saved = self.entry.options.get("device_rules", {}).get("battery") or {}
+        if self.config["has_battery"] and self.config["control_battery"] and not saved.get("override"):
+            state = self._state("tariff_schedule")
+            rows = tariff_intervals(state.attributes.get("schedule")) if state else []
+            start = battery_charge(saved.get("sentences", []), soc, facts, local,
+                                   [(begin, end) for begin, end, low in rows if low], NIGHT_TARIFF_DELAY)
+            if start:
+                found.append({"at": start[0].timestamp(), "kind": "battery_charge", "soc": start[1]})
+        if self.config["control_outlets"]:
+            for item in outlets:
+                settings = item.automation or {}
+                if not item.enabled or item.priority == 3 or settings.get("mode") != "rules":
+                    continue
+                event = appliance_event(settings.get("sentences", []), item.on, facts, local)
+                if event:
+                    found.append({"at": event[1].timestamp(), "kind": "appliance_" + event[0],
+                                  "entity": item.entity, "name": settings.get("name")})
+        return found
 
     def _ev_battery_w(self):
         """Grid charging of the battery must not look like a surplus for the car."""
@@ -1524,6 +1579,7 @@ class EnergyController:
             used_a += car_on_grid_w / GRID_VOLTAGE_V - self.config["grid_reserve_w"] / GRID_VOLTAGE_V
         tariff_found, tariff_warning = self._tariff_level()
         self._warn_tariff(tariff_warning)
+        self._record_costs(data.eps_w, house_on_inverter, house_solar, car_on_grid_w, grid_w)
         self._publish("ev", {
             "tariff_plan": None if tariff_found is None else {**tariff_found, "state": tariff_warning},
             "tariff_low": self._flag("tariff"),
@@ -1597,6 +1653,8 @@ class EnergyController:
             "history": ev_history,
             "battery_capacity_measured_kwh": self.history.capacity() if self.history else None,
             "battery_eta_min": self.battery_eta_min,
+            "battery_empty_min": self.battery_empty_min,
+            "agenda": self._agenda(outlets, battery_soc if self.config["has_battery"] else None),
             "battery_charge": {"charging": self._battery_charging, "reason": self._battery_charge_reason,
                                "rule_index": self._device_index.get("battery")},
             "statistics": self._statistics("ev", data.ev_w, True if ev_running else (

@@ -78,6 +78,13 @@ def battery_eta(soc, charge_w, capacity_kwh):
     return ceil((100 - soc) / 100 * capacity_kwh * 60000 / (charge_w * CHARGING_EFFICIENCY))
 
 
+def battery_empty(soc, power_w, capacity_kwh):
+    """Minutes until the home battery is empty, or None while it does not discharge."""
+    if not soc or not capacity_kwh or power_w is None or power_w > -100:
+        return None
+    return round(soc / 100 * capacity_kwh * 60000 * CHARGING_EFFICIENCY / -power_w)
+
+
 def grid_charge(wanted, source_low, tariff_age, soc, fault):
     """The limits that apply whatever the rules of the home battery say."""
     if not wanted:

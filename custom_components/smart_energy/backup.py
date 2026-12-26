@@ -5,6 +5,7 @@ from re import fullmatch
 
 from .appliance_rules import DOMAINS
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS
+from .costs import clean as clean_prices
 from .device_rules import DEVICES, valid_device_rules
 
 FORMAT = "hem-backup"
@@ -13,9 +14,9 @@ SWITCHES = ("ev_solar", "ev_night", "boiler_solar", "boiler_night")
 LISTS = ("watched_entities", "discovery_ignored")
 
 
-def export(data, options, statistics, history, version, created):
+def export(data, options, statistics, history, version, created, costs=None):
     """The document; running state such as a charge plan or a preheat is left out."""
-    keys = (*CONTROL_DEFAULTS, *SWITCHES, *LISTS, "interventions_active", "outlets", "device_rules")
+    keys = (*CONTROL_DEFAULTS, *SWITCHES, *LISTS, "interventions_active", "outlets", "device_rules", "prices")
     return {
         "format": FORMAT, "schema": SCHEMA, "version": version, "created": created,
         "entities": {role: data.get(role) for role in ENTITY_DOMAINS},
@@ -24,6 +25,7 @@ def export(data, options, statistics, history, version, created):
             "statistics": {key: {"total_wh": row["total_wh"]} for key, row in statistics.items() if "total_wh" in row},
             "history": {key: history[key] for key in ("total", "months", "estimates", "runtime", "cycles")
                         if key in history},
+            **({"costs": costs} if costs else {}),
         },
     }
 
@@ -83,6 +85,8 @@ def parse(document, check_controls, check_outlet):
     _require(isinstance(rules, dict) and all(device in DEVICES and valid_device_rules(value, device)
                                              for device, value in rules.items()), "Neplatná pravidla v záloze.")
     options["device_rules"] = rules
+    if "prices" in saved:
+        options["prices"] = clean_prices(saved["prices"])
     # A restored setup never starts switching by itself.
     options.update(interventions_active=False, control_outlets=True)
     return data, options

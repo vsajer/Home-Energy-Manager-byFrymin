@@ -1,5 +1,24 @@
 # Změny
 
+## 3.0.0
+
+**Ceny elektřiny (Nastavení → Ceny)**
+- Ceník se zadává jako na faktuře (bez DPH) a má datum platnosti, takže starší ceny zůstávají uložené.
+- Nové senzory: cena VT, NT a aktuální, odběr ze sítě VT a NT a úspora díky FVE.
+- Tlačítko **Propsat do Energie** nastaví v Energii Home Assistantu dvě přípojky ze sítě s cenami z HEM.
+- Vyúčtování z odečtů elektroměru se zálohami a přehled úspory po měsících.
+- Bez hlavního elektroměru je odběr ze sítě jen odhad.
+
+**Přehled**
+- Pod schématem běží řádek zpráv seřazený podle času, včetně toho, kdy dojde nebo se nabije baterie.
+- Po kliknutí na spotřebič jsou nahoře dlaždice s křivkou dne: Dnes, Příkon, Sepnutí a 7 dní.
+- Sledovanou spotřebu lze zobrazit za Dnes, Měsíc a Rok a jednotlivá zařízení vyřadit.
+
+**Nastavení**
+- Barevná ikona HEM v postranním menu.
+- Režimy baterie se vybírají obyčejným seznamem.
+- Zařízení z Energie s jedním spínačem lze přidat jako Jen sledovat.
+
 ## 2.9.5
 
 **Nové**

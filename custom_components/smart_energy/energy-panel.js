@@ -1,7 +1,8 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.9.5";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=3.0.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.9.5";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=3.0.0";
+import "./prices.js?v=3.0.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -532,12 +533,14 @@ const layout = `
         <a class="settings" href="/smart-energy/nastaveni/wallbox" data-settings-link="wallbox">EV</a>
         <a class="settings" href="/smart-energy/nastaveni/bojler" data-settings-link="bojler">Bojler</a>
         <a class="settings" href="/smart-energy/nastaveni/spotrebice" data-settings-link="spotrebice">Spotřebiče</a>
+        <a class="settings" href="/smart-energy/nastaveni/ceny" data-settings-link="ceny">Ceny</a>
         <a class="settings" href="/smart-energy/protokol" data-settings-link="protokol">Protokol</a>
       </nav>
     </div>
   <main class="settings-page" hidden>
     <div class="detail">
-      <section class="card full tuning" data-settings-view="solar wallbox bojler spotrebice">
+      <section class="card full tuning" data-settings-view="solar wallbox bojler spotrebice ceny">
+      <smart-energy-prices data-settings-view="ceny"></smart-energy-prices>
       <details class="fold mode-setting" data-settings-view="solar">
           <summary>Nastavení systému</summary>
         <p class="hint">Které zařízení máš. Vypnuté zařízení zmizí ze záložek a HEM ho neřídí.</p>
@@ -679,7 +682,7 @@ const layout = `
           <div class="tuning-fields"></div>
           <p class="hint" data-settings-view="solar wallbox bojler">Původní automatizace mohou ovládat stejné entity. Ruční povely jsou dostupné při vypnutém automatickém řízení daného zařízení v tomto regulátoru.</p>
           <p class="hint" data-settings-view="wallbox">Oznámení: vyber telefony, reproduktory nebo jiné výstupy. Tlačítka umí jen telefon s aplikací Home Assistant, platí 10 minut a pouze pro stejné připojení auta.</p>
-          <p class="hint" data-settings-view="solar wallbox bojler">Změny se ukládají samy.</p>
+          <p class="hint" data-settings-view="solar wallbox bojler ceny">Změny se ukládají samy.</p>
         </form>
         <p class="message tuning-message" role="status"></p>
       </section>
@@ -710,7 +713,7 @@ const applianceModeKeys = { ...Object.fromEntries(Object.entries(applianceModes)
   "Auto z FVE": "solar" };
 const outletNumbers = ["watts", "min_on_s", "min_off_s"];
 const settingsTitles = { solar: "Solární systém", wallbox: "EV", bojler: "Bojler",
-  spotrebice: "Spotřebiče", notifikace: "Oznámení" };
+  spotrebice: "Spotřebiče", notifikace: "Oznámení", ceny: "Ceny" };
 const viewAliases = { auto: "wallbox", notifikace: "wallbox", limity: "solar", kokpit: "spotrebice", entity: "spotrebice" };
 const deviceRoles = {
   // Order: solar, battery, EPS, grid, ATS, inverter.
@@ -1403,6 +1406,10 @@ class SmartEnergyPanel extends HTMLElement {
       this.settingsView = Object.hasOwn(settingsTitles, view) ? view : "solar";
       this.showSettingsView();
     }
+    if (page === 1 && this.settingsView === "ceny" && this.currentHass && this.panelConfig) {
+      this.shadowRoot.querySelector("smart-energy-prices").open(this.currentHass,
+        (type, changes) => this.callSettings(type, changes));
+    }
     if (page === 1 && this.currentHass && this.panelConfig && !this.controlSnapshot && !this.loadingControls) {
       this.loadControls();
     }
@@ -1651,10 +1658,15 @@ class SmartEnergyPanel extends HTMLElement {
         }
         const label = document.createElement("label");
         label.className = "form-row";
-        const input = document.createElement(key === "phases" ? "select" : "input");
+        // Mode names are picked from the assigned select; without it they are written by hand.
+        const modes = key === "battery_mode_charge" || key === "battery_mode_idle"
+          ? this.currentHass?.states[this.entities.battery_charge_mode]?.attributes.options ?? [] : [];
+        const input = document.createElement(key === "phases" || modes.length ? "select" : "input");
         input.name = key;
         if (key === "phases") {
           for (const count of [1, 3]) input.append(new Option(count, count));
+        } else if (modes.length) {
+          for (const mode of modes.includes(value) ? modes : [value, ...modes]) input.append(new Option(mode || "—", mode));
         } else if (typeof value === "number") {
           input.type = "number";
           [input.min, input.max] = ranges[key];
@@ -1669,10 +1681,6 @@ class SmartEnergyPanel extends HTMLElement {
         text.textContent = caption;
         label.append(text, input);
         fields.append(label);
-        // The mode names are offered from the assigned select, so nobody has to retype them.
-        if (key === "battery_mode_charge" || key === "battery_mode_idle") {
-          textPicker(input, () => this.currentHass?.states[this.entities.battery_charge_mode]?.attributes.options ?? []);
-        }
       }
       group.append(heading, fields);
       if ("alarm_code_normal" in entries) this.arrangeAlarms(fields);
@@ -2458,7 +2466,7 @@ class SmartEnergyPanel extends HTMLElement {
     const ev = states[diagnostics.ev]?.attributes ?? {};
     const boiler = states[diagnostics.boiler]?.attributes ?? {};
     const outlets = states[diagnostics.outlets]?.attributes ?? {};
-    this.cockpit.readings = { ev, boiler, outlets, states, powerEntities: { thermostat: entities.boiler, climate: entities.vehicle_climate }, chargeProfiles: {
+    this.cockpit.readings = { ev, boiler, outlets, states, hass: this.currentHass, powerEntities: { thermostat: entities.boiler, climate: entities.vehicle_climate }, chargeProfiles: {
       available: Boolean(this.entitySettings), pending: this.commandPending,
       message: this.chargeProfileMessage,
     } };
@@ -3163,22 +3171,38 @@ class SmartEnergyPanel extends HTMLElement {
     if (!this.found || this.found.known !== known || Date.now() - this.found.at > 60000) {
       this.foundBusy = true;
       try {
-        this.found = { ...(await this.callSettings("smart_energy/outlets")), known, at: Date.now() };
+        const counted = await this.currentHass.callWS({ type: "energy/get_prefs" })
+          .then((prefs) => prefs.device_consumption ?? [], () => []);
+        this.found = { ...(await this.callSettings("smart_energy/outlets")), counted, known, at: Date.now() };
       } catch {
         return;
       } finally {
         this.foundBusy = false;
       }
     }
-    const { outlets = [], excluded = [], ignored = [], devices = {} } = this.found;
+    const { outlets = [], excluded = [], ignored = [], devices = {}, counted = [] } = this.found;
     const used = new Set([...published.map((item) => item.entity), ...outlets.map((item) => item.entity),
       ...excluded, ...ignored, ...Object.values(this.entities ?? {})]);
     const meters = new Map(Object.entries(devices)
       .filter(([id]) => states[id]?.attributes.device_class === "power").map(([id, device]) => [device, id]));
-    const list = Object.entries(devices).filter(([id, device]) => id.startsWith("switch.") && !used.has(id)
-      && states[id] && meters.has(device)).map(([id, device]) => ({ id, meter: meters.get(device),
-      name: states[id].attributes.friendly_name ?? id }));
-    const signature = list.map((item) => item.id).join();
+    const offered = new Map(Object.entries(devices).filter(([id, device]) => id.startsWith("switch.") && !used.has(id)
+      && states[id] && meters.has(device)).map(([id, device]) => [id, { id, meter: meters.get(device),
+      name: states[id].attributes.friendly_name ?? id }]));
+    // What the Energy dashboard counts is offered too, when its device has exactly one switch to control.
+    const registry = this.currentHass.entities ?? {};
+    const measured = new Set([...published, ...outlets].map((item) => item.power_sensor).filter(Boolean));
+    const taken = new Set([...measured].map((id) => registry[id]?.device_id).filter(Boolean));
+    for (const row of counted) {
+      const device = registry[row.stat_consumption]?.device_id;
+      if (!device || taken.has(device) || measured.has(row.stat_rate) || ignored.includes(row.stat_consumption)) continue;
+      const switches = Object.keys(devices).filter((id) => id.startsWith("switch.") && devices[id] === device);
+      const [id] = switches;
+      if (switches.length !== 1 || used.has(id) || !states[id]) continue;
+      offered.set(id, { id, meter: meters.get(device) ?? (states[row.stat_rate] ? row.stat_rate : undefined),
+        name: row.name || (states[id].attributes.friendly_name ?? id), energy: true });
+    }
+    const list = [...offered.values()];
+    const signature = list.map((item) => item.id + (item.energy ? "+" : "")).join();
     if (box.dataset.signature === signature) return;
     box.dataset.signature = signature;
     box.hidden = !list.length;
@@ -3201,7 +3225,8 @@ class SmartEnergyPanel extends HTMLElement {
         element.addEventListener("click", () => work(element));
         return element;
       };
-      row.append(Object.assign(document.createElement("span"), { textContent: item.name }), type,
+      const title = item.name + (item.energy ? " · z Energie" : "");
+      row.append(Object.assign(document.createElement("span"), { textContent: title }), type,
         button("Přidat", (element) => this.addFound(item, type.value, element)),
         button("Ignorovat", async () => {
           try {

@@ -1,4 +1,4 @@
-import { describeRule } from "./appliance-editor.js?v=2.9.5";
+import { describeRule } from "./appliance-editor.js?v=3.0.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -62,6 +62,46 @@ export function setSwitchState(button, enabled) {
 }
 
 export const switchFace = '<span class="hem-switch-state" aria-hidden="true">OFF</span>';
+
+// HEM's own house in the sidebar. Home Assistant draws menu icons in one colour, so the icon
+// set gives the plain shape and the full brand picture is laid over it in the sidebar.
+const HEM_MARK = "M12 1.6L23 10.5H20.3V22.3H3.7V10.5H1Z M12 5.7L6.4 10.4V19.7H17.6V10.4Z "
+  + "M13.2 8.4L8.2 14.3H11.4L10.5 18.8L15.9 12.3H12.9Z";
+window.customIcons = window.customIcons ?? {};
+window.customIcons.hem = { getIcon: async () => ({ path:HEM_MARK, viewBox:"0 0 24 24" }) };
+
+const HEM_PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
+  + '<linearGradient id="a" x2="0" y2="1"><stop stop-color="#266453"/><stop offset="1" stop-color="#13252e"/></linearGradient>'
+  + '<rect x="8" y="8" width="496" height="496" rx="112" fill="url(#a)" stroke="#6fae92" stroke-width="12"/>'
+  + '<path fill="#d9f5e6" d="M256 105L404 225H368V384H145V225H108Z"/>'
+  + '<path fill="#102e33" d="M256 160L332 224V348H181V224Z"/>'
+  + '<path fill="#adf29a" d="M272 197L205 276H248L236 336L308 249H268Z"/></svg>';
+
+// Should a new Home Assistant build its sidebar differently, the one-colour icon simply stays.
+function paintSidebar(tries = 0) {
+  const sidebar = document.querySelector("home-assistant")?.shadowRoot?.querySelector("home-assistant-main")
+    ?.shadowRoot?.querySelector("ha-sidebar")?.shadowRoot;
+  if (!sidebar) {
+    if (tries < 60) setTimeout(() => paintSidebar(tries + 1), 500);
+    return;
+  }
+  const paint = () => {
+    const icon = sidebar.querySelector("#sidebar-panel-smart-energy > ha-icon");
+    if (!icon || icon.parentElement.querySelector(".hem-logo")) return;
+    const picture = document.createElement("img");
+    picture.className = "hem-logo";
+    picture.slot = "start";
+    picture.alt = "";
+    picture.src = "data:image/svg+xml," + encodeURIComponent(HEM_PICTURE);
+    // Two pixels wider than an icon on each side, so the house inside stays readable.
+    picture.style.cssText = "width:28px;height:28px;margin:-2px;flex:none";
+    icon.style.display = "none";
+    icon.after(picture);
+  };
+  paint();
+  new MutationObserver(paint).observe(sidebar, { childList:true, subtree:true });
+}
+paintSidebar();
 
 const cardSurface = `
   ${switchStyles}
@@ -174,7 +214,17 @@ class SmartEnergySolar extends HTMLElement {
     root.innerHTML = `<style>
       ${cardSurface}
       .stage { position:relative; height:clamp(290px,72cqi,320px); }
-      .loads { position:relative; height:136px; margin:-12px 0 10px; }
+      .loads { position:relative; height:136px; margin:-18px 0 0; }
+      /* One line telling what is coming, running round and round. */
+      .news { container-type:inline-size; overflow:hidden; white-space:nowrap; margin:8px 10px 7px; padding:3px 0;
+        border-radius:8px; background:#0b1b2bcc; border:1px solid #456581; font-size:12px; line-height:16px; color:#cfe6f7; }
+      .news-track { display:inline-flex; animation:news var(--news-time,30s) linear infinite; }
+      .news-track > span { min-width:100cqi; box-sizing:border-box; padding:0 14px; }
+      .news b { color:#fff; font-variant-numeric:tabular-nums; }
+      .news:hover .news-track { animation-play-state:paused; }
+      @keyframes news { to { transform:translateX(-50%); } }
+      @media (prefers-reduced-motion: reduce) { .news { white-space:normal; } .news-track { animation:none; display:block; }
+        .news-track > span { display:block; } .news-track > span[aria-hidden] { display:none; } }
       .loads .node { top:88px; height:106px; align-content:start; }
       .loads .wallbox { --x:13%; }
       .loads .boiler { --x:36.5%; }
@@ -204,6 +254,21 @@ class SmartEnergySolar extends HTMLElement {
       .usage .share i { display:block; height:100%; background:#85deff; }
       .usage .now { font-size:11px; color:#b8cbdc; text-align:right; white-space:nowrap; }
       .usage .total { display:flex; justify-content:space-between; margin:11px 2px 0; font-weight:700; font-size:13px; }
+      .usage .periods { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; margin-bottom:9px; }
+      .usage .periods button[aria-pressed=true] { background:#147747; border-color:#57b584; }
+      .usage .note { margin:0 2px 8px; font-size:11px; color:#b8cbdc; }
+      .usage .note:empty { display:none; }
+      .usage .system { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:0 0 9px; }
+      .usage .system[hidden] { display:none; }
+      .usage .system div { padding:7px 11px; border-radius:10px; border:1px solid #6d94b544; background:#122437; }
+      .usage .system dt { font-size:11px; color:#b8cbdc; }
+      .usage .system dd { margin:0; font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; }
+      .usage li.stored { grid-template-columns:22px minmax(0,1fr) 96px 22px; }
+      .usage li .drop { grid-column:4; grid-row:1 / span 2; width:22px; height:22px; padding:0; border:none;
+        background:none; opacity:.55; }
+      .usage .skipped { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:9px 2px 0; font-size:11px; color:#b8cbdc; }
+      .usage .skipped[hidden] { display:none; }
+      .usage .skipped button { font-size:11px; padding:3px 8px; }
       .relay { position:absolute; left:60%; top:19%; transform:translate(-50%,-50%); z-index:2; width:40px; display:grid; justify-items:center; }
       .relay svg { width:40px; height:18px; overflow:visible; }
       .relay path { fill:none; stroke:var(--contact,#8aa3b6); stroke-width:2.6; stroke-linecap:round; display:none; }
@@ -396,11 +461,18 @@ class SmartEnergySolar extends HTMLElement {
         <div class="node other">${gauge("other", "mdi:power-socket-eu")}
           <strong data-field="other"></strong><span class="name">Ostatní</span><small data-field="other-today"></small></div>
       </div>
+      <div class="news" hidden><div class="news-track"><span></span><span aria-hidden="true"></span></div></div>
       </div>
       </section>
       <dialog class="usage" aria-labelledby="usage-title">
         <header><h3 id="usage-title">Dnešní spotřeba zařízení</h3><button type="button">Zavřít</button></header>
+        <div class="periods" role="group" aria-label="Období">
+          <button type="button" data-period="day">Dnes</button><button type="button" data-period="month">Měsíc</button>
+          <button type="button" data-period="year">Rok</button></div>
+        <p class="note" role="status"></p>
+        <dl class="system" hidden></dl>
         <ol></ol>
+        <p class="skipped" hidden></p>
         <p class="total"><span>Celkem</span><span class="sum"></span></p>
       </dialog>`;
     bindCardDetail(this, "solar");
@@ -410,9 +482,12 @@ class SmartEnergySolar extends HTMLElement {
     const openUsage = (event) => {
       event.stopPropagation();
       event.preventDefault();
-      this.drawUsage();
+      this.showPeriod("day");
       if (!this.usage.open) this.usage.showModal();
     };
+    for (const button of this.usage.querySelectorAll("[data-period]")) {
+      button.addEventListener("click", () => this.showPeriod(button.dataset.period));
+    }
     monitored.addEventListener("click", openUsage);
     monitored.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") openUsage(event);
@@ -422,9 +497,10 @@ class SmartEnergySolar extends HTMLElement {
     this.wires = Object.fromEntries([...root.querySelectorAll("[data-wire]")].map((item) => [item.dataset.wire, item]));
   }
 
-  set readings({ ev, boiler, outlets, states = {}, powerEntities = {} }) {
+  set readings({ ev, boiler, outlets, states = {}, powerEntities = {}, hass }) {
     const data = ev ?? {};
     const root = this.shadowRoot;
+    this.ha = hass;
     // What the house takes beyond the wallbox, the boiler and the watched appliances; all sit behind the same output.
     const rest = (total, ...parts) => Number.isFinite(total) && parts.every(Number.isFinite)
       ? Math.max(0, parts.reduce((left, part) => left - part, total)) : null;
@@ -442,11 +518,17 @@ class SmartEnergySolar extends HTMLElement {
       const attributes = states[item.entity]?.attributes ?? {};
       const name = config.name || attributes.friendly_name || item.entity;
       const look = applianceLook(name, attributes);
-      return { name, icon:config.icon || look[0], color:config.icon_color || look[1],
+      return { name, icon:config.icon || look[0], color:config.icon_color || look[1], sensor:item.power_sensor,
         watts:item.measured_w, ...usedToday(item, states) };
     });
+    // The car and the boiler are named as HEM names them in the stored history too.
+    this.named = [
+      { sensor:data.power_sensor ?? powerEntities.ev, name:"Auto", icon:"mdi:ev-station", color:"#91e9a1" },
+      { sensor:boiler?.power_sensor ?? powerEntities.boiler, name:"Bojler", icon:"mdi:water-boiler", color:"#ffbd83" },
+      ...this.watched,
+    ].filter((item) => item.sensor);
     const monitoredToday = watched.length ? add(this.watched.map((item) => item.kwh)) : null;
-    if (this.usage.open) this.drawUsage();
+    if (this.usage.open && (this.period ?? "day") === "day") this.drawUsage();
     // A meter resting at zero stops reporting, yet an idle wallbox or boiler takes nothing.
     const carWatts = data.ev_w ?? (data.vehicle_charging === false ? 0 : null);
     const boilerWatts = boiler?.boiler_w ?? (boiler?.heating === false ? 0 : null);
@@ -608,13 +690,123 @@ class SmartEnergySolar extends HTMLElement {
       limit: hasLoad && !fromGrid
         ? (eps > limit ? "Překročen limit EPS" : "") : "",
     });
+    this.newsFacts = [data, boiler, outlets, states[powerEntities.thermostat]?.attributes,
+      { sun:states["sun.sun"], states }];
+    this.readForecast(hass);
+    this.drawNews();
   }
 
-  // The watched appliances, the biggest consumer of the day first.
+  // Tomorrow's sun from the forecast the Energy dashboard uses; asked at most twice an hour.
+  readForecast(hass) {
+    if (!hass?.callWS || Date.now() - (this.forecastAt ?? 0) < 1800000) return;
+    this.forecastAt = Date.now();
+    hass.callWS({ type:"energy/solar_forecast" }).then((found) => {
+      const next = new Date();
+      next.setDate(next.getDate() + 1);
+      const hours = Object.values(found ?? {}).flatMap((item) => Object.entries(item.wh_hours ?? {}))
+        .filter(([at]) => new Date(at).toDateString() === next.toDateString());
+      this.tomorrowKwh = hours.length ? hours.reduce((sum, [, wh]) => sum + wh, 0) / 1000 : null;
+      this.drawNews();
+    }).catch(() => {});
+  }
+
+  // The line is only touched when its words change, so it keeps running through the updates.
+  drawNews() {
+    if (!this.newsFacts) return;
+    const [data, boiler, outlets, tank, around] = this.newsFacts;
+    const lines = newsLines(data, boiler, outlets, tank, { ...around, tomorrowKwh:this.tomorrowKwh });
+    const box = this.shadowRoot.querySelector(".news");
+    const key = JSON.stringify(lines);
+    box.hidden = !lines.length;
+    if (key === this.newsKey) return;
+    this.newsKey = key;
+    const track = box.querySelector(".news-track");
+    for (const copy of track.children) {
+      copy.replaceChildren(...lines.flatMap((line) => {
+        const time = document.createElement("b");
+        time.textContent = line.time ?? "";
+        return [line.time ? "• " : "• ", time, (line.time ? " " : "") + line.text + "    "];
+      }));
+    }
+    // The same speed for a short and a long message; small changes leave the run alone.
+    const seconds = Math.max(18, Math.round(track.firstElementChild.textContent.length * .16));
+    if (Math.abs(seconds - (this.newsSeconds ?? 0)) > 4) {
+      this.newsSeconds = seconds;
+      track.style.setProperty("--news-time", seconds + "s");
+    }
+  }
+
+  async showPeriod(period) {
+    this.period = period;
+    this.stored = null;
+    const token = this.storedRequest = (this.storedRequest ?? 0) + 1;
+    for (const button of this.usage.querySelectorAll("[data-period]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.period === period));
+    }
+    const now = new Date();
+    this.usage.querySelector("h3").textContent = period === "day" ? "Dnešní spotřeba zařízení"
+      : period === "month" ? "Spotřeba za " + new Intl.DateTimeFormat("cs-CZ", { month: "long" }).format(now)
+        : "Spotřeba za rok " + now.getFullYear();
+    const note = this.usage.querySelector(".note");
+    note.textContent = period === "day" ? "" : "Načítám uložené hodnoty…";
+    this.drawUsage();
+    if (period === "day") return;
+    try {
+      // Only an administrator may ask what is left out; anybody else simply sees everything.
+      const [stored, ignored] = await Promise.all([storedEnergy(this.ha, period, now), this.askIgnored().catch(() => [])]);
+      if (token !== this.storedRequest) return;
+      this.stored = stored;
+      this.ignored = ignored;
+      note.textContent = "Uložené hodnoty z Energie v Home Assistantu.";
+    } catch (error) {
+      if (token !== this.storedRequest) return;
+      note.textContent = error?.code === "not_found" ? "V Home Assistantu není nastavená Energie."
+        : "Uložené hodnoty se nepodařilo načíst.";
+    }
+    this.drawUsage();
+  }
+
+  // Stored meters the user told HEM not to count, for instance a second meter of the same appliance.
+  askIgnored(changes) {
+    const entry_id = this.ha.panels?.["smart-energy"]?.config?.entry_id;
+    return this.ha.callWS({ type:"smart_energy/" + (changes ? "discovery/ignore" : "outlets"), entry_id, ...changes })
+      .then((result) => result.ignored ?? []);
+  }
+
+  async setCounted(entity, counted) {
+    try {
+      this.ignored = await this.askIgnored({ entity, restore:counted });
+    } catch (error) {
+      this.usage.querySelector(".note").textContent = error.message || "Nepodařilo se uložit.";
+      return;
+    }
+    this.drawUsage();
+  }
+
+  // The devices of the Energy dashboard, called and drawn like the same ones in HEM.
+  storedItems() {
+    const registry = this.ha?.entities ?? {};
+    const deviceOf = (id) => registry[id]?.device_id;
+    return (this.stored?.devices ?? []).map((row) => {
+      const device = deviceOf(row.id);
+      const match = this.named.find((item) => row.power && item.sensor === row.power)
+        ?? (device && this.named.find((item) => deviceOf(item.sensor) === device));
+      const title = row.name || this.ha.states[row.id]?.attributes.friendly_name || row.id.split(".")[1];
+      return { id:row.id, kwh:row.kwh, part:row.part, icon:match?.icon ?? "mdi:power-plug", color:match?.color ?? "#85deff",
+        name:match?.name ?? title.replace(/[ _](energie|energy)$/i, "").replaceAll("_", " ") };
+    });
+  }
+
+  // The watched appliances of today, or what is stored for the month and the year; the biggest consumer first.
   drawUsage() {
-    const items = [...this.watched ?? []].sort((a, b) =>
+    const day = (this.period ?? "day") === "day";
+    const all = day ? this.watched ?? [] : this.storedItems();
+    const left = new Set(day ? [] : this.ignored ?? []);
+    const items = all.filter((item) => !left.has(item.id)).sort((a, b) =>
       (b.kwh ?? -1) - (a.kwh ?? -1) || (b.watts ?? -1) - (a.watts ?? -1) || a.name.localeCompare(b.name, "cs"));
     const most = Math.max(0, ...items.map((item) => item.kwh ?? 0));
+    const amount = (item) => !Number.isFinite(item.kwh) ? "—"
+      : day ? energy(item.kwh, item.estimated) : display(Math.round(item.kwh * 10) / 10, "kWh");
     const element = (tag, className, text = "") => {
       const node = document.createElement(tag);
       node.className = className;
@@ -631,14 +823,75 @@ class SmartEnergySolar extends HTMLElement {
       bar.style.width = (most > 0 ? Math.max(0, item.kwh ?? 0) / most * 100 : 0) + "%";
       share.append(bar);
       row.append(icon, element("span", "what", item.name),
-        element("span", "used", Number.isFinite(item.kwh) ? energy(item.kwh, item.estimated) : "—"),
+        element("span", "used", amount(item)),
         share, element("span", "now", Number.isFinite(item.watts) ? display(Math.round(item.watts), "W") : ""));
+      if (!day && this.ha.user?.is_admin) {
+        row.className = "stored";
+        const drop = element("button", "drop", "×");
+        drop.type = "button";
+        drop.title = "Nepočítat " + item.name + " (například druhé měření téhož spotřebiče)";
+        drop.setAttribute("aria-label", drop.title);
+        drop.addEventListener("click", () => this.setCounted(item.id, false));
+        row.append(drop);
+      }
       return row;
     }));
-    const known = items.filter((item) => Number.isFinite(item.kwh));
-    this.usage.querySelector(".sum").textContent = !items.length ? "Žádné sledované zařízení"
-      : energy(known.reduce((sum, item) => sum + item.kwh, 0), known.some((item) => item.estimated));
+    const skipped = this.usage.querySelector(".skipped");
+    const out = all.filter((item) => left.has(item.id));
+    skipped.hidden = !out.length;
+    skipped.replaceChildren(...(out.length ? ["Nepočítá se:", ...out.map((item) => {
+      const back = element("button", "", item.name + " ↺");
+      back.type = "button";
+      back.title = "Znovu počítat";
+      back.addEventListener("click", () => this.setCounted(item.id, true));
+      return back;
+    })] : []));
+    const system = this.usage.querySelector(".system");
+    system.hidden = day || !this.stored?.system.length;
+    system.replaceChildren(...(system.hidden ? [] : this.stored.system).map((item) => {
+      const box = document.createElement("div");
+      box.append(element("dt", "", item.label), element("dd", "", amount(item)));
+      return box;
+    }));
+    // A device counted inside another one must not be added twice.
+    const known = items.filter((item) => Number.isFinite(item.kwh) && !item.part);
+    const total = known.reduce((sum, item) => sum + item.kwh, 0);
+    this.usage.querySelector(".sum").textContent = !day && !this.stored ? "—"
+      : !items.length ? "Žádné sledované zařízení"
+        : amount({ kwh:total, estimated:known.some((item) => item.estimated) });
   }
+}
+
+// What the Energy dashboard of Home Assistant has stored for this month or this year, in kWh.
+async function storedEnergy(hass, period, now) {
+  const prefs = await hass.callWS({ type: "energy/get_prefs" });
+  const system = new Map();
+  const labels = { solar:["Solár – výroba"], battery:["Baterie – vybito", "Baterie – nabito"],
+    grid:["Síť – odběr", "Síť – dodávka"], home:["Dům – spotřeba", "Dům – spotřeba"] };
+  for (const source of prefs.energy_sources ?? []) {
+    const given = source.stat_energy_from ?? source.flow_from?.map((flow) => flow.stat_energy_from);
+    const taken = source.stat_energy_to ?? source.flow_to?.map((flow) => flow.stat_energy_to);
+    [given, taken].forEach((ids, index) => {
+      const label = labels[source.type]?.[index];
+      const list = [ids].flat().filter(Boolean);
+      if (label && list.length) system.set(label, [...system.get(label) ?? [], ...list]);
+    });
+  }
+  const devices = prefs.device_consumption ?? [];
+  const ids = [...new Set([...[...system.values()].flat(), ...devices.map((row) => row.stat_consumption)])];
+  const start = new Date(now.getFullYear(), period === "month" ? now.getMonth() : 0, 1);
+  const rows = ids.length ? await hass.callWS({ type: "recorder/statistics_during_period",
+    start_time: start.toISOString(), statistic_ids: ids, period: period === "month" ? "day" : "month",
+    types: ["change"], units: { energy: "kWh" } }) : {};
+  const sum = (list) => {
+    const values = list.flatMap((id) => rows[id] ?? []).map((row) => row.change).filter(Number.isFinite);
+    return values.length ? values.reduce((total, value) => total + value, 0) : null;
+  };
+  return {
+    system: [...system].map(([label, list]) => ({ label, kwh:sum(list) })),
+    devices: devices.map((row) => ({ id:row.stat_consumption, name:row.name, power:row.stat_rate,
+      part:Boolean(row.included_in_stat), kwh:sum([row.stat_consumption]) })),
+  };
 }
 
 // Today's energy of one appliance: its own meter when one is assigned, otherwise HEM's estimate.
@@ -670,6 +923,145 @@ function tariffText(data) {
   const until = data.tariff_plan?.low === data.tariff_low ? data.tariff_plan.until : null;
   return (data.tariff_low ? "NT" : "VT") + (until
     ? " do " + new Date(until * 1000).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" }) : "");
+}
+
+// What the house is about to do, in words. Warnings come first, then everything with a time,
+// the soonest first, and at the end how things stand now.
+export function newsLines(data, boiler, outlets, tank = {}, around = {}, now = Date.now() / 1000) {
+  const number = Number.isFinite;
+  const has = (key) => data.devices?.[key] !== false;
+  const kwh = (value) => value.toLocaleString("cs-CZ", { maximumFractionDigits:1 }) + " kWh";
+  const sameDay = (at) => new Date(at * 1000).toDateString() === new Date(now * 1000).toDateString();
+  const clock = (at) => (sameDay(at) ? "" : "zítra ")
+    + new Date(at * 1000).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" });
+  // An estimate is not worth a minute's precision, and would change the line all the time.
+  const around10 = (at) => Math.round(at / 600) * 600;
+  const warnings = [], events = [], state = [];
+  const event = (at, text, about) => {
+    if (number(at) && at > now && at - now < 86400) events.push({ at, time:(about ? "≈ " : "") + clock(at), text });
+  };
+  const plan = data.tariff_plan;
+  const low = data.tariff_low;
+  const nextLow = plan?.next_low_start > now ? plan.next_low_start : null;
+  const lowEnd = low === true && plan?.low === true ? plan.until : null;
+
+  if (data.inverter_alarm_status === "fault") warnings.push("⚠ Porucha měniče, automatika je omezená");
+  if (plan?.state === "expired") warnings.push("⚠ Rozvrh nízkého tarifu neplatí");
+  if (data.interventions_active === false) warnings.push("HEM je vypnutý a sám nic nespíná");
+
+  if (nextLow) {
+    event(nextLow, "začne nízký tarif");
+    event(plan.next_low_end, "skončí nízký tarif");
+  }
+  if (lowEnd) event(lowEnd, "skončí nízký tarif");
+
+  const sun = around.sun?.attributes ?? {};
+  const rise = Date.parse(sun.next_rising) / 1000;
+  const set = Date.parse(sun.next_setting) / 1000;
+  const tomorrow = number(around.tomorrowKwh) ? "ze soláru asi " + kwh(around.tomorrowKwh) : "";
+  event(rise, "vyjde slunce" + (!sameDay(rise) && tomorrow ? ", " + tomorrow : ""));
+  const up = around.sun?.state === "above_horizon";
+  if (up) event(set, "zapadne slunce, solár skončí");
+  const made = data.pv_statistics?.today_kwh;
+  const forecast = data.pv_forecast_today_kwh;
+  const evening = new Date(now * 1000).getHours() >= 16 && !(data.pv_w > 50);
+  if (evening && number(made)) state.push("Ze soláru dnes bylo " + kwh(made));
+  else if (number(forecast)) {
+    state.push("Ze soláru dnes asi " + kwh(forecast) + (number(made) ? ", zatím " + kwh(made) : ""));
+  } else if (number(made)) state.push("Ze soláru dnes zatím " + kwh(made));
+
+  if (data.devices && has("has_wallbox")) {
+    const soc = data.vehicle_soc ?? data.vehicle_soc_last;
+    const target = data.vehicle_target_soc;
+    const forced = data.ev_override;
+    const solar = !forced && data.solar_enabled === true;
+    const night = !forced && data.night_enabled === true;
+    const efficiency = (data.vehicle_charging_efficiency ?? 90) / 100;
+    const capacity = data.vehicle_battery_capacity_kwh;
+    const missing = number(soc) && number(target) && capacity > 0 ? Math.max(0, target - soc) / 100 * capacity * 1000 : null;
+    const level = number(soc) ? " (" + Math.round(soc) + " %)" : "";
+    const planned = data.charge_plan && !data.charge_plan.done ? data.charge_plan.start : null;
+    event(planned, "začne odložené nabíjení auta");
+    if (data.departure_until) {
+      event(data.departure_start, "začne příprava auta");
+      event(data.departure_until, "skončí okno pro auto");
+    }
+    if (data.vehicle_fault) warnings.push("⚠ Wallbox hlásí poruchu");
+    else if (data.vehicle_connected === false) state.push("Auto není připojené" + level);
+    else if (data.vehicle_connected === true) {
+      let text = "Auto je připojené" + level;
+      if (data.vehicle_charging === true) {
+        text += " a nabíjí se";
+        if (missing && data.ev_w > 0) event(around10(now + missing * 3600 / (data.ev_w * efficiency)),
+          "auto bude nabité na " + target + " %", true);
+      } else if (missing === 0) text += " a má nabito na cílových " + target + " %";
+      else if (forced === "off" || !forced && !solar && !night) text += ", nabíjení je vypnuté";
+      else if (data.modes?.control_ev === false) text += ", HEM teď nabíjení neřídí";
+      else {
+        if (solar) text += ", čeká na solár" + (data.reason ? " (" + data.reason + ")" : "");
+        if (forced === "on") text += ", zapnuto ON a čeká na wallbox" + (data.reason ? " (" + data.reason + ")" : "");
+        const speed = (data.vehicle_night_w ?? 0) * efficiency;
+        // The night charge waits ten minutes for the low tariff to settle.
+        const start = night && low === false && nextLow ? nextLow + 600 : night && low === true ? now : null;
+        const end = low === true ? lowEnd : plan?.next_low_end;
+        if (night && low === false && nextLow) event(start, "auto se začne nabíjet");
+        if (night && low === true) text += ", noční nabíjení se spustí během chvíle";
+        if (start && end > start && missing && speed > 0) {
+          const full = start + missing * 3600 / speed;
+          if (full <= end) event(around10(full), "auto bude nabité na " + target + " %", true);
+          else event(end, "auto bude mít asi "
+            + Math.round(soc + speed * (end - start) / 3600 / 1000 / capacity * 100) + " %", true);
+        }
+      }
+      state.push(text);
+    }
+  }
+
+  if (boiler && data.devices && has("has_boiler")) {
+    const degrees = (value) => value != null && number(Number(value)) ? Math.round(Number(value)) : null;
+    const water = degrees(tank.current_temperature);
+    const aim = degrees(tank.temperature);
+    const off = data.boiler_override === "off" || data.boiler_solar === false && data.boiler_night === false;
+    let text = "Bojler" + (water === null ? "" : " má " + water + " °C");
+    if (boiler.heating === true) text += (water === null ? "" : " a") + " hřeje" + (aim > water ? " na " + aim + " °C" : "");
+    else if (off) text += ", ohřev je vypnutý";
+    else {
+      if (data.boiler_night === true && nextLow) event(nextLow, "bojler se může ohřát v nízkém tarifu");
+      if (data.boiler_solar === true) text += ", z přebytku ze soláru se ohřeje sám";
+    }
+    if (text !== "Bojler") state.push(text);
+  }
+
+  if (has("has_battery") && number(data.battery_soc)) {
+    const watts = data.battery_power_w;
+    const charge = (data.agenda ?? []).find((item) => item.kind === "battery_charge");
+    let text = "Domácí baterie " + Math.round(data.battery_soc) + " %";
+    if (data.battery_charge?.charging) text += ", nabíjí se ze sítě";
+    else if (watts > 50) text += ", nabíjí se";
+    else if (watts < -50) text += ", vybíjí se";
+    state.push(text);
+    if (watts > 50 && data.battery_eta_min > 0) {
+      event(around10(now + data.battery_eta_min * 60), "domácí baterie bude plná", true);
+    }
+    // Charging from the grid that starts sooner keeps the battery from running out.
+    const empty = data.battery_empty_min > 0 ? around10(now + data.battery_empty_min * 60) : null;
+    if (empty && !(charge && charge.at <= empty)) event(empty, "domácí baterie dojde", true);
+    if (charge) event(charge.at, "domácí baterie se začne nabíjet ze sítě" + (charge.soc ? " do " + charge.soc + " %" : ""));
+  }
+
+  const named = (item) => item.name || item.automation?.name
+    || around.states?.[item.entity]?.attributes?.friendly_name || item.entity;
+  for (const item of data.agenda ?? []) {
+    if (item.kind === "appliance_on") event(item.at, "zapne se " + named(item));
+    if (item.kind === "appliance_off") event(item.at, "vypne se " + named(item));
+  }
+  for (const item of outlets?.outlets ?? []) {
+    if (item.on && item.remaining_s > 0) event(now + item.remaining_s, "vypne se " + named(item));
+  }
+
+  events.sort((first, second) => first.at - second.at);
+  return [...warnings.map((text) => ({ text })), ...events.map(({ time, text }) => ({ time, text })),
+    ...state.map((text) => ({ text }))];
 }
 
 class SmartEnergyVehicle extends HTMLElement {
@@ -759,7 +1151,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.9.5" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=3.0.0" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -1252,7 +1644,7 @@ class SmartEnergyCard extends HTMLElement {
     holder.style.cssText = "position:fixed; width:0; height:0; overflow:hidden";
     this.detail = holder;
     try {
-      await import("./energy-panel.js?v=2.9.5");
+      await import("./energy-panel.js?v=3.0.0");
       const panel = document.createElement("smart-energy-panel");
       panel.route = { path: "/" };
       panel.narrow = window.matchMedia("(max-width: 870px)").matches;
@@ -1343,7 +1735,7 @@ class SmartEnergyCard extends HTMLElement {
     }
     this.view.data = readings;
     this.view.hass = this.currentHass;
-    this.view.readings = { ...readings,
+    this.view.readings = { ...readings, hass: this.currentHass,
       powerEntities: { thermostat: entities.boiler, climate: entities.vehicle_climate,
         ev: entities.ev_power, boiler: entities.boiler_power },
       chargeProfiles: { available: Boolean(panel?.entry_id) && this.currentHass.user?.is_admin !== false,
@@ -1578,6 +1970,56 @@ function appliancePhase(entry) {
   return ["Odběr", "charge"];
 }
 
+// Time-weighted averages of a stepped power curve, for the small curve of a tile.
+export function powerBuckets(points, from, to, count = 48) {
+  const sums = Array(count).fill(0), spans = Array(count).fill(0), size = (to - from) / count;
+  points.forEach(([time, watts], index) => {
+    const end = Math.min(to, points[index + 1]?.[0] ?? to);
+    let at = Math.max(from, time);
+    while (watts !== null && at < end) {
+      const bucket = Math.min(count - 1, Math.floor((at - from) / size));
+      const edge = Math.min(end, from + (bucket + 1) * size);
+      sums[bucket] += watts * (edge - at);
+      spans[bucket] += edge - at;
+      at = edge > at ? edge : end;
+    }
+  });
+  return sums.map((sum, index) => spans[index] ? sum / spans[index] : 0);
+}
+
+// Since the given moment: how often the appliance started, when last, how long it ran and its highest power.
+export function powerRuns(points, from, to, threshold = 5) {
+  let on = false, starts = 0, last = null, peak = null, peakAt = null, ran = 0;
+  for (const [index, [time, watts]] of points.entries()) {
+    if (watts === null) continue;
+    const now = watts > threshold;
+    if (now) ran += Math.max(0, Math.min(to, points[index + 1]?.[0] ?? to) - Math.max(from, time));
+    if (time >= from) {
+      if (now && !on) { starts += 1; last = time; }
+      if (peak === null || watts > peak) { peak = watts; peakAt = time; }
+    }
+    on = now;
+  }
+  return { starts, last, peak, peakAt, seconds:ran / 1000 };
+}
+
+// A curve with a shaded area, or bars; only numbers go into the markup.
+function spark(values, bars = false) {
+  const top = Math.max(...values, 0) || 1;
+  const y = (value) => (22 - value / top * 19).toFixed(1);
+  if (bars) {
+    const step = 120 / values.length;
+    return '<svg viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true">' + values.map((value, index) =>
+      '<rect x="' + (index * step + 1).toFixed(1) + '" y="' + y(value) + '" width="' + (step - 2).toFixed(1) + '" height="'
+      + Math.max(1, 23 - y(value)).toFixed(1) + '" rx="1.5" fill="var(--glyph,#85deff)" opacity="'
+      + (index === values.length - 1 ? 1 : .5) + '"/>').join("") + "</svg>";
+  }
+  const line = values.map((value, index) => (index ? "L" : "M") + (index * 120 / (values.length - 1)).toFixed(1) + " " + y(value)).join(" ");
+  return '<svg viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true"><path d="' + line
+    + ' L120 24 L0 24 Z" fill="var(--glyph,#85deff)" opacity=".18"/><path d="' + line
+    + '" fill="none" stroke="var(--glyph,#85deff)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>';
+}
+
 function historyWatts(states, fallbackUnit) {
   const factors = { W: 1, kW: 1000, MW: 1000000 };
   return states.map((state) => {
@@ -1741,6 +2183,15 @@ class SmartEnergyAppliances extends HTMLElement {
         .live-power { color:#f1f7fd; font-weight:650; }
         .decision { color:#ffd69b; }
         canvas { display:block; width:100%; height:auto; }
+        .day-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(128px,1fr)); gap:8px; margin:0 0 14px; }
+        .day-tile { min-width:0; padding:8px 12px; border-radius:10px; border:1px solid #6d94b544;
+          background:linear-gradient(150deg,#22405a,#122437 70%); }
+        .day-tile .lbl { display:flex; align-items:center; gap:6px; font-size:12px; color:#b8cbdc; }
+        .day-tile i { flex:none; width:9px; height:9px; border-radius:2px; background:var(--glyph,#85deff); }
+        .day-tile strong { display:block; margin-top:3px; font-size:21px; white-space:nowrap; }
+        .day-tile strong small { margin-left:3px; font-size:12px; font-weight:400; color:#b8cbdc; }
+        .day-tile .sub { min-height:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:#b8cbdc; }
+        .day-tile svg { display:block; width:100%; height:24px; margin-top:6px; }
         [hidden] { display:none !important; }
       </style>
       <section class="card" aria-label="Přehled spotřebičů">
@@ -1750,6 +2201,7 @@ class SmartEnergyAppliances extends HTMLElement {
       <dialog aria-labelledby="appliance-title">
         <header><h3 id="appliance-title"></h3><button class="close" type="button">Zavřít</button></header>
         <p class="appliance-summary"><strong class="live-power"></strong><span class="live-phase"></span></p>
+        <div class="day-tiles"></div>
         <section class="mode-panel" aria-label="Řízení zásuvky" hidden>
           <h4>Ovládání</h4>
           <div class="buttons" role="group" aria-label="Ovládání spotřebiče">
@@ -1909,6 +2361,7 @@ class SmartEnergyAppliances extends HTMLElement {
     power.textContent = powerLabel;
     power.title = last && Number.isFinite(entry?.age) ? "Stáří měření " + duration(entry.age) : "";
     this.dialog.querySelector(".live-phase").textContent = phase;
+    this.drawDay(entry);
 
     const device = entry?.device;
     const sentences = device?.automation?.sentences ?? [];
@@ -1962,10 +2415,92 @@ class SmartEnergyAppliances extends HTMLElement {
     }
   }
 
+  // Seven days of consumption from the recorder: an energy meter where there is one, else the power average.
+  async loadWeek(entry, hasPower, token) {
+    try {
+      let meter = entry.device?.automation?.energy;
+      if (!meter) {
+        const prefs = await this.hass.callWS({ type:"energy/get_prefs" });
+        meter = (prefs.device_consumption ?? []).find((row) =>
+          entry.sensor && row.stat_rate === entry.sensor || row.name === entry.name)?.stat_consumption;
+      }
+      if (!meter && !hasPower) return;
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      start.setDate(start.getDate() - 6);
+      const id = meter ?? entry.sensor;
+      const rows = await this.hass.callWS({ type:"recorder/statistics_during_period", start_time:start.toISOString(),
+        statistic_ids:[id], period:"day", types:[meter ? "change" : "mean"],
+        units:meter ? { energy:"kWh" } : { power:"W" } });
+      const week = Array.from({ length:7 }, (_, index) => {
+        const day = new Date(start);
+        day.setDate(day.getDate() + index);
+        const row = (rows[id] ?? []).find((item) => new Date(item.start).toDateString() === day.toDateString());
+        if (!row) return null;
+        if (meter) return Number.isFinite(row.change) ? Math.max(0, row.change) : null;
+        const hours = index === 6 ? (Date.now() - day.getTime()) / 3600000 : 24;
+        return Number.isFinite(row.mean) ? row.mean * hours / 1000 : null;
+      });
+      if (token !== this.request || week.every((value) => value === null)) return;
+      this.day.week = week;
+      this.day.estimated = !meter;
+      this.drawDay(this.entries.get(this.openId) ?? entry);
+    } catch {
+      // Without statistics the tile is simply not shown.
+    }
+  }
+
+  drawDay(entry) {
+    if (!entry) return;
+    const { curve, hour, runs, on, week, estimated } = this.day ?? {};
+    const number = (value, digits) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
+    const kwh = (value) => number(value, value < 10 ? 2 : 1);
+    const clock = (time) => new Date(time).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" });
+    // The plug's own energy meter is better than HEM's estimate from the power.
+    const metered = week && !estimated && week[6] !== null;
+    const used = metered ? { kwh:week[6], estimated:false }
+      : entry.device ? usedToday(entry.device, this.states)
+        : { kwh:entry.stats?.today_kwh, estimated:entry.stats?.estimated };
+    const ran = runs ? runs.seconds : entry.stats?.today_s;
+    const tiles = [];
+    if (Number.isFinite(used.kwh)) {
+      tiles.push({ label:"Dnes", value:(used.estimated ? "≈ " : "") + kwh(used.kwh), unit:"kWh",
+        sub:Number.isFinite(ran) ? "v provozu " + duration(Math.round(ran)) : "",
+        graph:curve && spark(curve) });
+    }
+    if (Number.isFinite(entry.watts)) {
+      tiles.push({ label:"Příkon", value:number(entry.watts, 0), unit:"W",
+        sub:runs?.peak > 0 ? "nejvíc " + number(runs.peak, 0) + " W v " + clock(runs.peakAt) : "",
+        graph:hour && spark(hour) });
+    }
+    if (runs) {
+      tiles.push({ label:"Sepnutí dnes", value:number(runs.starts, 0), unit:"×",
+        sub:runs.last ? "naposledy v " + clock(runs.last) : "dnes se nespustil", graph:spark(on) });
+    }
+    if (week) {
+      const total = week.reduce((sum, value) => sum + (value ?? 0), 0);
+      tiles.push({ label:"7 dní", value:(estimated ? "≈ " : "") + kwh(total), unit:"kWh",
+        sub:week[5] === null ? "" : "včera " + kwh(week[5]) + " kWh", graph:spark(week.map((value) => value ?? 0), true) });
+    }
+    this.dialog.querySelector(".day-tiles").replaceChildren(...tiles.map((tile) => {
+      const box = document.createElement("div");
+      box.className = "day-tile";
+      box.innerHTML = '<span class="lbl"><i></i><span></span></span><strong><span></span><small></small></strong><div class="sub"></div>'
+        + (tile.graph || "");
+      box.querySelector(".lbl span").textContent = tile.label;
+      box.querySelector("strong span").textContent = tile.value;
+      box.querySelector("strong small").textContent = tile.unit;
+      box.querySelector(".sub").textContent = tile.sub;
+      return box;
+    }));
+  }
+
   async openDetails(entry) {
     if (!entry || this.dialog.open) return;
     const token = ++this.request;
     this.openId = entry.id;
+    this.day = {};
+    this.dialog.style.setProperty("--glyph", entry.look[1]);
     this.dialog.querySelector(".save-status").textContent = "";
     this.updateDetailState(entry);
     this.dialog.querySelector("h3").textContent = entry.name;
@@ -1975,6 +2510,7 @@ class SmartEnergyAppliances extends HTMLElement {
     const supported = ["W", "kW", "MW"].includes(unit);
     this.note.textContent = entry.sensor && supported ? "Načítám historii…" : "Graf nemá přiřazený senzor příkonu.";
     this.dialog.showModal();
+    this.loadWeek(entry, supported, token);
     if (!entry.sensor || !supported) return;
 
     try {
@@ -1991,6 +2527,12 @@ class SmartEnergyAppliances extends HTMLElement {
         this.note.textContent = "Za posledních 24 hodin nejsou v historii platná měření příkonu.";
         return;
       }
+      const midnight = new Date(end).setHours(0, 0, 0, 0);
+      this.day.curve = powerBuckets(points, midnight, end);
+      this.day.hour = powerBuckets(points, end - 3600000, end);
+      this.day.runs = powerRuns(points, midnight, end);
+      this.day.on = this.day.curve.map((watts) => watts > 5 ? 1 : 0);
+      this.drawDay(this.entries.get(this.openId) ?? entry);
       drawPower(this.canvas, points, start, end);
       this.canvas.hidden = false;
       this.note.textContent = "";
