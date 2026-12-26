@@ -125,11 +125,10 @@ class EnergyController:
         self._battery_charging = False
         self._battery_charge_reason = ""
         self._battery_hold_until = 0
+        self._battery_forced = False  # the ON position of the battery charging selector
+        self._relay_press_until = 0
         self._battery_wanted = False  # charging really asked for, not just being switched off
-        self._manual_ev_start = None
-        self._manual_ev_dispatched = False
-        self._manual_ev_stop_reason = None
-        self._manual_ev_target = MIN_A
+        self._ev_ending = False  # a session left over from ON that nobody else would end
         self.action_lock = asyncio.Lock()
 
     @callback
@@ -402,19 +401,34 @@ class EnergyController:
         except ValueError as err:
             self._auto_preheat_reason = str(err)
 
-    def _manual_wallbox_plan(self, data, supply_ready, target=None):
+    def _can_switch_wallbox_source(self):
+        """HEM may move the charger, or the whole house with it, between the inverter and the grid."""
+        if self.entities["wallbox_source"]:
+            return self.config["control_wallbox_source"]
+        return bool(not self.entry.options.get("ats_override") and self.config["control_source"]
+                    and self.config["ats_switching_verified"] and self.position_trusted())
+
+    def _ats_target(self):
+        """True to hold the house on the inverter, False on the grid, None when the rules decide."""
+        return {"grid": False, "inverter": True}.get(self.entry.options.get("ats_override"))
+
+    def _on_wallbox_plan(self, data, supply_ready):
+        """The ON button: charge at once, from the grid in any tariff when the sun is not enough."""
         if not supply_ready:
             return EVPlan("manual", "Poloha zdroje wallboxu není potvrzená", amps=0)
         if data.connected is not True or data.status not in KNOWN_STATUSES - {"fault", "charged"} or data.session is None:
             return EVPlan("manual", "Připojení nebo provozní stav wallboxu není potvrzený", amps=0)
-        maximum = min(self.config["ev_manual_max_a"], int(target or self._manual_ev_target))
+        maximum = self.config["ev_manual_max_a"]
+        no_room = "Síť nemá potvrzenou proudovou rezervu"
         if data.source_solar is False:
-            if data.tariff is not True:
-                return EVPlan("manual", "Odběr ze sítě není při tomto stavu tarifu povolený", amps=0)
             amps = self._grid_available_amps(maximum, data)
-            return EVPlan("manual", "Ruční nabíjení" if amps else "Síť nemá potvrzenou proudovou rezervu",
-                          data.source_solar if amps else None, amps)
+            return EVPlan("manual", "ON: nabíjím ze sítě" if amps else no_room, False if amps else None, amps)
         plan = plan_solar(data, {**self.config, **NO_BATTERY_RULES, "solar_max_a": maximum})
+        if not plan.amps and data.source_solar is True and self._can_switch_wallbox_source():
+            amps = self._grid_available_amps(maximum, data)
+            if not amps:
+                return EVPlan("manual", no_room, amps=0)
+            return EVPlan("manual", "ON: bez slunce nabíjím ze sítě", False, amps)
         return replace(plan, mode="manual")
 
     @callback
@@ -466,11 +480,13 @@ class EnergyController:
             self._preheat_climate_on = None
             self._auto_preheat_reason = ""
         if self.entities["session"] != data.get("session"):
-            self._manual_ev_start = None
+            self._ev_ending = False
         if role in {"current", "session", "source", "wallbox_source", "ats_feedback", "connected", "ev_status"}:
             self._current_request = None
-            self._reset_current = self.config["control_ev"] or self._manual_ev_start is not None
+            self._reset_current = self.config["control_ev"] or self._ev_ending
             self._ev_previous = None
+        if role in {"source", "grid_relay"}:
+            self._save_option("ats_override" if role == "source" else "grid_override", None)
         self.entities = {key: data.get(key) for key in ENTITY_DOMAINS}
         self._outlet_ready = None
         if role != "boiler":
@@ -498,7 +514,7 @@ class EnergyController:
         self._increase_since = None
         self._outlet_ready = None
         if self.config["control_ev"] or not self.active:
-            self._manual_ev_start = None
+            self._ev_ending = False
         if previous["control_boiler"] != settings["control_boiler"]:
             self._restore_mode = None
             self._boiler_pending = None
@@ -685,7 +701,7 @@ class EnergyController:
         source_changed = old is not None and old[3:] != state[3:]
         if (old != state and unsafe) or session_ended or source_changed:
             # A wallbox HEM does not charge with keeps the current somebody else has set.
-            if self.config["control_ev"] or self._manual_ev_start is not None or self.departure or self._ev_forced:
+            if self.config["control_ev"] or self._ev_ending or self.departure or self._ev_forced:
                 self._reset_current = True
             self._increase_since = None
         pending = self._current_request
@@ -875,10 +891,10 @@ class EnergyController:
                 raise ValueError("Nejprve zapni řízení HEM v nastavení.")
             if mapping is not None and mapping != self.entities:
                 raise ValueError("Přiřazení entit se změnilo. Zkontroluj aktuální zařízení a povel zopakuj.")
-            if self.departure and (command.startswith(("ev_", "charge_profile_"))
-                                   or command in {"solar_mode", "night_mode", "ats_select"}):
+            if self.departure and (command.startswith("charge_profile_")
+                                   or command in {"solar_mode", "night_mode", "ats_mode"}):
                 raise ValueError("Povely wallboxu jsou během přípravy vozidla vyhrazené časovému oknu.")
-            if command in {"charge_profile_manual", "charge_profile_solar", "charge_profile_night"}:
+            if command in {"charge_profile_solar", "charge_profile_night"}:
                 if notification_plug is not None:
                     plug = self._state("connected")
                     if not plug or plug.state != "on" or notification_plug != (plug.entity_id, plug.last_changed):
@@ -893,47 +909,87 @@ class EnergyController:
                     self.audit.record("settings", "mode_change", details={key: value})
                 self._request()
                 return
+            if command in {"ats_mode", "grid_mode", "battery_mode"}:
+                self._set_position(command, value)
+                return
             key, service, data = manual_service(self, command, value)
-            if command == "ev_current":
-                self._manual_ev_target = value
-                self._request()
-                return
-            if command == "ev_start":
-                if self._flag("session") is not False:
-                    raise ValueError("Wallbox už má zapnutou relaci.")
-                self._manual_ev_start = monotonic()
-                self._manual_ev_dispatched = False
-                self._manual_ev_stop_reason = None
-                self._reset_current = True
-                self._request()
-                return
-            if key == "source":
-                self._source_pending_until = monotonic() + SOURCE_SETTLE_SECONDS
-                self._idle_since = None
-                self._reset_current = True
-            if command == "ev_stop":
-                self._manual_ev_stop_reason = "Ruční zastavení wallboxu"
-                if self._flag("session") is True and self._manual_ev_start is None:
-                    self._manual_ev_start = monotonic()
-                self._reset_current = True
-                self._request()
             if not await self._call(key, service, context=context, **data):
                 raise ValueError(self._errors.get(key, "Povel už byl odeslán. Zkontroluj stav zařízení."))
 
-    async def _set_charge_profile(self, command, context, *, enable_only=False):
-        if command == "charge_profile_manual":
-            changes = {"control_ev": False, "control_source": False}
+    def _set_position(self, command, value):
+        """A press on a three-position selector: a position set by hand, or back to the rules."""
+        positions = {"grid", "auto", "inverter"} if command == "ats_mode" else {"on", "auto", "off"}
+        if value not in positions:
+            raise ValueError("Neznámá poloha přepínače.")
+        options = dict(self.entry.options)
+        automatic = False
+        if command == "ats_mode":
+            if not (self.entities["source"] and self.config["ats_switching_verified"] and self.position_trusted()):
+                raise ValueError("Pro přepnutí potvrď polohu ATS a ověř hardwarové blokování v nastavení.")
+            if value == "auto":
+                # A house held on the grid by hand goes back to the inverter once nothing needs the grid.
+                if options.pop("ats_override", None) == "grid" and not self.entities["wallbox_source"]:
+                    options["ats_to_grid"] = round(self._house_base or 0)
+                automatic = self.config["control_ev"] and not self.config["control_source"]
+            else:
+                options["ats_override"] = value
+                options.pop("ats_to_grid", None)
+        elif command == "grid_mode":
+            if not self.entities["grid_relay"]:
+                raise ValueError("Přiřaď relé sítě na měniči.")
+            previous = options.pop("grid_override", None)
+            options.pop("relay_by_hem", None)
+            if value != "auto":
+                options["grid_override"] = value
+            elif previous == "on" and self._flag("grid_relay") is True:
+                # Back to the rules: a relay closed by hand opens unless a charge needs it.
+                options["relay_by_hem"] = True
+            self._relay_press_until = monotonic() + SOURCE_SETTLE_SECONDS if value == "on" else 0
         else:
-            key = "ev_solar" if command == "charge_profile_solar" else "ev_night"
-            previous = self.ev_mode(key.removeprefix("ev_"))
-            enabled = enable_only or not self.config["control_ev"] or not previous
-            changes = {"control_ev": True, key: enabled}
-            # Choosing a mode ends a manual ON or OFF, the same as the buttons in the panel.
-            rules = dict(self.entry.options.get("device_rules", {}))
-            rules["ev"] = {**rules.get("ev", {}), "override": None}
-            changes["device_rules"] = rules
-            other = "night" if key == "ev_solar" else "solar"
-            self._ev_stop = not enabled and not self.ev_mode(other)
+            if not any(self.entities[role] for role in ("battery_charge_mode", "battery_charge_current",
+                                                        "battery_charge_switch")):
+                raise ValueError("Přiřaď entity pro nabíjení baterie.")
+            rules = dict(options.get("device_rules", {}))
+            rules["battery"] = {**rules.get("battery", {}), "override": None if value == "auto" else value}
+            options["device_rules"] = rules
+            self._battery_hold_until = 0
+        if automatic:
+            options["control_source"] = True
+        self.hass.config_entries.async_update_entry(self.entry, options=options)
+        self.audit.record("settings", "mode_change", details={command: value})
+        if automatic:
+            self.apply_controls({**self.config, "control_source": True})
+        self._request()
+
+    async def _hold_grid_relay(self):
+        """The ON and OFF positions of the grid relay selector."""
+        wanted = self.entry.options.get("grid_override")
+        closed = self._flag("grid_relay")
+        if wanted is None or closed is None:
+            return
+        if wanted == "off":
+            if closed:
+                await self._call("grid_relay", "turn_off")
+        elif closed:
+            self._relay_press_until = 0
+        elif monotonic() < self._relay_press_until:
+            await self._call("grid_relay", "turn_on")
+        else:
+            # It opened by itself, such as on an overload. HEM does not close it again.
+            self._save_option("grid_override", None)
+            self.audit.record("automatic", "grid_relay_released", self.entities["grid_relay"])
+
+    async def _set_charge_profile(self, command, context, *, enable_only=False):
+        key = "ev_solar" if command == "charge_profile_solar" else "ev_night"
+        previous = self.ev_mode(key.removeprefix("ev_"))
+        enabled = enable_only or not self.config["control_ev"] or not previous
+        changes = {"control_ev": True, key: enabled}
+        # Choosing a mode ends a manual ON or OFF, the same as the buttons in the panel.
+        rules = dict(self.entry.options.get("device_rules", {}))
+        rules["ev"] = {**rules.get("ev", {}), "override": None}
+        changes["device_rules"] = rules
+        other = "night" if key == "ev_solar" else "solar"
+        self._ev_stop = not enabled and not self.ev_mode(other)
         options = {**self.entry.options, **changes}
         if self.hass.config_entries.async_update_entry(self.entry, options=options):
             changes.pop("device_rules", None)
@@ -966,9 +1022,17 @@ class EnergyController:
         """While the battery rules are in charge, HEM owns the assigned charging entities."""
         roles = [role for role in ("battery_charge_mode", "battery_charge_current", "battery_charge_switch")
                  if self.entities[role]]
+        override = self.entry.options.get("grid_override")
+        forced = None if decision is None else decision.forced
+        self._battery_forced = forced == "on"
+        if override:
+            # A relay set by hand is left to its selector.
+            self._save_option("relay_by_hem", None)
         closed_by_hem = bool(self.entry.options.get("relay_by_hem"))
         # The relay comes last, so it closes after the charger is set up and opens first.
-        if self.entities["grid_relay"] and (self.config["battery_close_relay"] or closed_by_hem):
+        if not override and self.entities["grid_relay"] and (
+            self.config["battery_close_relay"] or self._battery_forced or closed_by_hem
+        ):
             roles.append("grid_relay")
         if not roles or decision is None and not (self._battery_charging or closed_by_hem):
             self._battery_charge_reason = ""
@@ -978,6 +1042,13 @@ class EnergyController:
         low = index is not None and not decision.forced and rules[index].get("source") == "low"
         wanted, reason = grid_charge(bool(decision and decision.run), low, data.tariff_age, soc, fault)
         problem = self._battery_charge_problem(roles) if wanted else None
+        if wanted and override == "off":
+            problem = "Relé sítě je ručně vypnuté"
+        if self._battery_forced and soc is not None and soc >= 100:
+            # A full battery ends the ON position, or it would top up again and again.
+            rules = dict(self.entry.options.get("device_rules", {}))
+            rules["battery"] = {**rules.get("battery", {}), "override": None}
+            self._save_option("device_rules", rules)
         if wanted and not problem:
             waiting = monotonic() < self._battery_hold_until
             full = None if waiting else self._battery_grid_block(data)
@@ -987,13 +1058,19 @@ class EnergyController:
                     self._battery_hold_until = monotonic() + BATTERY_HOLD_S
         if problem:
             wanted, reason = False, problem
+        if override == "on" and not forced and not wanted and not self._battery_charging:
+            # The relay was closed by hand: the charger settings are left to whoever did it.
+            self._battery_wanted = False
+            self._battery_charge_reason = "Relé sítě je ručně sepnuté"
+            return
         confirmed = True
         # The switch goes on last and off first.
         for role in roles if wanted else reversed(roles):
             confirmed = await self._set_battery_charge(role, wanted) and confirmed
         self._battery_wanted = wanted
         self._battery_charging = wanted or not confirmed
-        if wanted and not self.config["battery_close_relay"] and self._flag("grid_relay") is False:
+        if (wanted and not (self.config["battery_close_relay"] or self._battery_forced)
+                and self._flag("grid_relay") is False):
             reason = "Relé sítě je rozepnuté, ze sítě se nenabíjí"
         self._battery_charge_reason = reason
 
@@ -1051,7 +1128,7 @@ class EnergyController:
         if role == "grid_relay":
             ours = bool(self.entry.options.get("relay_by_hem"))
             if charging:
-                if not self.config["battery_close_relay"] or value == "on":
+                if not (self.config["battery_close_relay"] or self._battery_forced) or value == "on":
                     return True
                 self._save_option("relay_by_hem", True)
             else:
@@ -1129,6 +1206,7 @@ class EnergyController:
         clock = monotonic()
         alarm = self.alarm_state()
         inverter_alarm = alarm == "fault"
+        await self._hold_grid_relay()
         await self._evaluate_battery_charge(data, battery_soc, inverter_alarm, self._device_decision("battery", data))
         hard_overload = inverter_alarm or (data.eps_w is not None and data.eps_w > self.config["inverter_limit_w"])
         recovering = self._check_eps_recovery(data.eps_w, alarm, clock)
@@ -1170,9 +1248,7 @@ class EnergyController:
         else:
             budget_data = replace(data, status="charged") if target_reached and not window else data
         night_ready = data.night is True and data.tariff is True and data.tariff_age >= NIGHT_TARIFF_DELAY
-        can_switch_source = (self.config["control_wallbox_source"] if self.entities["wallbox_source"] else
-                             self.config["control_source"] and self.config["ats_switching_verified"]
-                             and self.position_trusted())
+        can_switch_source = self._can_switch_wallbox_source()
         if not window and night_ready and data.source_solar is False and (
             hard_overload or eps_hold or thermal_limit == 0 or not can_switch_source
         ):
@@ -1285,29 +1361,21 @@ class EnergyController:
         ev_forced = None if window or ev_rule is None else ev_rule.forced
         if self._ev_forced == "on" and not ev_forced and not self.config["control_ev"] and data.session is True:
             # Nobody would regulate a session left over from ON, so AUTO ends it.
-            self._manual_ev_start = clock
-            self._manual_ev_dispatched = True
-            self._manual_ev_stop_reason = "Ukončuji nabíjení spuštěné tlačítkem ON"
+            self._ev_ending = True
         self._ev_forced = ev_forced
+        # A charger at rest may stop reporting the charge; the last reading still counts for ON.
+        car_soc = vehicle_soc if vehicle_soc is not None else self._last_wallbox_readings.get("ev_soc")
+        full = car_soc is not None and car_soc >= self.target_soc()
         if ev_forced:
-            self._manual_ev_start = None
-            full = vehicle_soc is not None and vehicle_soc >= self.target_soc()
             if ev_forced == "off" or full:
                 plan = EVPlan("manual", "Ručně vypnuto" if ev_forced == "off" else "Auto má cílové nabití", amps=0)
             else:
-                plan = self._manual_wallbox_plan(data, supply_ready, self.config["ev_manual_max_a"])
-        manual_owned = not window and not self.config["control_ev"] and self._manual_ev_start is not None
-        if manual_owned:
-            confirmed_off = data.session is False and data.status != "charging"
-            expired_start = self._manual_ev_dispatched and clock - self._manual_ev_start >= CURRENT_ACK_SECONDS
-            if confirmed_off and (self._manual_ev_stop_reason or expired_start):
-                self._manual_ev_start = None
-                self._manual_ev_stop_reason = None
-                manual_owned = False
-            elif self._manual_ev_stop_reason:
-                plan = EVPlan("manual", self._manual_ev_stop_reason, amps=0)
-            else:
-                plan = self._manual_wallbox_plan(data, supply_ready)
+                plan = self._on_wallbox_plan(data, supply_ready)
+        if ev_forced or self.config["control_ev"] or data.session is False and data.status != "charging":
+            self._ev_ending = False
+        ending = self._ev_ending and not window
+        if ending:
+            plan = EVPlan("manual", "Ukončuji nabíjení spuštěné tlačítkem ON", amps=0)
         if hold:
             plan = EVPlan("manual", hold, amps=0)
         if (window and not finishing or not window) and (thermal_limit is not None and
@@ -1315,12 +1383,25 @@ class EnergyController:
             if thermal_limit == 0 or plan.amps and plan.amps > thermal_limit:
                 plan = replace(plan, amps=thermal_limit, source_solar=None if thermal_limit == 0 else plan.source_solar,
                                reason=thermal_reason)
-        if self._house_goes_home(data, plan, window, manual_owned, ev_forced, target_reached):
+        # ON keeps the house on the grid only while there is a car left to charge.
+        charging_now = ev_forced == "on" and not (full or data.connected is False or data.status == "charged")
+        if self._house_goes_home(data, plan, window, ending, ev_forced, target_reached, charging_now):
             plan = replace(plan, source_solar=True, amps=0)
+        ats = None if window else self._ats_target()
+        if ats is not None and not self.entities["wallbox_source"]:
+            place = "měniči" if ats else "síti"
+            if self.source_solar() is not None and self.source_solar() != ats:
+                plan = EVPlan("manual", f"Dům ručně přepínám, má být na {place}", ats, 0)
+            elif plan.source_solar not in (None, ats):
+                plan = EVPlan(plan.mode, f"Dům je ručně na {place}", None, 0)
         if not window or not finishing:
             action, reason = self._ev_action(data, plan)
-            if manual_owned and self._manual_ev_dispatched and action and action[:2] == ("session", "turn_on"):
-                action = None
+            # A house without its charger in the way is switched straight.
+            if (ats is not None and not action and (self.entities["wallbox_source"] or not self.entities["session"])
+                    and self.source_solar() not in (None, ats) and self.source_ready()
+                    and self.config["ats_switching_verified"] and self.position_trusted()
+                    and monotonic() >= self._source_pending_until):
+                action = ("source", "turn_on" if ats == self.config["ats_on_is_solar"] else "turn_off", {})
             if window and plan.amps == 0 and data.session is None:
                 action = ("session", "turn_off", {})
         if boiler_grid:
@@ -1342,7 +1423,7 @@ class EnergyController:
                                      turn_off=shed, reason=hold_reason)
             if hard_overload or not heating:
                 boiler_allowed = False
-            if data.source_solar is not False and (window or self.config["control_ev"] or manual_owned or ev_forced):
+            if data.source_solar is not False and (window or self.config["control_ev"] or ending or ev_forced):
                 if hard_overload:
                     plan = EVPlan(plan.mode, hold_reason, amps=0)
                     action, reason = self._ev_action(data, plan)
@@ -1351,8 +1432,8 @@ class EnergyController:
         if action and action[0] in SOURCE_ROLES and plan.source_solar is True and eps_hold:
             action, reason = None, hold_reason
         if action and plan.mode in {"solar", "departure", "manual"} and data.source_solar is True and self._adds_ev_load(action):
-            observed = (self._manual_wallbox_plan(data, supply_ready, self.config["ev_manual_max_a"] if ev_forced else None)
-                        if manual_owned or ev_forced else plan_ev(budget_data, budget_config))
+            observed = (self._on_wallbox_plan(data, supply_ready) if ev_forced == "on"
+                        else plan_ev(budget_data, budget_config))
             requested = action[2].get("value", self._numeric("current") or MIN_A)
             if (not observed.amps or observed.amps < requested
                     or monotonic() - self._last_power_command < 10):
@@ -1365,15 +1446,11 @@ class EnergyController:
                     reset_action = True
             elif action and self._adds_ev_load(action):
                 action, reason = None, "Čekám na potvrzení startovacích 6 A"
-        if manual_owned and (plan.amps == 0 or action and action[:2] == ("session", "turn_off")):
-            self._manual_ev_stop_reason = reason
-            if data.session is False and data.status != "charging":
-                self._manual_ev_start = None
-        if action and self.active and (window or self.config["control_ev"] or manual_owned or ev_forced or self._ev_stop
+        if action and self.active and (window or self.config["control_ev"] or ending or ev_forced or self._ev_stop or ats is not None
                                        or hold or reset_action):
             key, service, fields = action
-            if key not in SOURCE_ROLES or self.config["control_" + key]:
-                if key == "source" and plan.source_solar is False:
+            if key not in SOURCE_ROLES or self.config["control_" + key] or key == "source" and ats is not None:
+                if key == "source" and plan.source_solar is False and ats is None:
                     self._save_option("ats_to_grid", round(self._house_base or 0))
                 if key in SOURCE_ROLES:
                     self._source_pending_until = monotonic() + SOURCE_SETTLE_SECONDS
@@ -1383,9 +1460,6 @@ class EnergyController:
                     self.save_departure({**window, "owns_session": True})
                 if key == "session" and service == "turn_off":
                     self._reset_current = True
-                if manual_owned and key == "session" and service == "turn_on" and not self._manual_ev_dispatched:
-                    self._manual_ev_dispatched = True
-                    self._manual_ev_start = clock
                 self._why[key] = reason or plan.reason
                 await self._call(key, service, **fields)
         grid_w = self._signed_power("grid_power")
@@ -1468,6 +1542,12 @@ class EnergyController:
             "ats_manual_available": bool(self.config["ats_switching_verified"] and self.position_trusted()
                                          and self.entities["source"] and self.source_ready()),
             "ats_has_relay": bool(self.entities["source"]),
+            "ats_mode": self.entry.options.get("ats_override") or "auto",
+            "grid_mode": self.entry.options.get("grid_override") or "auto",
+            "battery_mode": self.entry.options.get("device_rules", {}).get("battery", {}).get("override") or "auto",
+            "grid_relay_assigned": bool(self.entities["grid_relay"]),
+            "battery_mode_available": any(self.entities[role] for role in (
+                "battery_charge_mode", "battery_charge_current", "battery_charge_switch")),
             "ats_relay_online": self._flag("source") is not None,
             "grid_relay_on": self._flag(relay_key) if relay_key else None,
             "grid_relay_shown": bool(relay_key and self.entities[relay_key]),
@@ -1508,8 +1588,6 @@ class EnergyController:
             "target_current_a": plan.amps,
             "current_setpoint_a": current_a,
             "current_setpoint_a_last": self._last_wallbox_readings.get("current"),
-            "manual_target_a": self._manual_ev_target,
-            "manual_max_a": self.config["ev_manual_max_a"],
             "pv_w": data.pv_w,
             "pv_capacity_w": self.config["pv_capacity_w"],
             "grid_capacity_w": self.config["grid_capacity_w"],
@@ -1537,7 +1615,7 @@ class EnergyController:
             await self._evaluate_outlets(outlets, outlet_plan, appliance, appliance_budget)
         self._schedule_indicator_expiry()
         protection = ""
-        if data.source_solar is True and (self.config["control_ev"] or manual_owned or ev_forced or window):
+        if data.source_solar is True and (self.config["control_ev"] or ending or ev_forced or window):
             protection = hold_reason if hard_overload else thermal_reason
         await self._notifications.update(
             connected=data.connected, charging=None if data.status is None else ev_running,
@@ -2391,14 +2469,14 @@ class EnergyController:
                 options[key] = value
             self.hass.config_entries.async_update_entry(self.entry, options=options)
 
-    def _house_goes_home(self, data, plan, window, manual_owned, ev_forced, target_reached):
+    def _house_goes_home(self, data, plan, window, ending, ev_forced, target_reached, charging_now):
         """HEM moved the whole house to the grid to charge; return it once that charging is over."""
-        if self.entry.options.get("ats_to_grid") is None:
+        if self.entry.options.get("ats_to_grid") is None or self.entry.options.get("ats_override"):
             return False
         if self.source_solar() is True and self.source_ready():
             self._save_option("ats_to_grid", None)
             return False
-        if window or manual_owned or ev_forced == "on" or plan.source_solar is not None:
+        if window or ending or charging_now or plan.source_solar is not None:
             return False
         if self.entities["wallbox_source"] or data.source_solar is not False:
             return False
@@ -2439,7 +2517,7 @@ class EnergyController:
         if switching:
             if data.source_solar is None:
                 return None, "Poloha ATS přepínače není dostupná"
-            if not self.config["control_source"] or not self.entities["source"]:
+            if not (self.config["control_source"] or self._ats_target() is not None) or not self.entities["source"]:
                 return None, "Čekám na změnu zdroje ATS přepínačem"
             if not self.config["ats_switching_verified"] or not self.position_trusted():
                 return None, "Přepnutí ATS vyžaduje ověřené blokování a potvrzenou polohu"
@@ -2573,6 +2651,8 @@ class EnergyController:
         control = self.active and (self.config["control_boiler"] or forced) and self._running
         if mode is None:
             reason = "Termostat je nedostupný"
+        elif not (self.config["control_boiler"] or forced or overload):
+            reason = "Automatika bojleru je vypnutá"
         elif blocked:
             reason = ("Přetížení EPS" if overload else (rule_block.get("name") or "Bojler je blokovaný")
                       if rule_block else "Čekám na volný výkon")

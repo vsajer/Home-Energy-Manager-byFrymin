@@ -1,5 +1,19 @@
 # Změny
 
+## 2.9.1
+
+**Nové**
+- Okno Solár a ATS má tři přepínače: **Relé sítě** (ON / RULES / OFF), **Nabíjení** domácí baterie ze sítě (ON / RULES / OFF) a **Dům (ATS)** (SÍŤ / RULES / MĚNIČ). Nahrazují přepínače „Automatické přepínání ATS“ a „Napájení ze sítě“.
+- Tlačítko ON u auta nabíjí ze sítě i ve vysokém tarifu, když slunce nestačí.
+
+**Odstraněno**
+- Ruční ovládání nabíječky: proud, Spustit a Zastavit v panelu, tlačítka − / + u proudu na kartě auta a volba Manuál v oznámení.
+
+**Upraveno**
+- „Příprava vozidla před jízdou“ je vedle plánu nabíjení.
+- Plán „hned“ bez omezení řekne, co zadat, místo aby neudělal nic.
+- Bojler s vypnutou automatikou to uvádí jako důvod.
+
 ## 2.9.0
 
 **Nové**

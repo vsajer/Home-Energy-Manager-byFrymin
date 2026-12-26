@@ -1,7 +1,7 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.9.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.9.1";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.9.0";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.9.1";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -331,11 +331,14 @@ const layout = `
     .charge-plan .sentence-line :is(input, select) { width:auto; min-width:0; }
     .charge-plan .sentence-line input[type="number"] { width:90px; }
     .charge-plan :is(input, span)[hidden] { display:none; }
-    .detail-modes { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px; margin-top:12px; padding:4px; border-radius:14px;
+    .position-row { display:grid; grid-template-columns:minmax(90px,max-content) 1fr; align-items:center; gap:10px; }
+    .position-row > span { font-size:13px; }
+    .position-row .position-choice { margin-top:8px; }
+    .detail-modes, .position-choice { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px; margin-top:12px; padding:4px; border-radius:14px;
       border:1px solid #456581; background:#0b1b2bcc; box-shadow:inset 0 2px 6px #02070d99; }
-    .detail-modes button { min-height:40px; border:1px solid #55748d; border-radius:10px; font-weight:700; background:#1b344c;
+    .detail-modes button, .position-choice button { min-height:40px; border:1px solid #55748d; border-radius:10px; font-weight:700; background:#1b344c;
       box-shadow:inset 0 1px 1px #d8efff33,0 2px 5px #02070d99; }
-    .detail-modes button[aria-pressed="true"] { background:#16794c; border-color:#3fbf7f; }
+    .detail-modes button[aria-pressed="true"], .position-choice button[aria-pressed="true"] { background:#16794c; border-color:#3fbf7f; }
     .message { color: var(--secondary-text-color); }
     .message:empty { display: none; }
     .message[data-error] { color: var(--error-color, #b62222); }
@@ -351,6 +354,8 @@ const layout = `
     .rule-group { padding: 12px 0; border-top: 1px solid var(--energy-line); }
     .vehicle-detail { grid-column: 1 / -1; }
     .vehicle-columns { gap:16px; }
+    .vehicle-top { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); column-gap:16px; }
+    .vehicle-top > * { min-width:0; }
     .group-title { font-weight: 650; font-size: 15px; }
     .tuning { scroll-margin-top: 72px; }
     .meter-picker { margin-top: 12px; }
@@ -408,17 +413,20 @@ const layout = `
           <div><dt>Relé GRID</dt><dd data-field="grid_relay"></dd></div>
         </dl>
         <div class="detail-rules" data-rules="battery"><h3>Nabíjení baterie ze sítě</h3><ol></ol></div>
-        <div class="device-controls mode-buttons" role="group" aria-label="Režim ATS">
-          <span class="hem-switch-row"><span>Automatické přepínání ATS</span>
-            <button type="button" class="hem-switch" role="switch" aria-label="Automatické přepínání ATS" aria-checked="false" data-mode="control_source">${switchFace}</button></span>
+        <div class="device-controls positions">
+          <div class="position-row"><span>Relé sítě</span>
+            <div class="position-choice" data-position="grid_mode" role="group" aria-label="Relé sítě na měniči">
+              <button type="button" data-value="on">ON</button><button type="button" data-value="auto">RULES</button><button type="button" data-value="off">OFF</button></div></div>
+          <div class="position-row"><span>Nabíjení</span>
+            <div class="position-choice" data-position="battery_mode" role="group" aria-label="Nabíjení baterie ze sítě">
+              <button type="button" data-value="on">ON</button><button type="button" data-value="auto">RULES</button><button type="button" data-value="off">OFF</button></div></div>
+          <p class="hint" data-field="battery_reason"></p>
+          <div class="position-row"><span>Dům (ATS)</span>
+            <div class="position-choice" data-position="ats_mode" role="group" aria-label="Napájení domu">
+              <button type="button" data-value="grid">SÍŤ</button><button type="button" data-value="auto">RULES</button><button type="button" data-value="inverter">MĚNIČ</button></div></div>
+          <p class="hint" data-field="ats_hint"></p>
+          <p class="message ats-message" role="status"></p>
         </div>
-        <div class="buttons mode-buttons" role="group" aria-label="Ruční volba zdroje">
-          <span class="hem-switch-row"><span>Napájení ze sítě</span>
-            <button type="button" class="hem-switch" role="switch" aria-label="Napájení ze sítě přes ATS"
-              aria-checked="false" data-command="ats_select">${switchFace}</button></span>
-        </div>
-        <p class="hint" data-field="ats_hint"></p>
-        <p class="message ats-message" role="status"></p>
       </section>
     </dialog>
     <dialog class="detail-dialog" data-detail="vehicle" aria-labelledby="vehicle-detail-title">
@@ -429,6 +437,7 @@ const layout = `
           <button type="button" data-value="night">NT</button><button type="button" data-value="off">OFF</button>
         </div>
         <div class="detail-rules" data-rules="ev"><h3>Pravidla nabíjení</h3><ol></ol></div>
+        <div class="vehicle-top">
         <form class="detail-rules charge-plan">
           <h3>Jednorázový plán nabíjení</h3>
           <div class="sentence-line"><b>Začni</b>
@@ -444,10 +453,6 @@ const layout = `
             <button type="button" class="action plan-cancel">Zrušit plán</button></div>
           <p class="message plan-state" role="status"></p>
         </form>
-        <div class="vehicle-columns"><div>
-        <dl><div><dt>Kabel</dt><dd data-field="vehicle_connected"></dd></div>
-          <div><dt>Nabití auta</dt><dd data-field="vehicle_soc"></dd></div>
-          <div><dt>Klimatizace auta</dt><dd data-field="vehicle_climate"></dd></div></dl>
         <div class="device-controls">
           <h3>Příprava vozidla před jízdou</h3>
           <p class="hint">Wallbox časově povolí odběr při 6 A z FVE nebo ze sítě v nízkém tarifu. Klimatizaci spouští auto.</p>
@@ -463,6 +468,11 @@ const layout = `
           <p class="hint" data-field="departure_status"></p>
           <p class="message departure-message" role="status"></p>
         </div>
+        </div>
+        <div class="vehicle-columns"><div>
+        <dl><div><dt>Kabel</dt><dd data-field="vehicle_connected"></dd></div>
+          <div><dt>Nabití auta</dt><dd data-field="vehicle_soc"></dd></div>
+          <div><dt>Klimatizace auta</dt><dd data-field="vehicle_climate"></dd></div></dl>
       </div>
       <div id="wallbox">
         <dl>
@@ -480,17 +490,6 @@ const layout = `
             <span class="hem-switch-row"><span>Automatika wallboxu</span>
             <button type="button" class="hem-switch" role="switch" aria-label="Automatika wallboxu" aria-checked="false" data-mode="control_ev">${switchFace}</button></span>
           </div>
-          <div class="buttons">
-            <label class="form-row"><span>Ruční cílový proud (A)</span> <input class="charge-amps" type="number" step="1" min="6" required></label>
-            <button type="button" class="action" data-command="ev_current">Nastavit proud</button>
-            <button type="button" class="action" data-command="ev_limit">Omezit na 6 A</button>
-          </div>
-          <div class="buttons">
-            <button type="button" class="action primary" data-command="ev_start">Spustit nabíjení</button>
-            <button type="button" class="action" data-command="ev_stop">Zastavit nabíjení</button>
-          </div>
-          <p class="hint" data-field="ev_manual"></p>
-          <p class="message ev-message" role="status"></p>
         </div>
         </div></div>
       </section>
@@ -775,7 +774,7 @@ const chargingLines = {
     ["Skonči", "když domácí baterie klesne pod", "ev_solar_soc_stop", "% (0 = nehlídat)"],
   ],
   night: [["Když", "je nízký tarif"], pace("night_a", "ev_night_step_s")],
-  on: [["Když", "zapneš ON; ze sítě jen v nízkém tarifu"], pace("ev_manual_max_a", "ev_manual_step_s")],
+  on: [["Když", "zapneš ON; bez slunce hned ze sítě i ve vysokém tarifu"], pace("ev_manual_max_a", "ev_manual_step_s")],
 };
 const boilerLines = {
   solar: [["Když", "přebytek FVE po odečtení rezervy pokryje bojler s příkonem", "boiler_w", "W"],
@@ -797,7 +796,7 @@ function chargingSentence(rule, value) {
   const number = (name) => Number(value(name) || 0);
   const speed = (amps, step) => " Nejvýš " + value(amps) + " A, po 1 A každých " + value(step) + " s.";
   if (rule === "night") return "Nabíjej v nízkém tarifu." + speed("night_a", "ev_night_step_s");
-  if (rule === "on") return "Nabíjej hned, ze sítě jen v nízkém tarifu." + speed("ev_manual_max_a", "ev_manual_step_s");
+  if (rule === "on") return "Nabíjej hned, bez slunce ze sítě i ve vysokém tarifu." + speed("ev_manual_max_a", "ev_manual_step_s");
   const when = [number("ev_solar_soc_start") && "má domácí baterie aspoň " + number("ev_solar_soc_start") + " %",
     number("ev_solar_eta_min") && "bude nabitá do " + number("ev_solar_eta_min") + " min"].filter(Boolean);
   const stop = number("ev_solar_soc_stop");
@@ -866,7 +865,7 @@ const settingGroups = [
     ev_solar_start_reserve_w: "SOLAR · rezerva navíc pro start (W)",
     solar_max_a: "SOLAR · max. proud (A)", ev_solar_step_s: "SOLAR · prodleva pro +1 A (s)",
     night_a: "NT · max. proud (A)", ev_night_step_s: "NT · prodleva pro +1 A (s)",
-    ev_manual_max_a: "Manuál · max. proud (A)", ev_manual_step_s: "Manuál · prodleva pro +1 A (s)",
+    ev_manual_max_a: "ON · max. proud (A)", ev_manual_step_s: "ON · prodleva pro +1 A (s)",
   }, "wallbox"],
   ["Vozidlo", {
     vehicle_target_soc: "Cílový stav nabití (%), platí nižší z něj a limitu v autě",
@@ -1189,10 +1188,12 @@ class SmartEnergyPanel extends HTMLElement {
         await this.loadDetailRules();
       });
     }
+    for (const button of root.querySelectorAll(".position-choice button")) {
+      button.addEventListener("click", () => this.sendDeviceCommand(button.parentElement.dataset.position, button.dataset.value));
+    }
     this.cockpit.addEventListener("hem-charge-profile", (event) => {
       this.chooseCharging(event.detail);
     });
-    this.cockpit.addEventListener("hem-ev-current", (event) => this.sendDeviceCommand("charge_profile_current", event.detail));
     this.cockpit.addEventListener("hem-ev-target", (event) => this.currentHass
       .callService("number", "set_value", { entity_id: "number.smart_energy_ev_target", value: event.detail }));
     this.cockpit.addEventListener("hem-ev-climate", (event) => this.currentHass
@@ -1300,9 +1301,7 @@ class SmartEnergyPanel extends HTMLElement {
     this.tuningForm = root.querySelector(".tuning-form");
     this.tuningFields = root.querySelector(".tuning-fields");
     this.tuningMessage = root.querySelector(".tuning-message");
-    this.evMessage = root.querySelector(".ev-message");
     this.boilerMessage = root.querySelector(".boiler-message");
-    this.ampInput = root.querySelector(".charge-amps");
     this.boilerPresets = root.querySelector(".boiler-presets");
     this.atsMessage = root.querySelector(".ats-message");
     this.deviceButtons = [...root.querySelectorAll("[data-command]")];
@@ -1965,12 +1964,28 @@ class SmartEnergyPanel extends HTMLElement {
         state.textContent = error.message || "Plán se nepodařilo uložit.";
       }
     };
-    form.addEventListener("input", tell);
-    form.addEventListener("change", tell);
+    const changed = () => {
+      tell();
+      const state = form.querySelector(".plan-state");
+      if (!state.hasAttribute("data-error")) return;
+      // Put the running plan back in place of the message.
+      state.removeAttribute("data-error");
+      state.textContent = "";
+      delete state.dataset.signature;
+      this.queueUpdate();
+    };
+    form.addEventListener("input", changed);
+    form.addEventListener("change", changed);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const plan = values();
-      if (plan.delay_s || plan.stop_s || plan.stop_kwh) send(plan);
+      if (plan.delay_s || plan.stop_s || plan.stop_kwh) {
+        send(plan);
+        return;
+      }
+      const state = form.querySelector(".plan-state");
+      state.setAttribute("data-error", "");
+      state.textContent = "Není co plánovat. Zadej pozdější start, počet hodin nebo kWh. Hned bez omezení nabíjí tlačítko ON.";
     });
     form.querySelector(".plan-cancel").addEventListener("click", () => send({ delay_s: 0, stop_s: 0, stop_kwh: 0 }));
     tell();
@@ -2064,36 +2079,18 @@ class SmartEnergyPanel extends HTMLElement {
 
   async sendDeviceCommand(command, value) {
     if (this.commandPending) return;
-    const profile = command.startsWith("charge_profile_");
-    const message = command.startsWith("ats_") ? this.atsMessage :
-      command.startsWith("boiler_") ? this.boilerMessage : this.evMessage;
+    const message = command.startsWith("boiler_") ? this.boilerMessage : this.atsMessage;
     const entities = this.entities;
-    if (command === "ats_select") {
-      const ats = this.deviceButtons.find((button) => button.dataset.command === "ats_select");
-      if (ats.disabled) return;
-      value = ats.getAttribute("aria-checked") === "true";
-    } else if (command === "ev_current") {
-      if (!this.ampInput.reportValidity()) return;
-      value = this.ampInput.valueAsNumber;
-    } else if (command === "charge_profile_current") {
-      command = "ev_current";
-    } else if (command === "ev_limit") {
-      command = "ev_current";
-      value = 6;
-    }
     this.commandPending = true;
     this.queueUpdate();
-    if (profile) this.chargeProfileMessage = "Přepínám režim…";
-    else this.report(message, "Odesílám povel…");
+    this.report(message, "Odesílám povel…");
     try {
       const data = value === undefined ? { command, mapping: entities } : { command, value, mapping: entities };
       await this.callSettings("smart_energy/device/command", data);
-      if (profile) this.chargeProfileMessage = "";
-      else this.report(message, command === "ev_current" ? "Cílový proud nastaven." : "Povel byl odeslán.");
+      this.report(message, "Povel byl odeslán.");
     } catch (err) {
       const reason = err.message || "Povel se nepodařilo odeslat.";
-      if (profile) this.chargeProfileMessage = reason;
-      else this.report(message, reason, true);
+      this.report(message, reason, true);
     } finally {
       this.commandPending = false;
       this.queueUpdate();
@@ -2137,19 +2134,7 @@ class SmartEnergyPanel extends HTMLElement {
   }
 
   updateDeviceControls(states, entities, ev, boiler) {
-    const charger = states[entities.current];
     const thermostat = states[entities.boiler];
-    if (charger?.attributes) {
-      const { min, max } = charger.attributes;
-      this.ampInput.min = Math.max(6, min ?? 6);
-      this.ampInput.max = Math.min(max ?? Infinity, ev.manual_max_a ?? max ?? 16);
-      this.ampInput.step = 1;
-      const desired = ev.manual_target_a ?? charger.state;
-      if (this.shadowRoot.activeElement !== this.ampInput && this.ampInput.dataset.observed !== String(desired)) {
-        this.ampInput.dataset.observed = String(desired);
-        this.ampInput.value = unavailable.includes(desired) ? "" : desired;
-      }
-    }
     const thermostatAvailable = Boolean(thermostat && !unavailable.includes(thermostat.state));
     const boilerMode = thermostatAvailable ? thermostat.state : null;
     const modes = thermostat?.attributes?.hvac_modes ?? [];
@@ -2179,27 +2164,24 @@ class SmartEnergyPanel extends HTMLElement {
     const preparing = ev.departure_until != null;
     for (const button of this.deviceButtons) {
       const command = button.dataset.command;
-      const evCommand = command.startsWith("ev_");
-      const disabled = !active || !this.entitySettings || this.commandPending || (preparing && evCommand);
-      if (command.startsWith("ats_")) {
-        const confirmed = ev.ats_confirmed && ["FVE", "síť"].includes(ev.actual_source);
-        button.disabled = disabled || preparing || !ev.ats_manual_available || ev.modes?.control_ev
-          || ev.modes?.control_source || !confirmed;
-        setSwitchState(button, confirmed && ev.actual_source === "síť");
-      } else if (command.startsWith("ev_")) {
-        button.disabled = disabled || ev.control_enabled === true;
-      } else {
-        const mode = command === "boiler_off" ? "off" : heatMode;
-        const selected = boilerMode !== null && boilerMode === mode;
-        button.setAttribute("aria-pressed", String(selected));
-        button.disabled = boilerDisabled || !modes.includes(mode) || selected;
-      }
+      const mode = command === "boiler_off" ? "off" : heatMode;
+      const selected = boilerMode !== null && boilerMode === mode;
+      button.setAttribute("aria-pressed", String(selected));
+      button.disabled = boilerDisabled || !modes.includes(mode) || selected;
     }
-    this.ampInput.disabled = !active || preparing || ev.control_enabled === true;
     for (const button of this.modeButtons) {
       const current = button.dataset.mode === "interventions_active" ? ev.interventions_active : ev.modes?.[button.dataset.mode];
       button.disabled = this.modeBusy || current == null;
       setSwitchState(button, current);
+    }
+    for (const group of this.shadowRoot.querySelectorAll(".position-choice")) {
+      const name = group.dataset.position;
+      const usable = name === "ats_mode" ? ev.ats_manual_available && !preparing
+        : name === "grid_mode" ? ev.grid_relay_assigned : ev.battery_mode_available;
+      for (const button of group.children) {
+        button.disabled = !active || !this.entitySettings || this.commandPending || !usable;
+        button.setAttribute("aria-pressed", String(ev[name] === button.dataset.value));
+      }
     }
     this.departureStart.hidden = preparing;
     this.departureStop.hidden = !preparing;
@@ -2509,8 +2491,11 @@ class SmartEnergyPanel extends HTMLElement {
         { normal: "V normě", unknown: "Neznámý stav", warning: "Výstraha", fault: "Porucha" }[ev.inverter_alarm_status],
         ev.inverter_alarm_code, ev.inverter_alarm_text, ev.inverter_warning,
       ].filter((value) => value != null && value !== "").join(" · ") || "—",
-      ats_hint: ev.ats_manual_available ? "Ruční přepnutí je možné po ukončení relace a ustálení odběru wallboxu."
+      ats_hint: ev.ats_mode === "grid" ? "Dům je ručně na síti. HEM ho nepřepne, dokud nezvolíš RULES."
+        : ev.ats_mode === "inverter" ? "Dům je ručně na měniči. HEM ho nepřepne, dokud nezvolíš RULES."
+        : ev.ats_manual_available ? "Dům se přepíná až po zastavení nabíjení auta."
         : "Pro přepnutí potvrď polohu ATS a ověř hardwarové blokování v nastavení.",
+      battery_reason: ev.battery_charge?.reason || "",
       ev_today: energy(ev.statistics?.today_kwh, ev.statistics?.estimated) + " · " + duration(ev.statistics?.today_s),
       ev_last: energy(ev.statistics?.last?.kwh, true) + " · " + duration(ev.statistics?.last?.seconds),
       boiler_last: energy(boiler.statistics?.last?.kwh, true) + " · " + duration(boiler.statistics?.last?.seconds),
@@ -2523,8 +2508,6 @@ class SmartEnergyPanel extends HTMLElement {
         quantity(ev.target_current_a, "A")].join(" / "),
       ev_reason: ev.reason ?? "",
       ev_error: ev.last_error ?? "",
-      ev_manual: ev.interventions_active !== true ? "" : ev.control_enabled ? "Nabíječku řídí automatika."
-        : "Po ručním startu nabíječka postupuje od 6 A k ručně zvolenému proudu.",
       boiler_mode: stateLabel(boilerEntity?.state, boilerModes),
       boiler_action: boilerEntity?.state === "off" ? boilerActionLabels.off :
         stateLabel(boilerEntity?.attributes?.hvac_action, boilerActionLabels),

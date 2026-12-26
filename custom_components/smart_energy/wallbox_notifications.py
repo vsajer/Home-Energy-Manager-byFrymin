@@ -9,9 +9,9 @@ from .const import notify_targets
 from .notify_out import send_notice
 
 
-PROFILES = {"manual": "Manuál", "solar": "Povolit SOLAR", "night": "Povolit NT"}
+PROFILES = {"solar": "Povolit SOLAR", "night": "Povolit NT"}
 ACTION_LIFETIME = 600
-CONFIRMATIONS = {"manual": "Manuál nastaven.", "solar": "SOLAR povolen.", "night": "NT povolen."}
+CONFIRMATIONS = {"solar": "SOLAR povolen.", "night": "NT povolen."}
 
 
 class WallboxNotifications:

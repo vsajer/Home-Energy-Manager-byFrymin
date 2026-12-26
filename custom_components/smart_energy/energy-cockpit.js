@@ -1,4 +1,4 @@
-import { describeRule } from "./appliance-editor.js?v=2.9.0";
+import { describeRule } from "./appliance-editor.js?v=2.9.1";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -759,7 +759,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.9.0" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.9.1" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -796,9 +796,7 @@ class SmartEnergyVehicle extends HTMLElement {
         </div>
       </div>
       <dl class="stats">
-        <div class="amps-tile"><dt><ha-icon icon="mdi:current-ac"></ha-icon>Proud</dt><dd><span data-field="amps"></span><span class="step">
-          <button type="button" class="card-button" data-amps="-1" aria-label="Snížit proud">−</button>
-          <button type="button" class="card-button" data-amps="1" aria-label="Zvýšit proud">+</button></span></dd></div>
+        <div class="amps-tile"><dt><ha-icon icon="mdi:current-ac"></ha-icon>Proud</dt><dd><span data-field="amps"></span></dd></div>
             <div><dt><ha-icon icon="mdi:battery-charging-high"></ha-icon>Nabíjet do</dt><dd><span data-field="target"></span><span class="step">
               <button type="button" class="card-button" data-target="-5" aria-label="Snížit cílové nabití">−</button>
               <button type="button" class="card-button" data-target="5" aria-label="Zvýšit cílové nabití">+</button></span></dd></div>
@@ -808,7 +806,7 @@ class SmartEnergyVehicle extends HTMLElement {
           <button type="button" class="card-button" data-climate="1" aria-label="Zvýšit teplotu">+</button></span></dd></div>
       </dl>
       <div class="charge-profiles" role="group" aria-label="Režimy nabíjení">
-        <button type="button" class="card-button" aria-pressed="false" data-charge-profile="on" title="Nabíjí hned, ze sítě jen v nízkém tarifu">ON</button>
+        <button type="button" class="card-button" aria-pressed="false" data-charge-profile="on" title="Nabíjí hned, bez slunce ze sítě i ve vysokém tarifu">ON</button>
         <button type="button" class="card-button" aria-pressed="false" data-charge-profile="solar" title="SOLAR nabíjení">SOLAR</button>
         <button type="button" class="card-button" aria-pressed="false" data-charge-profile="night" title="Nabíjení při nízkém tarifu">NT</button>
         <button type="button" class="card-button" aria-pressed="false" data-charge-profile="off" title="Nenabíjí">OFF</button>
@@ -840,10 +838,6 @@ class SmartEnergyVehicle extends HTMLElement {
           { detail:{ service: action[0], data: { entity_id: entity, ...action[1] } }, bubbles:true, composed:true }));
       });
     }
-    for (const button of this.shadowRoot.querySelectorAll("[data-amps]")) {
-      button.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hem-ev-current",
-        { detail:this.amps + Number(button.dataset.amps), bubbles:true, composed:true })));
-    }
   }
 
   set readings({ ev, chargeProfiles, states = {}, powerEntities = {} }) {
@@ -871,14 +865,6 @@ class SmartEnergyVehicle extends HTMLElement {
     const night = allowed && data.night_enabled === true;
     const pressed = { on: forced === "on", solar, night, off: forced === "off" || !forced && !solar && !night };
     const canSwitch = chargeProfiles?.available && data.departure_until == null;
-    // By hand only while the automation leaves the charger alone.
-    const automatic = data.interventions_active === true && data.modes?.control_ev === true;
-    this.amps = data.current_setpoint_a;
-    for (const button of root.querySelectorAll("[data-amps]")) {
-      const next = this.amps + Number(button.dataset.amps);
-      button.disabled = automatic || Boolean(chargeProfiles?.pending) || !Number.isFinite(next) || next < 6;
-      button.title = automatic ? "Proud teď řídí automatika" : "";
-    }
     for (const button of root.querySelectorAll("[data-charge-profile]")) {
       button.disabled = !canSwitch || Boolean(chargeProfiles.pending);
       button.setAttribute("aria-pressed", String(pressed[button.dataset.chargeProfile]));
@@ -1218,8 +1204,6 @@ class SmartEnergyCard extends HTMLElement {
     const listen = (type, run) => this.view.addEventListener(type, (event) => this.run(() => run(event.detail)));
     listen("hem-charge-profile", (value) => this.choose("ev", value));
     listen("hem-boiler-mode", (value) => this.choose("boiler", value));
-    listen("hem-ev-current", (value) => this.call("smart_energy/device/command",
-      { command: "ev_current", value, mapping: this.panel.entities }));
     listen("hem-ev-target", (value) => this.currentHass
       .callService("number", "set_value", { entity_id: "number.smart_energy_ev_target", value }));
     listen("hem-ev-climate", (detail) => this.currentHass.callService("climate", detail.service, detail.data));
@@ -1268,7 +1252,7 @@ class SmartEnergyCard extends HTMLElement {
     holder.style.cssText = "position:fixed; width:0; height:0; overflow:hidden";
     this.detail = holder;
     try {
-      await import("./energy-panel.js?v=2.9.0");
+      await import("./energy-panel.js?v=2.9.1");
       const panel = document.createElement("smart-energy-panel");
       panel.route = { path: "/" };
       panel.narrow = window.matchMedia("(max-width: 870px)").matches;
