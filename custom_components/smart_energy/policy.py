@@ -31,6 +31,7 @@ class EVInput:
     eta_min: float | None = None  # minutes until the home battery is full
     current_a: float | None = None  # wallbox setpoint
     settled_s: float = 999  # since the last command that changed the load
+    returning_w: float = 0  # house load that comes back to the inverter with the changeover
 
 
 @dataclass(frozen=True)
@@ -129,7 +130,7 @@ def _follow_battery(data, config, house_w, watts_per_amp, start_w, ongoing):
         return EVPlan("solar", "Na měniči není volný výkon", amps=0)
     draining = data.battery_w < -config["ev_solar_discharge_w"]
     if not ongoing:
-        if data.pv_w < start_w:
+        if data.pv_w - data.returning_w < start_w:
             return EVPlan("solar", "FVE teď vyrábí málo", amps=0)
         if draining:
             return EVPlan("solar", "Domácí baterie se vybíjí", amps=0)
@@ -158,7 +159,7 @@ def plan_solar(data: EVInput, config: dict) -> EVPlan:
     if blocked:
         return EVPlan("solar", blocked, amps=0)
 
-    house_w = max(0, data.eps_w - data.ev_w) if data.source_solar else data.eps_w
+    house_w = max(0, data.eps_w - data.ev_w) if data.source_solar else data.eps_w + data.returning_w
     available_w = min(data.pv_w - house_w - config["pv_reserve_w"],
                       config["inverter_limit_w"] - config.get("eps_reserve_w", 0) - house_w)
     watts_per_amp = GRID_VOLTAGE_V * config["phases"]

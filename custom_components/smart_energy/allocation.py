@@ -36,7 +36,7 @@ def allocate(data, config, outlets, boiler_demand, boiler_heating, boiler_on=Fal
     other_groups_w = boiler_used + outlet_used
     # EV only enters this budget if solar would be used. A mains session is separate.
     ev_used = (data.ev_w or 0) if "ev" in groups and observed_ev.mode == "solar" and data.source_solar else 0
-    house_w = max(0, data.eps_w - other_groups_w - ev_used)
+    house_w = max(0, data.eps_w + data.returning_w - other_groups_w - ev_used)
     remaining = min(data.pv_w - house_w - reserve, start_limit - house_w)
     eva = observed_ev
     allow_boiler = boiler_demand
@@ -64,7 +64,7 @@ def allocate(data, config, outlets, boiler_demand, boiler_heating, boiler_on=Fal
             eva = observed_ev
             remaining -= (observed_ev.amps or 0) * per_amp
         elif name == "ev" and observed_ev.mode == "solar":
-            baseline = replace(data, eps_w=max(0, data.eps_w - other_groups_w))
+            baseline = replace(data, eps_w=max(0, data.eps_w + data.returning_w - other_groups_w), returning_w=0)
             potential = plan_ev(baseline, config)
             if protected_ev:
                 additional = max(0, min((potential.amps or MIN_A) - MIN_A, floor(remaining / per_amp)))

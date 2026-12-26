@@ -145,3 +145,18 @@ def test_limits_of_grid_charging_the_home_battery():
     assert not allowed(soc=100)
     assert not allowed(age=10)
     assert allowed(age=10, low=False)
+
+
+def test_solar_counts_the_house_that_returns_from_the_grid():
+    # The house stands on the grid: the inverter shows almost nothing until it gets the house back.
+    standing = make_input(pv_w=5800, eps_w=4, source_solar=False)
+    assert plan_solar(standing, CONFIG).amps > 7
+    returning = replace(standing, returning_w=996)
+    assert plan_solar(returning, CONFIG).amps == 7
+
+
+def test_following_the_battery_does_not_leave_the_grid_without_room_for_the_house():
+    config = {**CONFIG, "ev_solar_discharge_w": 1000}
+    data = make_input(pv_w=2000, eps_w=4, source_solar=False, battery_w=2000)
+    assert plan_solar(data, config).amps == 6
+    assert plan_solar(replace(data, returning_w=800), config).amps == 0

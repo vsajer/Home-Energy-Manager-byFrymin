@@ -58,6 +58,9 @@ class SmartConfigFlow(ConfigFlow, domain=DOMAIN):
                     errors[role] = "entities_conflict"
             if user_input.get("wallbox_source") and user_input.get("source") == user_input["wallbox_source"]:
                 errors["wallbox_source"] = "entities_conflict"
+            relay = user_input.get("grid_relay")
+            if relay and relay in {user_input.get(role) for role in ("source", "wallbox_source", "session")}:
+                errors["grid_relay"] = "entities_conflict"
             for role, kind in ROLE_QUANTITIES.items():
                 entity = user_input.get(role)
                 if entity and entity != defaults.get(role):

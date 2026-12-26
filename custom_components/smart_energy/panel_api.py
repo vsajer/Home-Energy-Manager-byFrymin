@@ -162,7 +162,7 @@ def _validate_assignment(entry, role, entity, state=None):
         raise ValueError(f"Vyber entitu typu {' nebo '.join(domains)}.")
     if state is not None and (spec := quantity_spec(role)) and unit_factor(state, ROLE_QUANTITIES[role]) is None:
         raise ValueError(f"Vyber měření v jednotkách {spec['label']}.")
-    for group in (("source", "wallbox_source", "session", "boiler"),):
+    for group in (("source", "wallbox_source", "grid_relay", "session", "boiler"),):
         if role in group and any(entity == entry.data.get(key) for key in group if key != role):
             raise ValueError("Pro tyto dvě role vyber různé entity.")
     outlets = entry.options.get("outlets", [])

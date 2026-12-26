@@ -1,4 +1,4 @@
-import { describeRule } from "./appliance-editor.js?v=2.7.0";
+import { describeRule } from "./appliance-editor.js?v=2.8.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -432,7 +432,7 @@ class SmartEnergySolar extends HTMLElement {
     const inferredInverter = inverterByLoad(data);
     const source = inferredInverter ? "FVE"
       : data.ats_house_source ?? (data.ats_confirmed || data.ats_has_relay === false ? data.actual_source : null);
-    const house = source === "síť" ? data.house_bypass_w : source === "FVE" ? data.eps_w : null;
+    const house = source === "síť" ? data.house_bypass_w ?? data.house_estimate_w : source === "FVE" ? data.eps_w : null;
     // The boiler's socket may be on the appliance list too; it is counted as the boiler.
     const watched = (outlets?.outlets ?? []).filter((item) => item.entity !== powerEntities.thermostat);
     const add = (values) => values.reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0);
@@ -484,16 +484,21 @@ class SmartEnergySolar extends HTMLElement {
     root.querySelector(".loads").hidden = !loads.wallbox && !loads.boiler && !loads.monitored;
     // Without anything measured on its own everything is just the house.
     const relay = root.querySelector(".relay");
-    relay.hidden = data.ats_has_relay !== true;
+    relay.hidden = !(data.grid_relay_shown ?? data.ats_has_relay === true);
     relay.dataset.state = data.grid_relay_on === true ? "closed" : data.grid_relay_on === false ? "open" : "unknown";
     relay.setAttribute("aria-label", "Relé GRID: " + { closed:"sepnuté", open:"rozepnuté", unknown:"stav neznámý" }[relay.dataset.state]);
-    const { eps_w: eps, eps_limit_w: limit, pv_w: pv, battery_power_w: battery, grid_power_w: grid,
-      house_bypass_w: bypass } = data;
+    const { eps_w: eps, eps_limit_w: limit, pv_w: pv, battery_power_w: battery, grid_power_w: grid } = data;
+    const bypass = data.house_bypass_w ?? data.house_estimate_w;
     const position = data.ats_house_source ?? (data.ats_confirmed ? data.actual_source : null);
     const inferredGrid = gridByVoltage(data);
     const fromGrid = position === "síť" || inferredGrid;
     const fromInverter = inferredInverter || position === "FVE" || (!data.ats_has_relay && data.actual_source === "FVE" && !position);
     const houseWatts = fromGrid ? bypass : fromInverter ? eps : null;
+    // Without a main meter the house on the grid is an estimate and is marked as one.
+    const estimated = fromGrid && !Number.isFinite(data.house_bypass_w) && Number.isFinite(data.house_estimate_w);
+    const gridWatts = estimated ? data.house_estimate_w + Math.max(0, grid || 0)
+      : Number.isFinite(grid) ? Math.abs(grid) : null;
+    const about = (watts) => (estimated ? "≈ " : "") + power(watts);
     // With no meter for the house, what the measured parts draw still shows where it comes from.
     const drawn = add([loads.wallbox?.watts, loads.boiler?.watts, loads.monitored?.watts]);
     const feeding = Number.isFinite(houseWatts) ? houseWatts > 0 : drawn > 5;
@@ -561,7 +566,7 @@ class SmartEnergySolar extends HTMLElement {
     root.querySelector('[data-dial="battery"] ha-icon').setAttribute("icon", batteryGlyph(data.battery_soc, battery > 0));
     updateGauge(root, "pv", pv, data.pv_capacity_w);
     // Without a grid meter the bypass shows what the house takes from the grid.
-    updateGauge(root, "grid", Number.isFinite(grid) ? Math.abs(grid) : fromGrid ? bypass : null, data.grid_capacity_w);
+    updateGauge(root, "grid", gridWatts ?? (fromGrid ? bypass : null), data.grid_capacity_w);
     updateGauge(root, "battery", data.battery_soc, 100);
     updateGauge(root, "house", fromGrid ? null : eps, limit);
     root.querySelector(".card").toggleAttribute("data-warning", warning);
@@ -585,7 +590,7 @@ class SmartEnergySolar extends HTMLElement {
       "pv-today": Number.isFinite(data.pv_statistics?.today_kwh)
         ? energy(data.pv_statistics.today_kwh, data.pv_statistics.estimated) : "",
       "pv-forecast": Number.isFinite(data.pv_forecast_today_kwh) ? "Odhad " + energy(data.pv_forecast_today_kwh, false) : "",
-      grid: power(Number.isFinite(grid) ? Math.abs(grid) : null),
+      grid: about(gridWatts),
       "grid-detail": Number.isFinite(data.grid_statistics?.today_kwh)
         ? energy(data.grid_statistics.today_kwh, data.grid_statistics.estimated) : "",
       "house-today": !incomplete && Number.isFinite(data.house_statistics?.today_kwh)
@@ -598,7 +603,7 @@ class SmartEnergySolar extends HTMLElement {
       "battery-minus": Number.isFinite(data.battery_discharge_today_kwh) ? "↑ " + energy(data.battery_discharge_today_kwh, false) : "",
       ats: inferredGrid ? "Bypass · odhad" : fromGrid ? "Bypass · síť" : inferredInverter ? "Měnič · odhad"
         : position === "FVE" ? "Měnič / EPS" : "—",
-      house: power(houseWatts),
+      house: about(houseWatts),
       eps: "",
       limit: hasLoad && !fromGrid
         ? (eps > limit ? "Překročen limit EPS" : "") : "",
@@ -754,7 +759,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.7.0" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=2.8.0" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -1263,7 +1268,7 @@ class SmartEnergyCard extends HTMLElement {
     holder.style.cssText = "position:fixed; width:0; height:0; overflow:hidden";
     this.detail = holder;
     try {
-      await import("./energy-panel.js?v=2.7.0");
+      await import("./energy-panel.js?v=2.8.0");
       const panel = document.createElement("smart-energy-panel");
       panel.route = { path: "/" };
       panel.narrow = window.matchMedia("(max-width: 870px)").matches;

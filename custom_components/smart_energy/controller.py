@@ -44,6 +44,9 @@ CURRENT_ACK_SECONDS = 20
 CURRENT_ATTEMPTS = 3
 # Bursts of state changes are coalesced into one evaluation per this many seconds.
 EVALUATION_GAP_SECONDS = 1.0
+# The house load that a grid estimate remembers: how often and how far back.
+HOUSE_SAMPLE_S = 10
+HOUSE_WINDOW_S = 600
 
 class EnergyController:
     def __init__(self, hass, entry, audit, statistics=None, history=None):
@@ -88,6 +91,12 @@ class EnergyController:
         self._eps_safe_since = None
         self._idle_since = None
         self._source_pending_until = 0
+        self._house_samples = deque()
+        # The load remembered when the house was moved to the grid outlives a restart.
+        if (kept := entry.options.get("ats_to_grid")) is not None:
+            self._house_samples.append((monotonic(), kept))
+        self._house_base = self._house_w = None
+        self._known_w = 0
         self._solar_ready_since = None
         self._increase_since = None
         self._restore_mode = None
@@ -165,9 +174,13 @@ class EnergyController:
                 ))
                 and monotonic() >= self._source_pending_until)
 
+    def position_trusted(self):
+        """A position sensor, or a changeover whose own state the owner declared reliable."""
+        return bool(self.entities["ats_feedback"] or self.entities["source"] and self.config["ats_switch_confirms"])
+
     def house_source_confirmed(self):
         """A relay command alone does not prove where the house takes its power from."""
-        return (not self.entities["source"] or bool(self.entities["ats_feedback"])) and self.source_ready()
+        return (not self.entities["source"] or self.position_trusted()) and self.source_ready()
 
     def wallbox_source_solar(self):
         """A wallbox with its own source switch does not follow the house."""
@@ -185,12 +198,67 @@ class EnergyController:
 
     def _eps_feeds_house(self, eps_w):
         """Without a position feedback, a loaded inverter output is what feeds the house."""
-        if not self.entities["source"] or self.entities["ats_feedback"]:
+        if not self.entities["source"] or self.position_trusted():
             return False
         eps_v = self._measurement("eps_voltage", "voltage", fresh=True)
         return eps_v is not None and eps_v >= 100 and eps_w is not None and eps_w > 50
 
+    def _known_load_w(self, outlets, heating):
+        """What the boiler and the listed appliances take, wherever the house takes its power."""
+        boiler_w = 0
+        if self.config["has_boiler"]:
+            measured = self._power("boiler_power")
+            boiler_w = measured if measured is not None else self.config["boiler_w"] if heating else 0
+        return boiler_w + sum(item.measured_w or 0 for item in outlets if item.entity != self.entities["boiler"])
+
+    def _watch_house(self, data, outlets, heating):
+        """Remember what the house takes on its own while the inverter still shows it."""
+        known = self._known_load_w(outlets, heating)
+        house_solar = self.source_solar()
+        apart = self.entities["wallbox_source"] and data.source_solar is not None and data.source_solar != house_solar
+        car = (0 if apart or not self.config["has_wallbox"] else data.ev_w if data.ev_w is not None
+               else 0 if data.status != "charging" else None)
+        clock, samples = monotonic(), self._house_samples
+        if (car is not None and data.eps_w is not None and house_solar is True and self.house_source_confirmed()
+                and (not samples or clock - samples[-1][0] >= HOUSE_SAMPLE_S)):
+            # Pruned only here, so the last minutes on the inverter outlive hours on the grid.
+            samples.append((clock, max(0, data.eps_w - car - known)))
+            while clock - samples[0][0] > HOUSE_WINDOW_S:
+                samples.popleft()
+        base = sum(watts for _, watts in samples) / len(samples) if samples else None
+        bypass = self._watts(self._state("house_bypass_power")) if house_solar is False else None
+        if bypass is not None and car is not None:
+            base = max(0, bypass - car - known)
+        self._house_base = base
+        self._house_w = None if base is None else base + known
+        self._known_w = known
+
+    def _returning_house_w(self, eps_w):
+        """Load the inverter gets back when a house standing on the grid is switched over."""
+        if self.entities["wallbox_source"] or not self.position_trusted() or self.source_solar() is not False:
+            return 0
+        house = self._house_w if self._house_w is not None else self._known_w + self.config["grid_reserve_w"]
+        return max(0, house - (eps_w or 0))
+
+    def _estimated_grid_a(self):
+        """Current already taken from the grid, told without a main meter. None while it cannot be told."""
+        house_w = 0
+        if not self.entities["wallbox_source"] or self.source_solar() is False:
+            if self._house_w is None:
+                return None
+            house_w = self._house_w
+        # The meter on the inverter input sees what the house estimate does not: the battery charging.
+        inverter_a = self._measurement("grid_current", "current") if self.entities["grid_current"] else None
+        if inverter_a is None:
+            if self._flag("grid_relay") is not False:
+                return None
+            inverter_a = 0
+        return inverter_a + (house_w + self.config["grid_reserve_w"]) / GRID_VOLTAGE_V
+
     def grid_capacity(self, requested, session, observed=None):
+        if self.config["grid_estimate"] and self.config["phases"] == 1:
+            used = self._estimated_grid_a()
+            return used is not None and used + requested <= self.config["grid_limit_a"]
         phases = ("grid_current",) if self.config["phases"] == 1 else ("grid_current", "grid_current_l2", "grid_current_l3")
         if len({self.entities.get(phase) for phase in phases}) != len(phases):
             return False
@@ -985,6 +1053,8 @@ class EnergyController:
         boiler_grid = bool(boiler_rule and boiler_rule.run and boiler_rule.grid
                            and (boiler_rule.forced or data.tariff is True))
         boiler_demand = heating or self._restore_mode is not None or self._boiler_pending is not None
+        self._watch_house(data, outlets, heating)
+        data = replace(data, returning_w=self._returning_house_w(data.eps_w))
         now = dt_util.utcnow().timestamp()
         clock = monotonic()
         alarm = self.alarm_state()
@@ -1032,7 +1102,7 @@ class EnergyController:
         night_ready = data.night is True and data.tariff is True and data.tariff_age >= NIGHT_TARIFF_DELAY
         can_switch_source = (self.config["control_wallbox_source"] if self.entities["wallbox_source"] else
                              self.config["control_source"] and self.config["ats_switching_verified"]
-                             and self.entities["ats_feedback"])
+                             and self.position_trusted())
         if not window and night_ready and data.source_solar is False and (
             hard_overload or eps_hold or thermal_limit == 0 or not can_switch_source
         ):
@@ -1175,6 +1245,8 @@ class EnergyController:
             if thermal_limit == 0 or plan.amps and plan.amps > thermal_limit:
                 plan = replace(plan, amps=thermal_limit, source_solar=None if thermal_limit == 0 else plan.source_solar,
                                reason=thermal_reason)
+        if self._house_goes_home(data, plan, window, manual_owned, ev_forced, target_reached):
+            plan = replace(plan, source_solar=True, amps=0)
         if not window or not finishing:
             action, reason = self._ev_action(data, plan)
             if manual_owned and self._manual_ev_dispatched and action and action[:2] == ("session", "turn_on"):
@@ -1231,6 +1303,8 @@ class EnergyController:
                                        or hold or reset_action):
             key, service, fields = action
             if key not in SOURCE_ROLES or self.config["control_" + key]:
+                if key == "source" and plan.source_solar is False:
+                    self._save_ats_to_grid(round(self._house_base or 0))
                 if key in SOURCE_ROLES:
                     self._source_pending_until = monotonic() + SOURCE_SETTLE_SECONDS
                     self._idle_since = None
@@ -1260,7 +1334,20 @@ class EnergyController:
                  boiler_used if self.config["has_boiler"] else 0)
         other_w = None if house_w is None or None in parts else max(0, house_w - sum(parts) - sum(
             item.measured_w or 0 for item in outlets if item.entity != self.entities["boiler"]))
-        ats_house_position = self._flag("ats_feedback")
+        if self.entities["ats_feedback"]:
+            position = self._flag("ats_feedback")
+            ats_house_solar = None if position is None else position == self.config["ats_feedback_on_is_solar"]
+        else:
+            ats_house_solar = self.source_solar() if self.position_trusted() else None
+        # A changeover is not the relay that connects the inverter to the grid.
+        relay_key = "grid_relay" if self.entities["grid_relay"] else None if self.config["ats_switch_confirms"] else "source"
+        estimating = self.config["grid_estimate"] and self.config["phases"] == 1
+        on_grid = estimating and self.source_solar() is False and self._house_w is not None
+        # What the estimate says flows now: the house and, when it stands on the grid too, the car.
+        car_on_grid_w = (data.ev_w or 0) if data.source_solar is False else 0
+        used_a = self._estimated_grid_a() if on_grid else None
+        if used_a is not None:
+            used_a += car_on_grid_w / GRID_VOLTAGE_V - self.config["grid_reserve_w"] / GRID_VOLTAGE_V
         tariff_found, tariff_warning = self._tariff_level()
         self._warn_tariff(tariff_warning)
         self._publish("ev", {
@@ -1308,15 +1395,17 @@ class EnergyController:
             "inverter_warning": " · ".join(code_and_text(*(
                 value if active_warning(value) else None
                 for value in (self._value("inverter_warning_code"), self._value("inverter_warning_text"))))),
-            "ats_manual_available": bool(self.config["ats_switching_verified"] and self.entities["ats_feedback"]
+            "ats_manual_available": bool(self.config["ats_switching_verified"] and self.position_trusted()
                                          and self.entities["source"] and self.source_ready()),
             "ats_has_relay": bool(self.entities["source"]),
             "ats_relay_online": self._flag("source") is not None,
-            "grid_relay_on": self._flag("source"),
+            "grid_relay_on": self._flag(relay_key) if relay_key else None,
+            "grid_relay_shown": bool(relay_key and self.entities[relay_key]),
+            "grid_estimate_a": None if used_a is None else round(used_a, 1),
+            "house_estimate_w": round(self._house_w + car_on_grid_w) if on_grid else None,
             "power_sensor": self.entities["ev_power"],
-            "ats_confirmed": bool(self.entities["ats_feedback"] and self.source_ready()),
-            "ats_house_source": None if ats_house_position is None else (
-                "FVE" if ats_house_position == self.config["ats_feedback_on_is_solar"] else "síť"),
+            "ats_confirmed": bool(self.position_trusted() and self.source_ready()),
+            "ats_house_source": {True: "FVE", False: "síť"}.get(ats_house_solar),
             "house_bypass_w": self._watts(self._state("house_bypass_power")),
             "eps_voltage_v": self._measurement("eps_voltage", "voltage", fresh=True),
             "battery_charge_today_kwh": self._energy_today("battery_charge_today"),
@@ -2222,6 +2311,30 @@ class EnergyController:
             } for item in outlets],
         })
 
+    def _save_ats_to_grid(self, house_w):
+        """Survives a restart, so a house HEM moved to the grid is moved back."""
+        if self.entry.options.get("ats_to_grid") != house_w:
+            options = dict(self.entry.options)
+            if house_w is None:
+                options.pop("ats_to_grid", None)
+            else:
+                options["ats_to_grid"] = house_w
+            self.hass.config_entries.async_update_entry(self.entry, options=options)
+
+    def _house_goes_home(self, data, plan, window, manual_owned, ev_forced, target_reached):
+        """HEM moved the whole house to the grid to charge; return it once that charging is over."""
+        if self.entry.options.get("ats_to_grid") is None:
+            return False
+        if self.source_solar() is True and self.source_ready():
+            self._save_ats_to_grid(None)
+            return False
+        if window or manual_owned or ev_forced == "on" or plan.source_solar is not None:
+            return False
+        if self.entities["wallbox_source"] or data.source_solar is not False:
+            return False
+        night = data.night is True and data.tariff is True and not target_reached and ev_forced != "off"
+        return not night
+
     def _ev_action(self, data, plan):
         now = monotonic()
         idle = (data.session is False and data.status in IDLE_STATUSES
@@ -2258,8 +2371,8 @@ class EnergyController:
                 return None, "Poloha ATS přepínače není dostupná"
             if not self.config["control_source"] or not self.entities["source"]:
                 return None, "Čekám na změnu zdroje ATS přepínačem"
-            if not self.config["ats_switching_verified"] or not self.entities["ats_feedback"]:
-                return None, "Přepnutí ATS vyžaduje ověřené blokování a snímač polohy"
+            if not self.config["ats_switching_verified"] or not self.position_trusted():
+                return None, "Přepnutí ATS vyžaduje ověřené blokování a potvrzenou polohu"
             if not self.source_ready():
                 return None, "Čekám na shodu povelu a potvrzené polohy ATS"
             if (self._idle_since is None or now - self._idle_since < SOURCE_IDLE_SECONDS

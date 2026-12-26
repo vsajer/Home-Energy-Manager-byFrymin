@@ -3,7 +3,7 @@
 from re import fullmatch
 
 DOMAIN = "smart_energy"
-VERSION = "2.7.0"
+VERSION = "2.8.0"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
@@ -32,6 +32,7 @@ ENTITY_DOMAINS = {
     "tariff_schedule": "sensor",
     "tariff_valid": "binary_sensor",
     "source": "switch",
+    "grid_relay": "switch",
     "wallbox_source": "switch",
     "session": "switch",
     "current": "number",
@@ -152,6 +153,11 @@ CONTROL_DEFAULTS = {
     "boiler_indicator_hold_s": 30,
     "ats_feedback_on_is_solar": True,
     "ats_switching_verified": False,
+    # A changeover without a position sensor: the switch itself tells where the house is.
+    "ats_switch_confirms": False,
+    # Without a main meter the grid current is told from what the house takes.
+    "grid_estimate": False,
+    "grid_reserve_w": 500,
     "alarm_code_normal": "0",
     "alarm_code_warning": "",
     "alarm_code_fault": "",
@@ -185,6 +191,7 @@ CONTROL_RANGES = {
     "grid_capacity_w": (0, 100000),
     "inverter_limit_w": (1000, 50000), "power_max_age_s": (15, 600),
     "boiler_w": (1, 10000),
+    "grid_reserve_w": (0, 10000),
     "grid_limit_a": (0, 250), "eps_reserve_w": (0, 10000), "eps_recovery_s": (0, 1800),
     "boiler_limit_w": (500, 50000), "boiler_resume_w": (0, 50000), "boiler_resume_s": (10, 3600),
     "vehicle_target_soc": (1, 100),

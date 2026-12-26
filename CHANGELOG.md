@@ -1,5 +1,16 @@
 # Změny
 
+## 2.8.0
+
+**Nové**
+- Přepínač zdroje domu může být ATS celého domu bez snímače polohy: volba „ATS nemá snímač polohy, platí stav přepínače“ (ve výchozím stavu vypnutá).
+- Samostatná entita „Relé sítě na měniči (jen zobrazení)“ pro IN Grid relé, když je ATS jiný spínač.
+- Bez hlavního elektroměru umí HEM odhadovat proud ze sítě z odběru domu: průměr za posledních 10 minut na měniči, známé spotřebiče, nastavitelná rezerva a vstup měniče. Jen pro jednu fázi, ve výchozím stavu vypnuto. Spotřebič bez měření zapnutý až při domě na síti odhad nevidí.
+- Když HEM přepne dům na síť kvůli nabíjení, po jeho skončení ho vrátí zpět na měnič, i po restartu.
+
+**Opraveno**
+- SOLAR a SOLAR+NT počítají se spotřebou domu, která se po přepnutí ze sítě vrátí na měnič, takže zdroj nepřeblikává.
+
 ## 2.7.0
 
 **Nové**

@@ -107,7 +107,7 @@ def _boiler_service(controller, command, value):
 
 
 def _ats_service(controller, solar):
-    if (type(solar) is not bool or not controller.entities["source"] or not controller.entities["ats_feedback"]
+    if (type(solar) is not bool or not controller.entities["source"] or not controller.position_trusted()
             or not controller.config["ats_switching_verified"]):
         raise ValueError("Ruční přepnutí vyžaduje snímač polohy ATS a ověřené hardwarové blokování.")
     if controller.config["control_source"] or controller.config["control_ev"]:

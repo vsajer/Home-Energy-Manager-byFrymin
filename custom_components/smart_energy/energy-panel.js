@@ -1,7 +1,7 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.7.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.8.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.7.0";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.8.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -720,7 +720,7 @@ const deviceRoles = {
     "battery_charge_switch", "battery_charge_mode", "battery_charge_current",
     "eps", "overload", "eps_voltage",
     "grid_power", "grid_current", "house_bypass_power", "tariff", "tariff_schedule", "tariff_valid",
-    "source", "ats_feedback",
+    "source", "grid_relay", "ats_feedback",
     "inverter_status", "inverter_status_text", "inverter_temperature", "inverter_alarm", "inverter_alarm_code", "inverter_alarm_text",
     "inverter_warning_code", "inverter_warning_text"],
   wallbox: ["ev_status", "ev_power", "current", "session", "wallbox_source", "ev_energy_today",
@@ -745,7 +745,7 @@ const groupRoles = {
   "Domácí baterie": ["soc", "battery_power", "battery_charge_today", "battery_discharge_today", "eta",
     "battery_charge_switch", "battery_charge_mode", "battery_charge_current"],
   "EPS": ["eps", "overload", "eps_voltage"],
-  "Síť a tarif": ["grid_power", "grid_current", "house_bypass_power", "source"],
+  "Síť a tarif": ["grid_power", "grid_current", "house_bypass_power", "source", "grid_relay"],
   "Tarif HDO": ["tariff", "tariff_schedule", "tariff_valid"],
   "ATS": ["ats_feedback"],
   "Wallbox": ["ev_status", "ev_power", "current", "session", "wallbox_source", "ev_energy_today", "grid_current_l2", "grid_current_l3"],
@@ -831,13 +831,16 @@ const settingGroups = [
   ["Síť a tarif", {
     grid_capacity_w: "Rozsah budíku sítě (W, 0 = bez stupnice)",
     grid_limit_a: "Proudový limit síťové větve (A, 0 zakáže start)",
-    ats_on_is_solar: "IN Grid relé zapnuté = FVE",
+    ats_on_is_solar: "Přepínač zdroje domu zapnutý = FVE",
+    grid_estimate: "Bez hlavního elektroměru odhadovat proud ze sítě z odběru domu (jen 1 fáze)",
+    grid_reserve_w: "Odhad · rezerva pro neměřené spotřebiče (W)",
   }, "solar"],
   ["Tarif HDO", {}, "solar"],
   ["ATS", {
     control_source: "Automaticky přepínat ATS",
     ats_feedback_on_is_solar: "Snímač polohy ATS zapnutý = FVE",
     ats_switching_verified: "Hardwarové blokování ATS ověřeno",
+    ats_switch_confirms: "ATS nemá snímač polohy, platí stav přepínače",
   }, "solar"],
   ["Stav měniče", {
     alarm_status_normal: "Provozní stav: v normě", alarm_status_warning: "Provozní stav: výstraha",
@@ -911,7 +914,8 @@ const inputRoles = {
   ev_status: "Stav nabíječky",
   connected: "Auto připojeno",
   tariff: "Nízký tarif HDO",
-  source: "IN Grid relé",
+  source: "Přepínač zdroje domu (ATS nebo IN Grid relé)",
+  grid_relay: "Relé sítě na měniči (jen zobrazení)",
   wallbox_source: "Přepínač zdroje wallboxu (FVE / síť)",
   session: "Spínač nabíjecí relace",
   current: "Nastavený proud nabíječky",
@@ -2494,7 +2498,7 @@ class SmartEnergyPanel extends HTMLElement {
       eta: quantity(ev.battery_eta_min, "min"),
       ev_mode: stateLabel(states[diagnostics.ev]?.state, evModes),
       actual_source: (ev.wallbox_source_switch ? ev.wallbox_actual_source : ev.actual_source) ?? "—",
-      grid_current: quantity(ev.grid_current_a, "A"),
+      grid_current: ev.grid_estimate_a != null ? "≈ " + quantity(ev.grid_estimate_a, "A") : quantity(ev.grid_current_a, "A"),
       vehicle_connected: ev.vehicle_connected == null ? "Neznámý stav" : ev.vehicle_connected ? "Připojen" : "Odpojen",
       vehicle_soc: ev.vehicle_soc == null && Number.isFinite(ev.vehicle_soc_last)
         ? "Naposledy " + quantity(ev.vehicle_soc_last, "%") : quantity(ev.vehicle_soc, "%"),
@@ -2505,7 +2509,7 @@ class SmartEnergyPanel extends HTMLElement {
         ev.inverter_alarm_code, ev.inverter_alarm_text, ev.inverter_warning,
       ].filter((value) => value != null && value !== "").join(" · ") || "—",
       ats_hint: ev.ats_manual_available ? "Ruční přepnutí je možné po ukončení relace a ustálení odběru wallboxu."
-        : "Pro přepnutí přiřaď snímač polohy a ověř hardwarové blokování ATS v nastavení.",
+        : "Pro přepnutí potvrď polohu ATS a ověř hardwarové blokování v nastavení.",
       ev_today: energy(ev.statistics?.today_kwh, ev.statistics?.estimated) + " · " + duration(ev.statistics?.today_s),
       ev_last: energy(ev.statistics?.last?.kwh, true) + " · " + duration(ev.statistics?.last?.seconds),
       boiler_last: energy(boiler.statistics?.last?.kwh, true) + " · " + duration(boiler.statistics?.last?.seconds),
