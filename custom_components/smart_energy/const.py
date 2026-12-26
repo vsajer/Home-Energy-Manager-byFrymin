@@ -3,7 +3,7 @@
 from re import fullmatch
 
 DOMAIN = "smart_energy"
-VERSION = "2.8.0"
+VERSION = "2.9.0"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
@@ -135,6 +135,8 @@ CONTROL_DEFAULTS = {
     # Sentence rules may charge the home battery from the grid.
     "control_battery": False,
     "battery_grid_a": 0,
+    # Without its grid relay closed an off-grid inverter cannot charge from the grid.
+    "battery_close_relay": False,
     "battery_mode_charge": "",
     "battery_mode_idle": "",
     # Conditions of the fixed SOLAR rule; zero switches each of them off.

@@ -1,5 +1,15 @@
 # Změny
 
+## 2.9.0
+
+**Nové**
+- Nabíjení domácí baterie ze sítě umí samo sepnout relé sítě na měniči (volba „Při nabíjení ze sítě sepnout relé sítě na měniči“, ve výchozím stavu vypnutá). Bez sepnutého relé ostrovní měnič ze sítě nenabíjí. Rozepíná jen relé, které sám sepnul, i po restartu.
+- Nabíjení baterie hlídá proudový limit sítě. Auto má přednost: když na oba nestačí, baterie ustoupí.
+
+**Opraveno**
+- Odhad proudu ze sítě nezapočítá prázdný výstup měniče hned po přepnutí ATS.
+- Když relé sítě HEM neovládá a je rozepnuté, stav baterie to řekne místo „Nabíjím baterii ze sítě“.
+
 ## 2.8.0
 
 **Nové**

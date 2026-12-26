@@ -1,7 +1,7 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.8.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, textPicker, typeOptions, typeSettings } from "./appliance-editor.js?v=2.9.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.8.0";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=2.9.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -817,7 +817,8 @@ const settingGroups = [
   }, "solar"],
   ["Domácí baterie", {
     home_battery_capacity_kwh: "Kapacita solární baterie (kWh, pro výpočet „nabitá do“)",
-    control_battery: "Nabíjet baterii ze sítě podle pravidel", battery_grid_a: "Proud nabíjení ze sítě (A, když je přiřazený proud)",
+    control_battery: "Nabíjet baterii ze sítě podle pravidel",
+    battery_close_relay: "Při nabíjení ze sítě sepnout relé sítě na měniči", battery_grid_a: "Proud nabíjení ze sítě (A, když je přiřazený proud)",
     battery_mode_charge: "Název režimu pro nabíjení (když je přiřazený výběr)",
     battery_mode_idle: "Název režimu po skončení",
   }, "solar"],
@@ -915,7 +916,7 @@ const inputRoles = {
   connected: "Auto připojeno",
   tariff: "Nízký tarif HDO",
   source: "Přepínač zdroje domu (ATS nebo IN Grid relé)",
-  grid_relay: "Relé sítě na měniči (jen zobrazení)",
+  grid_relay: "Relé sítě na měniči",
   wallbox_source: "Přepínač zdroje wallboxu (FVE / síť)",
   session: "Spínač nabíjecí relace",
   current: "Nastavený proud nabíječky",

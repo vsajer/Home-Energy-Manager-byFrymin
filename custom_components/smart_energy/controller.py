@@ -47,6 +47,11 @@ EVALUATION_GAP_SECONDS = 1.0
 # The house load that a grid estimate remembers: how often and how far back.
 HOUSE_SAMPLE_S = 10
 HOUSE_WINDOW_S = 600
+# Grid current per ampere of battery charging current, measured on a 51 V battery.
+BATTERY_GRID_A_PER_A = 0.38
+BATTERY_GRID_A_UNKNOWN = 8
+# A charge stopped for lack of room on the grid waits this long before the next try.
+BATTERY_HOLD_S = 600
 
 class EnergyController:
     def __init__(self, hass, entry, audit, statistics=None, history=None):
@@ -119,6 +124,8 @@ class EnergyController:
         self.battery_eta_min = None
         self._battery_charging = False
         self._battery_charge_reason = ""
+        self._battery_hold_until = 0
+        self._battery_wanted = False  # charging really asked for, not just being switched off
         self._manual_ev_start = None
         self._manual_ev_dispatched = False
         self._manual_ev_stop_reason = None
@@ -219,7 +226,9 @@ class EnergyController:
         car = (0 if apart or not self.config["has_wallbox"] else data.ev_w if data.ev_w is not None
                else 0 if data.status != "charging" else None)
         clock, samples = monotonic(), self._house_samples
-        if (car is not None and data.eps_w is not None and house_solar is True and self.house_source_confirmed()
+        # Right after a changeover the output meter may still show the empty output of before.
+        if (car is not None and data.eps_w is not None and data.eps_w > car + 50
+                and house_solar is True and self.house_source_confirmed()
                 and (not samples or clock - samples[-1][0] >= HOUSE_SAMPLE_S)):
             # Pruned only here, so the last minutes on the inverter outlive hours on the grid.
             samples.append((clock, max(0, data.eps_w - car - known)))
@@ -957,7 +966,11 @@ class EnergyController:
         """While the battery rules are in charge, HEM owns the assigned charging entities."""
         roles = [role for role in ("battery_charge_mode", "battery_charge_current", "battery_charge_switch")
                  if self.entities[role]]
-        if not roles or decision is None and not self._battery_charging:
+        closed_by_hem = bool(self.entry.options.get("relay_by_hem"))
+        # The relay comes last, so it closes after the charger is set up and opens first.
+        if self.entities["grid_relay"] and (self.config["battery_close_relay"] or closed_by_hem):
+            roles.append("grid_relay")
+        if not roles or decision is None and not (self._battery_charging or closed_by_hem):
             self._battery_charge_reason = ""
             return
         rules = self.entry.options.get("device_rules", {}).get("battery", {}).get("sentences", [])
@@ -965,14 +978,56 @@ class EnergyController:
         low = index is not None and not decision.forced and rules[index].get("source") == "low"
         wanted, reason = grid_charge(bool(decision and decision.run), low, data.tariff_age, soc, fault)
         problem = self._battery_charge_problem(roles) if wanted else None
+        if wanted and not problem:
+            waiting = monotonic() < self._battery_hold_until
+            full = None if waiting else self._battery_grid_block(data)
+            if waiting or full:
+                problem = full or "Po zastavení kvůli sítě čekám s dalším pokusem"
+                if self._battery_wanted and full:
+                    self._battery_hold_until = monotonic() + BATTERY_HOLD_S
         if problem:
             wanted, reason = False, problem
         confirmed = True
         # The switch goes on last and off first.
         for role in roles if wanted else reversed(roles):
             confirmed = await self._set_battery_charge(role, wanted) and confirmed
+        self._battery_wanted = wanted
         self._battery_charging = wanted or not confirmed
+        if wanted and not self.config["battery_close_relay"] and self._flag("grid_relay") is False:
+            reason = "Relé sítě je rozepnuté, ze sítě se nenabíjí"
         self._battery_charge_reason = reason
+
+    def _battery_grid_block(self, data):
+        """The car goes first: the battery gets only what the grid connection has left."""
+        limit = self.config["grid_limit_a"]
+        if not limit or self.config["phases"] != 1:
+            return None
+        car_soc = self._read_wallbox_measurement("ev_soc", "percent", fresh=True)
+        car_wants = (data.connected is True and data.status not in {None, "fault", "charged"}
+                     and (data.night is True and data.tariff is True or self._ev_forced == "on")
+                     and not (car_soc is not None and car_soc >= self.target_soc()))
+        battery_a = (self.config["battery_grid_a"] * BATTERY_GRID_A_PER_A
+                     if self.config["battery_grid_a"] else BATTERY_GRID_A_UNKNOWN)
+        meter = self._measurement("grid_current", "current") if self.entities["grid_current"] else None
+        full = "Čekám na volnou rezervu sítě" + (", auto má přednost" if car_wants else "")
+        if self.config["grid_estimate"]:
+            house_a = 0
+            # A car that wants the grid takes the whole house there with it.
+            if not self.entities["wallbox_source"] and (car_wants or self.source_solar() is False):
+                if self._house_w is None:
+                    return "Čekám na odhad spotřeby domu"
+                house_a = self._house_w / GRID_VOLTAGE_V
+            car_a = (data.ev_w or 0) / GRID_VOLTAGE_V if data.session is True and data.source_solar is False else 0
+            if car_wants:
+                car_a = max(car_a, MIN_A)
+            if self._battery_wanted and meter is not None and meter >= 1:
+                battery_a = meter
+            return full if house_a + self.config["grid_reserve_w"] / GRID_VOLTAGE_V + car_a + battery_a > limit else None
+        if meter is None:
+            return None
+        # A main meter already shows everything that draws now.
+        car_a = MIN_A if car_wants and data.session is not True else 0
+        return full if meter + (0 if self._battery_wanted else battery_a) + car_a > limit else None
 
     def _battery_charge_problem(self, roles):
         if "battery_charge_current" in roles:
@@ -992,6 +1047,21 @@ class EnergyController:
         """Send one charging command when needed; True once the entity shows the wanted state."""
         value = self._value(role)
         if value is None:
+            return False
+        if role == "grid_relay":
+            ours = bool(self.entry.options.get("relay_by_hem"))
+            if charging:
+                if not self.config["battery_close_relay"] or value == "on":
+                    return True
+                self._save_option("relay_by_hem", True)
+            else:
+                # A relay somebody else closed is left alone.
+                if not ours:
+                    return True
+                if value == "off":
+                    self._save_option("relay_by_hem", None)
+                    return True
+            await self._call(role, "turn_on" if charging else "turn_off")
             return False
         if role == "battery_charge_switch":
             service, data, done = "turn_on" if charging else "turn_off", {}, value == ("on" if charging else "off")
@@ -1304,7 +1374,7 @@ class EnergyController:
             key, service, fields = action
             if key not in SOURCE_ROLES or self.config["control_" + key]:
                 if key == "source" and plan.source_solar is False:
-                    self._save_ats_to_grid(round(self._house_base or 0))
+                    self._save_option("ats_to_grid", round(self._house_base or 0))
                 if key in SOURCE_ROLES:
                     self._source_pending_until = monotonic() + SOURCE_SETTLE_SECONDS
                     self._idle_since = None
@@ -2311,14 +2381,14 @@ class EnergyController:
             } for item in outlets],
         })
 
-    def _save_ats_to_grid(self, house_w):
-        """Survives a restart, so a house HEM moved to the grid is moved back."""
-        if self.entry.options.get("ats_to_grid") != house_w:
+    def _save_option(self, key, value):
+        """What HEM switched survives a restart, so it can be switched back."""
+        if self.entry.options.get(key) != value:
             options = dict(self.entry.options)
-            if house_w is None:
-                options.pop("ats_to_grid", None)
+            if value is None:
+                options.pop(key, None)
             else:
-                options["ats_to_grid"] = house_w
+                options[key] = value
             self.hass.config_entries.async_update_entry(self.entry, options=options)
 
     def _house_goes_home(self, data, plan, window, manual_owned, ev_forced, target_reached):
@@ -2326,7 +2396,7 @@ class EnergyController:
         if self.entry.options.get("ats_to_grid") is None:
             return False
         if self.source_solar() is True and self.source_ready():
-            self._save_ats_to_grid(None)
+            self._save_option("ats_to_grid", None)
             return False
         if window or manual_owned or ev_forced == "on" or plan.source_solar is not None:
             return False
