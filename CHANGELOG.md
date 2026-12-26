@@ -12,6 +12,8 @@
 
 **Nastavení → EV**
 - Přepínač automatiky wallboxu je tady místo v okně auta.
+
+**Okno auta**
 - Je vidět cena nabíjení za měsíc a cena kWh právě teď.
 
 **Opraveno**
