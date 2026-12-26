@@ -9,6 +9,8 @@ from .history import CATEGORIES, counts_hours
 
 DEVICE_NAMES = {"ev": "EV Charging", "boiler": "Water Heater"}
 CATEGORY_NAMES = {"solar": "Solar", "nt": "Low Tariff", "vt": "High Tariff", "away": "Away"}
+# What is priced besides the appliances.
+COST_NAMES = {"ev": "EV Charging", "boiler": "Water Heater", "house": "House", "other": "Other Consumption"}
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -47,6 +49,13 @@ async def async_setup_entry(hass, entry, async_add_entities):
                 if (kind, item["entity"]) not in added:
                     added.add((kind, item["entity"]))
                     new.append(kind(entry, item["entity"]))
+        if controller.costs is not None:
+            known = {*COST_NAMES, *(item["entity"] for item in controller.outlet_settings)}
+            for key in controller.costs.priced():
+                for kind in (CostSensor, SavedSensor):
+                    if (kind, key) not in added and key in known:
+                        added.add((kind, key))
+                        new.append(kind(entry, key))
         if new:
             async_add_entities(new)
 
@@ -204,6 +213,46 @@ class EstimatedEnergySensor(ApplianceSensor):
     @property
     def native_value(self):
         return self.controller.statistics.total_kwh(self.appliance)
+
+
+class CostSensor(ApplianceSensor):
+    """What a device has cost in electricity from the grid, kept in the Home Assistant database."""
+
+    suffix, title, counter = "cost", "Cost", "device_total"
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_icon = "mdi:cash"
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, entry, key):
+        super().__init__(entry, key)
+        if key in COST_NAMES:
+            self.entity_id = f"sensor.{DOMAIN}_{key}_{self.suffix}"
+
+    @property
+    def name(self):
+        if self.appliance in COST_NAMES:
+            return f"{SHORT_NAME} {COST_NAMES[self.appliance]} {self.title}"
+        return super().name
+
+    @property
+    def available(self):
+        return self.appliance in COST_NAMES or super().available
+
+    @property
+    def native_unit_of_measurement(self):
+        return self.hass.config.currency
+
+    @property
+    def native_value(self):
+        return self.controller.costs.device_total(self.appliance, self.counter)
+
+
+class SavedSensor(CostSensor):
+    """What the sun and the battery have saved a device, at the grid's price of each moment."""
+
+    suffix, title, counter = "savings", "Solar Savings", "device_saved"
+    _attr_icon = "mdi:piggy-bank-outline"
 
 
 class CapacitySensor(HistorySensor):

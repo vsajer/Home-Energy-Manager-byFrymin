@@ -32,6 +32,17 @@ def test_energy_is_split_by_category_and_month():
     assert history.summary("ev")["months"][0]["month"] == "2026-05"
 
 
+def test_grid_power_passed_on_by_the_inverter_counts_in_its_tariff():
+    history = make()
+    # A quarter of what the inverter delivers comes from the grid in the low tariff.
+    for second in range(0, 3601, 10):
+        history.record("ev", at(second), 4000, "solar", ("nt", 0.25), 4.0)
+    assert history.total_kwh("ev", "nt") == 1.0
+    assert history.total_kwh("ev", "solar") == 3.0
+    # The 3 kWh the sun gave would have cost 12 Kč.
+    assert history.summary("ev")["months"][0]["saved"] == 12
+
+
 def test_gap_between_samples_is_not_counted():
     history = make()
     history.record("ev", at(0), 3600, "nt")

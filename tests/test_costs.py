@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from hem.costs import EnergyCosts, billing, clean, flows, monthly_fee, period_for, unit_price
+from hem.costs import EnergyCosts, billing, clean, flows, monthly_fee, period_for, price_history, unit_price
 
 PERIOD = {"from": "2026-11-01", "supply_vt": 2990, "supply_nt": 2990, "dist_vt": 2252.45, "dist_nt": 116.5,
           "system": 164.24, "tax": 28.3, "supply_month": 109, "dist_month": 269, "other_month": 12.87, "vat": 21}
@@ -55,20 +55,60 @@ def test_bill_from_meter_readings():
     assert billing(clean({"periods": [PERIOD]}), "2026-12-27") is None
 
 
+def test_history_months_get_the_price_of_grid_energy():
+    period = {"from": "2026-01-01", "supply_vt": 4000, "supply_nt": 2000, "dist_vt": 0, "dist_nt": 0,
+              "system": 0, "tax": 0, "vat": 0}
+    summary = {"months": [{"month": "2026-12", "solar": 5.0, "vt": 3.0, "nt": 1.0}], "total": {}}
+    assert price_history([period], summary)["months"][0]["kc"] == 14
+    assert "kc" not in price_history([], {"months": [{"month": "2026-12"}]})["months"][0]
+
+
+def test_house_load_is_remembered():
+    costs = EnergyCosts.__new__(EnergyCosts)
+    costs.data = {}
+    assert costs.house_base() is None
+    assert costs.house_base(612.4) == 612
+    assert costs.house_base() == 612
+
+
 def test_cost_of_one_device():
     costs = EnergyCosts.__new__(EnergyCosts)
-    costs.data, costs.samples, costs.next_save = {}, {}, float("inf")
-    start = datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc)
-    # An hour from the grid at 4 Kč, then an hour from the sun, then an hour of unknown source.
-    for step in range(1081):
-        price = 4.0 if step < 360 else 0 if step < 720 else None
-        costs.device("ev", start + timedelta(seconds=10 * step), 3000, price)
-    assert costs.device_today("ev", "2026-12-27") is None
+    costs.data, costs.next_save = {}, float("inf")
+    now = datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc)
+    # What was there before the first look has no known price.
+    assert costs.device("ev", now, 2.0, 4.0) is None
+    # 3 kWh from the grid at 4 Kč, hours apart, then 3 from the sun and 3 of unknown source.
+    assert costs.device("ev", now + timedelta(hours=1), 5.0, 4.0) == 12.0
+    assert costs.device("ev", now + timedelta(hours=2), 8.0, 0) == 12.0
+    assert costs.device("ev", now + timedelta(hours=3), 11.0, None) == 12.0
+    # No reading keeps the figure, and a restart finds it again in what was stored.
+    assert costs.device("ev", now + timedelta(hours=4), None, 4.0) == 12.0
     assert costs.data["devices"]["rows"]["ev"]["kwh"] == pytest.approx(6.0)
-    assert costs.data["devices"]["rows"]["ev"]["kc"] == pytest.approx(12.0)
-    costs.device("idle", start, 0, 4.0)
-    costs.device("idle", start + timedelta(seconds=10), 0, 4.0)
-    assert costs.device_today("idle", "2026-12-26") is None
+    assert costs.device_today("ev", "2026-12-27") is None
+    # A row written by 3.0.1 keeps its money and goes on from the figure it sees now.
+    costs.data["devices"]["rows"]["old"] = {"kwh": 0.5, "kc": 3.0}
+    assert costs.device("old", now, 4.0, 4.0) == 3.0
+    assert costs.device("old", now, 4.5, 4.0) == 5.0
+    assert costs.device("idle", now, 0, 4.0) is None
+    # The running total behind the entity goes on across days and starts at zero.
+    assert costs.device_total("ev") == 12.0 and costs.device_total("idle") == 0
+    assert costs.device_total("never") is None and set(costs.priced()) == {"ev", "old", "idle"}
+    # A second meter answering with less for a while must not price the same energy twice.
+    costs.device("old", now, 4.0, 4.0)
+    assert costs.device("old", now, 4.5, 4.0) == 5.0
+    # A counter that starts over is counted from there.
+    costs.device("old", now, 0, 4.0)
+    assert costs.device("old", now, 0.5, 4.0) == 7.0
+    # What the grid would have asked and was not paid is saved, at the price of that moment.
+    day = now + timedelta(days=2)
+    costs.device("tv", day, 0, 0, 6.0)
+    costs.device("tv", day, 1.0, 0, 6.0)
+    assert costs.device("tv", day, 2.0, 2.0, 4.0) == 2.0
+    assert costs.device_today("tv", "2026-12-28", "saved") == 8.0
+    assert costs.device_total("tv", "device_saved") == 8.0
+    costs.device("ev", now + timedelta(days=1), 0, 4.0)
+    costs.device("ev", now + timedelta(days=1, hours=1), 1.0, 4.0)
+    assert costs.device_total("ev") == 16.0
 
 
 def test_counting_by_tariff():
@@ -83,7 +123,7 @@ def test_counting_by_tariff():
     assert costs.total("grid_kc") == pytest.approx(14.4)
     assert costs.total("saved_kc") == pytest.approx(-2.4)
     assert costs.data["months"]["2026-12"]["grid_nt"] == pytest.approx(3.6)
-    assert costs.today("2026-12-26") == {"kwh": 3.6, "kc": 14.4}
+    assert costs.today("2026-12-26") == {"kwh": 3.6, "kc": 14.4, "saved": -2.4}
     assert costs.today("2026-12-27") is None
     # A gap, such as a restart, is not filled in.
     costs.record(start + timedelta(hours=5), (3600, 0), True, 4.0)

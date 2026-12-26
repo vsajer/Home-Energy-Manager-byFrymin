@@ -1,8 +1,8 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=3.0.1";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=3.1.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=3.0.1";
-import "./prices.js?v=3.0.1";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=3.1.0";
+import "./prices.js?v=3.1.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -72,6 +72,10 @@ const layout = `
     td { font-size: 14px; }
     th:first-child { min-width: 115px; }
     .outlet-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .outlet-heading[hidden] { display:none; }
+    .wallbox-auto { margin-bottom:12px; }
+    dl > .ev-cost { grid-column:1 / -1; }
+    .wallbox-auto > div:first-child { flex:1 1 260px; }
     .action { padding: 8px 12px; border-radius: 9px; background: transparent; border: 1px solid var(--energy-line); }
     .action.primary { background: var(--energy-accent); color:#fff; border-color:transparent; }
     .action.remove { color: var(--error-color, #b62222); }
@@ -483,15 +487,9 @@ const layout = `
           <div><dt>Nastavený / cílový proud</dt><dd data-field="amps"></dd></div>
           <div><dt>Spotřeba</dt><dd data-field="ev_today"></dd></div>
           <div><dt>Poslední relace</dt><dd data-field="ev_last"></dd></div>
+          <div class="ev-cost"><dt>Cena nabíjení</dt><dd data-field="ev_cost"></dd></div>
         </dl>
         <p class="hint" data-field="ev_reason"></p><p class="error" data-field="ev_error" hidden></p>
-        <div class="device-controls">
-          <h3>Ovládání nabíječky</h3>
-          <div class="mode-buttons" role="group" aria-label="Režim wallboxu">
-            <span class="hem-switch-row"><span>Automatika wallboxu</span>
-            <button type="button" class="hem-switch" role="switch" aria-label="Automatika wallboxu" aria-checked="false" data-mode="control_ev">${switchFace}</button></span>
-          </div>
-        </div>
         </div></div>
       </section>
     </dialog>
@@ -556,6 +554,16 @@ const layout = `
         </div>
         <p class="message global-mode-message" role="status"></p>
       </details>
+      <div class="outlet-heading wallbox-auto" data-settings-view="wallbox">
+        <div>
+          <p class="hint">Zapnutá: HEM řídí nabíječku podle pravidel. Vypnutá: HEM na ni sám nesahá. Volba SOLAR nebo NT ji zapne.</p>
+        </div>
+        <div class="mode-buttons" role="group" aria-label="Režim wallboxu">
+          <span class="hem-switch-row"><span>Automatika wallboxu</span>
+            <button type="button" class="hem-switch" role="switch" aria-label="Automatika wallboxu" aria-checked="false" data-mode="control_ev">${switchFace}</button></span>
+        </div>
+        <p class="message" role="status"></p>
+      </div>
       <div class="device-rules" data-settings-view="wallbox" data-fold>
         <div class="device-rules" data-device="ev"></div>
         <details class="settings-group"><summary>Pravidla nabíjení</summary>
@@ -807,6 +815,23 @@ function chargingSentence(rule, value) {
   return "Nabíjej z přebytku FVE" + (when.length ? ", začni, když " + when.join(" nebo ") : "")
     + (stop ? ", a skonči, když baterie klesne pod " + stop + " %" : "") + "."
     + (drain ? " Baterie smí vybíjet nejvýš " + drain + " W." : "") + speed("solar_max_a", "ev_solar_step_s");
+}
+
+// "≈ 26 Kč za prosinec · teď 6,58 Kč/kWh": what charging from the grid has cost this month.
+function chargingCost(ev) {
+  const month = ev.history?.months?.[0];
+  if (!Number.isFinite(ev.price_kwh)) return "—";
+  const now = "teď " + ev.price_kwh.toLocaleString("cs-CZ", { minimumFractionDigits:2, maximumFractionDigits:2 }) + " Kč/kWh";
+  const spent = netCost(month?.kc, month?.saved);
+  return spent ? "≈ " + spent + " za "
+    + new Date(month.month + "-15").toLocaleDateString("cs-CZ", { month:"long" }) + " · " + now : now;
+}
+
+// What was paid less what the sun saved; a minus means the sun gave more than the grid took.
+function netCost(kc, saved) {
+  if (!Number.isFinite(kc) && !Number.isFinite(saved)) return "";
+  const value = (Number.isFinite(kc) ? kc : 0) - (Number.isFinite(saved) ? saved : 0);
+  return (value <= -.05 ? "−" : "") + quantity(Math.abs(value), "Kč");
 }
 
 const historyPanels = { "Statistika nabíjení": "ev", "Statistika bojleru": "boiler" };
@@ -2107,7 +2132,8 @@ class SmartEnergyPanel extends HTMLElement {
 
   async setMode(button) {
     if (this.modeBusy || button.disabled) return;
-    const message = button.dataset.mode === "interventions_active" ? this.globalModeMessage : this.modeMessage;
+    const message = button.dataset.mode === "interventions_active" ? this.globalModeMessage
+      : button.closest(".wallbox-auto")?.querySelector(".message") ?? this.modeMessage;
     this.modeBusy = true;
     this.queueUpdate();
     try {
@@ -2505,8 +2531,9 @@ class SmartEnergyPanel extends HTMLElement {
         : "Pro přepnutí potvrď polohu ATS a ověř hardwarové blokování v nastavení.",
       battery_reason: ev.battery_charge?.reason || "",
       ev_today: energy(ev.statistics?.today_kwh, ev.statistics?.estimated) + " · " + duration(ev.statistics?.today_s)
-        + (Number.isFinite(ev.cost_today) ? " · " + quantity(ev.cost_today, "Kč") : ""),
+        + (netCost(ev.cost_today, ev.saved_today) ? " · " + netCost(ev.cost_today, ev.saved_today) : ""),
       ev_last: energy(ev.statistics?.last?.kwh, true) + " · " + duration(ev.statistics?.last?.seconds),
+      ev_cost: chargingCost(ev),
       boiler_last: energy(boiler.statistics?.last?.kwh, true) + " · " + duration(boiler.statistics?.last?.seconds),
       ats_state: !entities.source ? "Pevný zdroj · " + (ev.actual_source ?? "—")
         : ev.ats_confirmed ? ev.actual_source : ev.ats_command_solar == null ? "Neznámá"
@@ -2589,9 +2616,13 @@ class SmartEnergyPanel extends HTMLElement {
         return line;
       };
       const values = (item) => columns.map((key) => quantity(item[key], "kWh"));
-      table.append(row(["Měsíc", ...columns.map((key) => historyColumns[key])], "th"),
-        ...history.months.map((item) => row([item.month, ...values(item)], "td")),
-        row(["Celkem", ...values(history.total)], "th"));
+      // Money only with a price list: what the grid was paid, less what the sun saved.
+      const priced = history.months.some((item) => Number.isFinite(item.kc));
+      const total = (rows, key) => rows.reduce((sum, item) => sum + (item[key] ?? 0), 0);
+      const money = (rows) => priced ? [netCost(total(rows, "kc"), total(rows, "saved"))] : [];
+      table.append(row(["Měsíc", ...columns.map((key) => historyColumns[key]), ...(priced ? ["Cena"] : [])], "th"),
+        ...history.months.map((item) => row([item.month, ...values(item), ...money([item])], "td")),
+        row(["Celkem", ...values(history.total), ...money(history.months)], "th"));
       nodes.push(table);
     }
     target.replaceChildren(...nodes);
@@ -3314,7 +3345,7 @@ class SmartEnergyPanel extends HTMLElement {
           ? quantity(energy.state, energy.attributes.unit_of_measurement)
           : Number.isFinite(item.statistics?.today_kwh) ? (item.statistics.estimated ? "≈ " : "")
             + quantity(item.statistics.today_kwh, "kWh") : "—",
-        cost: Number.isFinite(item.cost_today) ? quantity(item.cost_today, "Kč") : "",
+        cost: netCost(item.cost_today, item.saved_today),
       };
     }).filter((item) => entityMatches(item.entity, [item.name, item.room].join(" "), search));
     entries.sort((a, b) => {

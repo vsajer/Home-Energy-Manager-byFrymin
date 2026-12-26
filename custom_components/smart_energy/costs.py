@@ -13,6 +13,8 @@ DATES = ("billing_from", "reading_date")
 COUNTERS = ("grid_vt", "grid_nt", "grid_kc", "own_kwh", "saved_kc")
 MONTH_DAYS = 30.4375
 MAX_GAP_SECONDS = 60
+# A device's kWh of today this low, after more, means its counter has started over.
+RESTARTED_KWH = 0.05
 
 
 def _number(value, limit, name):
@@ -69,6 +71,15 @@ def unit_price(period, low):
     keys = ("supply_nt", "dist_nt") if low else ("supply_vt", "dist_vt")
     total = sum(period[key] for key in (*keys, "system", "tax"))
     return round(total / 1000 * (1 + period["vat"] / 100), 4)
+
+
+def price_history(periods, summary):
+    """Add to each month of a device's history what its energy from the grid cost, with VAT."""
+    for month in summary.get("months", ()):
+        period = period_for(periods, month["month"] + "-15")
+        if period is not None:
+            month["kc"] = round(month.get("vt", 0) * unit_price(period, False) + month.get("nt", 0) * unit_price(period, True))
+    return summary
 
 
 def monthly_fee(period):
@@ -130,7 +141,6 @@ class EnergyCosts:
         self.store = Store(hass, 1, f"{DOMAIN}.costs.{entry_id}", private=True)
         self.data = {"total": dict.fromkeys(COUNTERS, 0), "months": {}, "day": {}, "since": None}
         self.sample = None
-        self.samples = {}
         self.next_save = 0
 
     async def load(self):
@@ -162,32 +172,53 @@ class EnergyCosts:
                 row[key] = row.get(key, 0) + value
         self._save_later(now)
 
-    def device(self, key, now, watts, price):
-        """Count what one device takes today and what that costs.
+    def device(self, key, now, kwh, price, full=None):
+        """Price what a device's kWh of today have grown by, and return the Kč it has cost today.
 
         `price` is Kč per kWh while the device is fed from the grid, 0 while it runs from the sun
-        or the battery, and None while its source is not known.
+        or the battery, and None while its source is not known. `full` is what the grid would ask
+        at that moment; the difference is what the own supply saves. Pricing the growth of the figure
+        that is shown, not the power, loses nothing while a power sensor is silent or HEM restarts.
         """
-        previous, self.samples[key] = self.samples.get(key), (now, watts, price)
-        if previous is None:
-            return
-        then, was_watts, was_price = previous
-        hours = (now.timestamp() - then.timestamp()) / 3600
-        if not 0 < hours <= MAX_GAP_SECONDS / 3600 or not was_watts or was_watts < 0 or was_price is None:
-            return
         today = now.date().isoformat()
-        if self.data.get("devices", {}).get("date") != today:
-            self.data["devices"] = {"date": today, "rows": {}}
-        row = self.data["devices"]["rows"].setdefault(key, {"kwh": 0, "kc": 0})
-        row["kwh"] += was_watts * hours / 1000
-        row["kc"] += was_watts * hours / 1000 * was_price
-        self._save_later(now)
+        if kwh is not None:
+            if self.data.get("devices", {}).get("date") != today:
+                self.data["devices"] = {"date": today, "rows": {}}
+            row = self.data["devices"]["rows"].setdefault(key, {"kwh": 0, "kc": 0})
+            total = self.data.setdefault("device_total", {})
+            total.setdefault(key, 0)
+            saved = self.data.setdefault("device_saved", {})
+            saved.setdefault(key, 0)
+            # What was there before the first look cannot be priced: nobody knows where it came from.
+            seen = row.get("seen", kwh)
+            # A figure that drops back to nothing has started over; a smaller dip is another meter
+            # answering for a while, and what was already priced is not priced again.
+            if "seen" not in row or kwh > seen or kwh <= RESTARTED_KWH < seen:
+                row["seen"] = kwh
+                if kwh > seen and price is not None:
+                    row["kwh"] += kwh - seen
+                    row["kc"] += (kwh - seen) * price
+                    total[key] += (kwh - seen) * price
+                    if full is not None:
+                        row["saved"] = row.get("saved", 0) + (kwh - seen) * (full - price)
+                        saved[key] += (kwh - seen) * (full - price)
+                self._save_later(now)
+        return self.device_today(key, today)
 
-    def device_today(self, key, day):
-        """Kč the device has cost on the day, or None with nothing counted for it."""
+    def priced(self):
+        """The devices that have a running total in Kč."""
+        return list(self.data.get("device_total", {}))
+
+    def device_total(self, key, what="device_total"):
+        """All the Kč a device has cost, or with "device_saved" saved, since HEM counts them."""
+        value = self.data.get(what, {}).get(key)
+        return None if value is None else round(value, 2)
+
+    def device_today(self, key, day, what="kc"):
+        """Kč the device has cost, or "saved", on the day; None with nothing counted for it."""
         devices = self.data.get("devices", {})
         row = devices.get("rows", {}).get(key) if devices.get("date") == day else None
-        return None if row is None or row["kwh"] < 0.005 else round(row["kc"], 1)
+        return None if row is None or row["kwh"] < 0.005 else round(row.get(what, 0), 1)
 
     def _save_later(self, now):
         if now.timestamp() >= self.next_save:
@@ -200,6 +231,12 @@ class EnergyCosts:
             self.data["house_w"] = round(watts)
         return self.data.get("house_w") if watts is None else watts
 
+    def house_base(self, watts=None):
+        """What the house took on its own when last seen on the inverter; it outlives a restart."""
+        if watts is not None:
+            self.data["house_base"] = round(watts)
+        return self.data.get("house_base")
+
     def total(self, key):
         return round(self.data["total"].get(key, 0), 3)
 
@@ -208,7 +245,8 @@ class EnergyCosts:
         row = self.data["day"]
         if row.get("date") != day:
             return None
-        return {"kwh": round(row.get("grid_vt", 0) + row.get("grid_nt", 0), 2), "kc": round(row.get("grid_kc", 0), 1)}
+        return {"kwh": round(row.get("grid_vt", 0) + row.get("grid_nt", 0), 2), "kc": round(row.get("grid_kc", 0), 1),
+                "saved": round(row.get("saved_kc", 0), 1)}
 
     def merge(self, saved):
         """Take the larger of the stored and the backed-up counters."""
@@ -218,6 +256,11 @@ class EnergyCosts:
         for month, row in saved["months"].items() if isinstance(saved.get("months"), dict) else ():
             if isinstance(month, str) and len(month) == 7 and isinstance(row, dict):
                 pairs.append((self.data["months"].setdefault(month, dict.fromkeys(COUNTERS, 0)), row))
+        for name in ("device_total", "device_saved"):
+            for key, value in saved[name].items() if isinstance(saved.get(name), dict) else ():
+                if isinstance(key, str) and type(value) in (int, float) and isfinite(value):
+                    total = self.data.setdefault(name, {})
+                    total[key] = max(value, total.get(key, 0))
         for target, source in pairs:
             for key in COUNTERS:
                 value = source.get(key) if isinstance(source, dict) else None

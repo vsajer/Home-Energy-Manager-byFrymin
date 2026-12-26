@@ -1,4 +1,4 @@
-import { describeRule } from "./appliance-editor.js?v=3.0.1";
+import { describeRule } from "./appliance-editor.js?v=3.1.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -326,6 +326,8 @@ class SmartEnergySolar extends HTMLElement {
       .node .name { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
       .node strong { font-size:clamp(12px,3.8cqi,18px); white-space:nowrap; }
       .node small { line-height:1.14; font-size:10px; max-width:100%; overflow-wrap:anywhere; }
+      /* The house figure stays on one line, a second one would lie across the wires below it. */
+      .node small[data-field="house-today"] { white-space:nowrap; max-width:none; }
       .node .dial { width:50px; height:34px; filter:drop-shadow(0 3px 3px #02070d); }
       .node .dial::before { content:""; position:absolute; left:50%; top:6px; width:28px; height:28px; transform:translateX(-50%); border-radius:50%;
         background:radial-gradient(circle at 34% 28%,#6d9cc2,#2a4a66 48%,#0c1b29);
@@ -518,13 +520,13 @@ class SmartEnergySolar extends HTMLElement {
       const attributes = states[item.entity]?.attributes ?? {};
       const name = config.name || attributes.friendly_name || item.entity;
       const look = applianceLook(name, attributes);
-      return { name, icon:config.icon || look[0], color:config.icon_color || look[1], sensor:item.power_sensor,
-        watts:item.measured_w, cost:item.cost_today, ...usedToday(item, states) };
+      return { key:item.entity, name, icon:config.icon || look[0], color:config.icon_color || look[1], sensor:item.power_sensor,
+        watts:item.measured_w, cost:item.cost_today, saved:item.saved_today, ...usedToday(item, states) };
     });
     // The car and the boiler are named as HEM names them in the stored history too.
     this.named = [
-      { sensor:data.power_sensor ?? powerEntities.ev, name:"Auto", icon:"mdi:ev-station", color:"#91e9a1" },
-      { sensor:boiler?.power_sensor ?? powerEntities.boiler, name:"Bojler", icon:"mdi:water-boiler", color:"#ffbd83" },
+      { key:"ev", sensor:data.power_sensor ?? powerEntities.ev, name:"Auto", icon:"mdi:ev-station", color:"#91e9a1" },
+      { key:"boiler", sensor:boiler?.power_sensor ?? powerEntities.boiler, name:"Bojler", icon:"mdi:water-boiler", color:"#ffbd83" },
       ...this.watched,
     ].filter((item) => item.sensor);
     const monitoredToday = watched.length ? add(this.watched.map((item) => item.kwh)) : null;
@@ -659,11 +661,12 @@ class SmartEnergySolar extends HTMLElement {
       tariff: tariffText(data),
       wallbox: power(carWatts), boiler: power(boilerWatts), other: power(otherWatts),
       monitored: power(monitoredWatts),
-      "monitored-today": priced(today(monitoredToday, true), this.watched.some((item) => Number.isFinite(item.cost))
-        ? add(this.watched.map((item) => item.cost)) : null),
-      "wallbox-today": priced(today(data.statistics?.today_kwh, data.statistics?.estimated), data.cost_today),
-      "boiler-today": priced(today(boiler?.statistics?.today_kwh, boiler?.statistics?.estimated), boiler?.cost_today),
-      "other-today": today(data.other_statistics?.today_kwh, true),
+      "monitored-today": itemized(today(monitoredToday, true), known_sum(this.watched.map((item) => item.cost)),
+        known_sum(this.watched.map((item) => item.saved))),
+      "wallbox-today": priced(today(data.statistics?.today_kwh, data.statistics?.estimated), data.cost_today, data.saved_today),
+      "boiler-today": priced(today(boiler?.statistics?.today_kwh, boiler?.statistics?.estimated), boiler?.cost_today,
+        boiler?.saved_today),
+      "other-today": priced(today(data.other_statistics?.today_kwh, true), data.other_cost_today, data.other_saved_today),
       car: [Number.isFinite(carSoc) ? display(carSoc, "%") : "", carState].filter(Boolean).join(" · "),
       "boiler-temp": tankText,
       "chip-pv": flows(pv) ? power(pv) : "",
@@ -672,12 +675,14 @@ class SmartEnergySolar extends HTMLElement {
       "chip-house": flows(houseWatts) ? power(houseWatts) : "",
       pv: power(pv),
       "pv-today": Number.isFinite(data.pv_statistics?.today_kwh)
-        ? energy(data.pv_statistics.today_kwh, data.pv_statistics.estimated) : "",
+        ? priced(energy(data.pv_statistics.today_kwh, data.pv_statistics.estimated), null,
+          data.grid_today?.saved > 0 ? data.grid_today.saved : null) : "",
       "pv-forecast": Number.isFinite(data.pv_forecast_today_kwh) ? "Odhad " + energy(data.pv_forecast_today_kwh, false) : "",
       grid: about(gridWatts),
       "grid-detail": gridToday(data),
       "house-today": !incomplete && Number.isFinite(data.house_statistics?.today_kwh)
-        ? energy(data.house_statistics.today_kwh, data.house_statistics.estimated) : "",
+        ? priced(energy(data.house_statistics.today_kwh, data.house_statistics.estimated), data.house_cost_today,
+          data.house_saved_today) : "",
       "inverter-status": data.inverter_status || alarmLabel || "Stav neznámý",
       "inverter-alarm": alarmInfo || (data.inverter_status && data.inverter_alarm_status !== "normal" ? alarmLabel : ""),
       soc: display(data.battery_soc, "%"),
@@ -758,7 +763,7 @@ class SmartEnergySolar extends HTMLElement {
       if (token !== this.storedRequest) return;
       this.stored = stored;
       this.ignored = ignored;
-      note.textContent = "Uložené hodnoty z Energie v Home Assistantu.";
+      note.textContent = "Uložené hodnoty z Energie v Home Assistantu. Cena je jen za dobu, kdy ji HEM počítá.";
     } catch (error) {
       if (token !== this.storedRequest) return;
       note.textContent = error?.code === "not_found" ? "V Home Assistantu není nastavená Energie."
@@ -793,7 +798,12 @@ class SmartEnergySolar extends HTMLElement {
       const match = this.named.find((item) => row.power && item.sensor === row.power)
         ?? (device && this.named.find((item) => deviceOf(item.sensor) === device));
       const title = row.name || this.ha.states[row.id]?.attributes.friendly_name || row.id.split(".")[1];
-      return { id:row.id, kwh:row.kwh, part:row.part, icon:match?.icon ?? "mdi:power-plug", color:match?.color ?? "#85deff",
+      // HEM's own price of the device, found by the meter, its hardware or HEM's estimated energy.
+      const key = (match ?? this.watched.find((item) => device && deviceOf(item.key) === device
+        || row.id === "sensor.smart_energy_" + item.key.split(".")[1] + "_energy"))?.key;
+      return { id:row.id, kwh:row.kwh, part:row.part, kc:key ? this.stored.costs[costSensor(key)] : null,
+        saved:key ? this.stored.costs[costSensor(key, "savings")] : null,
+        icon:match?.icon ?? "mdi:power-plug", color:match?.color ?? "#85deff",
         name:match?.name ?? title.replace(/[ _](energie|energy)$/i, "").replaceAll("_", " ") };
     });
   }
@@ -825,7 +835,7 @@ class SmartEnergySolar extends HTMLElement {
       share.append(bar);
       row.append(icon, element("span", "what", item.name),
         element("span", "used", amount(item)),
-        share, element("span", "now", [day ? priced("", item.cost) : "",
+        share, element("span", "now", [priced("", day ? item.cost : item.kc, item.saved),
           Number.isFinite(item.watts) ? display(Math.round(item.watts), "W") : ""].filter(Boolean).join(" · ")));
       if (!day && this.ha.user?.is_admin) {
         row.className = "stored";
@@ -852,7 +862,7 @@ class SmartEnergySolar extends HTMLElement {
     system.hidden = day || !this.stored?.system.length;
     system.replaceChildren(...(system.hidden ? [] : this.stored.system).map((item) => {
       const box = document.createElement("div");
-      box.append(element("dt", "", item.label), element("dd", "", amount(item)));
+      box.append(element("dt", "", item.label), element("dd", "", priced(amount(item), item.kc, item.saved)));
       return box;
     }));
     // A device counted inside another one must not be added twice.
@@ -860,9 +870,8 @@ class SmartEnergySolar extends HTMLElement {
     const total = known.reduce((sum, item) => sum + item.kwh, 0);
     this.usage.querySelector(".sum").textContent = !day && !this.stored ? "—"
       : !items.length ? "Žádné sledované zařízení"
-        : priced(amount({ kwh:total, estimated:known.some((item) => item.estimated) }),
-          day && known.some((item) => Number.isFinite(item.cost))
-            ? known.reduce((sum, item) => sum + (item.cost ?? 0), 0) : null);
+        : (day ? itemized : priced)(amount({ kwh:total, estimated:known.some((item) => item.estimated) }),
+          known_sum(known.map((item) => day ? item.cost : item.kc)), known_sum(known.map((item) => item.saved)));
   }
 }
 
@@ -882,7 +891,12 @@ async function storedEnergy(hass, period, now) {
     });
   }
   const devices = prefs.device_consumption ?? [];
-  const ids = [...new Set([...[...system.values()].flat(), ...devices.map((row) => row.stat_consumption)])];
+  // What the grid was paid, as the Energy dashboard counts it, and HEM's price of each device.
+  const paid = (prefs.energy_sources ?? []).filter((source) => source.type === "grid")
+    .flatMap((source) => source.flow_from ?? [source]).filter((flow) => flow.stat_energy_from)
+    .map((flow) => flow.stat_cost ?? flow.stat_energy_from + "_cost");
+  const priceOf = Object.keys(hass.states).filter((id) => /^sensor\.smart_energy_.+_(cost|savings)$/.test(id));
+  const ids = [...new Set([...[...system.values()].flat(), ...devices.map((row) => row.stat_consumption), ...paid, ...priceOf])];
   const start = new Date(now.getFullYear(), period === "month" ? now.getMonth() : 0, 1);
   const rows = ids.length ? await hass.callWS({ type: "recorder/statistics_during_period",
     start_time: start.toISOString(), statistic_ids: ids, period: period === "month" ? "day" : "month",
@@ -892,7 +906,11 @@ async function storedEnergy(hass, period, now) {
     return values.length ? values.reduce((total, value) => total + value, 0) : null;
   };
   return {
-    system: [...system].map(([label, list]) => ({ label, kwh:sum(list) })),
+    costs: Object.fromEntries(priceOf.map((id) => [id, sum([id])])),
+    // Beside the sun's production stands what the whole house has saved with its own supply.
+    system: [...system].map(([label, list]) => ({ label, kwh:sum(list), kc:label === "Síť – odběr" ? sum(paid) : null,
+      saved:label === "Solár – výroba" && sum(["sensor.smart_energy_pv_savings"]) > 0
+        ? sum(["sensor.smart_energy_pv_savings"]) : null })),
     devices: devices.map((row) => ({ id:row.stat_consumption, name:row.name, power:row.stat_rate,
       part:Boolean(row.included_in_stat), kwh:sum([row.stat_consumption]) })),
   };
@@ -927,9 +945,33 @@ function crowns(value, digits) {
   return value.toLocaleString("cs-CZ", { minimumFractionDigits:digits, maximumFractionDigits:digits }) + "\u00a0Kč";
 }
 
-// "4,5 kWh · 12 Kč": a day's consumption with what it cost, where HEM has counted it.
-function priced(text, kc) {
-  return Number.isFinite(kc) ? [text, crowns(kc, kc > 0 && kc < 10 ? 1 : 0)].filter(Boolean).join(" · ") : text;
+// The Kč sensor HEM keeps for a device: "ev", "boiler" or the appliance's switch; "cost" or "savings".
+function costSensor(key, what = "cost") {
+  return "sensor.smart_energy_" + (key.split(".")[1] ?? key) + "_" + what;
+}
+
+// "4,5 kWh · −8 Kč": a consumption and what it came to, what was paid less what the sun saved.
+function priced(text, kc, saved) {
+  if (!Number.isFinite(kc) && !Number.isFinite(saved)) return text;
+  const value = (Number.isFinite(kc) ? kc : 0) - (Number.isFinite(saved) ? saved : 0);
+  const size = Math.abs(value) < .05 ? 0 : Math.abs(value);
+  const money = (value < 0 && size ? "−" : "") + crowns(size, size > 0 && size < 10 ? 1 : 0);
+  return [text, money].filter(Boolean).join(" · ");
+}
+
+// "4,5 kWh · 12 · −8 Kč": today's total of the appliances is written out, paid and saved apart.
+function itemized(text, kc, saved) {
+  if (!(Number.isFinite(saved) && saved >= .05)) return priced(text, kc);
+  const money = (value) => crowns(value, value > 0 && value < 10 ? 1 : 0);
+  // The currency is written once, the small tile has no room for more.
+  const paid = Number.isFinite(kc) && kc >= .05 ? money(kc).replace("\u00a0Kč", "") : "";
+  return [text, paid, "−" + money(saved)].filter(Boolean).join(" · ");
+}
+
+// The sum of the numbers that are known, or null when none is.
+function known_sum(values) {
+  const found = values.filter(Number.isFinite);
+  return found.length ? found.reduce((sum, value) => sum + value, 0) : null;
 }
 
 // "VT 6,58 Kč do 23:10": the tariff, what a kWh costs in it and how long it lasts.
@@ -1176,7 +1218,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=3.0.1" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=3.1.0" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -1362,7 +1404,7 @@ class SmartEnergyVehicle extends HTMLElement {
       source: source === "FVE" ? "Měnič / EPS" : source !== "síť" ? "Neověřený"
         : ["Síť", typeof data.tariff_low === "boolean" && (data.tariff_low ? "NT" : "VT"), guessed && "odhad"]
           .filter(Boolean).join(" · "),
-      today: priced(energy(data.statistics?.today_kwh, data.statistics?.estimated), data.cost_today),
+      today: priced(energy(data.statistics?.today_kwh, data.statistics?.estimated), data.cost_today, data.saved_today),
       "charge-time": duration(data.statistics?.today_s),
       night: plan?.state === "expired" ? "Rozvrh neplatí" : need === null ? ""
         : (need <= span ? "✓ " : "⚠ ") + hours(need) + " z " + hours(span) + " h",
@@ -1493,7 +1535,7 @@ class SmartEnergyBoiler extends HTMLElement {
       mode: available ? ({ heat:"Topení", auto:"Automaticky", off:"Vypnuto" }[mode] ?? mode) : "",
       state: mode === "off" ? "Vypnutý" : available ? (boilerActionLabels[action] ?? action ?? "Stav neznámý") : "Nedostupný",
       preset: preset == null ? "" : boilerPresetLabels[preset] ?? preset,
-      today: priced(energy(data.statistics?.today_kwh, data.statistics?.estimated), data.cost_today),
+      today: priced(energy(data.statistics?.today_kwh, data.statistics?.estimated), data.cost_today, data.saved_today),
       "today-duration": duration(data.statistics?.today_s),
       power: display(data.boiler_w, "W"),
     });
@@ -1669,7 +1711,7 @@ class SmartEnergyCard extends HTMLElement {
     holder.style.cssText = "position:fixed; width:0; height:0; overflow:hidden";
     this.detail = holder;
     try {
-      await import("./energy-panel.js?v=3.0.1");
+      await import("./energy-panel.js?v=3.1.0");
       const panel = document.createElement("smart-energy-panel");
       panel.route = { path: "/" };
       panel.narrow = window.matchMedia("(max-width: 870px)").matches;
@@ -2215,7 +2257,7 @@ class SmartEnergyAppliances extends HTMLElement {
         .day-tile i { flex:none; width:9px; height:9px; border-radius:2px; background:var(--glyph,#85deff); }
         .day-tile strong { display:block; margin-top:3px; font-size:21px; white-space:nowrap; }
         .day-tile strong small { margin-left:3px; font-size:12px; font-weight:400; color:#b8cbdc; }
-        .day-tile .sub { min-height:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:#b8cbdc; }
+        .day-tile .sub { min-height:14px; font-size:11px; color:#b8cbdc; }
         .day-tile svg { display:block; width:100%; height:24px; margin-top:6px; }
         [hidden] { display:none !important; }
       </style>
@@ -2266,7 +2308,7 @@ class SmartEnergyAppliances extends HTMLElement {
     if (showBoiler && boiler?.indicator && boiler.heating != null) entries.push({
       id: "boiler", name: "Bojler", look: ["mdi:water-boiler", "#ffbd83"],
       indicator: boiler.indicator, watts: boiler.boiler_w, stats: boiler.statistics, sensor: boiler.power_sensor ?? powerEntities.boiler,
-      cost: boiler.cost_today,
+      cost: boiler.cost_today, saved: boiler.saved_today,
     });
     for (const device of outlets?.outlets ?? []) {
       if (device.linked_boiler && boiler?.indicator && boiler.heating != null) continue;
@@ -2281,7 +2323,7 @@ class SmartEnergyAppliances extends HTMLElement {
         indicator: device.indicator ?? { active: Boolean(device.on), glow: Boolean(device.on) },
         watts: device.measured_w ?? device.last_measured_w, stats: device.statistics, sensor: device.power_sensor,
         meterStatus: device.meter_status, age: device.power_age_s, reading: thermostatReading(config, states),
-        alert: applianceAlert(config, states), cost: device.cost_today,
+        alert: applianceAlert(config, states), cost: device.cost_today, saved: device.saved_today,
       });
     }
     // A dashboard card may show only some appliances.
@@ -2329,11 +2371,11 @@ class SmartEnergyAppliances extends HTMLElement {
         ? display(Number(meter.state), meter.attributes.unit_of_measurement)
         : Number.isFinite(entry.stats?.today_kwh) ? energy(entry.stats.today_kwh, entry.stats.estimated) : "—";
       today.textContent = used;
-      cost.textContent = priced("", entry.cost);
+      cost.textContent = priced("", entry.cost, entry.saved);
       const running = Number.isFinite(entry.stats?.today_s) ? duration(entry.stats.today_s) : "";
       run.textContent = running || "—";
       button.title = [entry.name, status, ...(entry.reading ? [entry.reading] : []), (stale ? "Naposledy " : "") + watts,
-        ...(used === "—" ? [] : ["dnes " + priced(used, entry.cost)]), ...(running ? ["v provozu " + running] : [])].join(" · ");
+        ...(used === "—" ? [] : ["dnes " + priced(used, entry.cost, entry.saved)]), ...(running ? ["v provozu " + running] : [])].join(" · ");
       button.setAttribute("aria-label", button.title + " · zobrazit detail");
       const glow = entry.indicator.glow && status !== "Připraveno";
       button.toggleAttribute("data-glow", glow);
@@ -2461,10 +2503,17 @@ class SmartEnergyAppliances extends HTMLElement {
       const rows = await this.hass.callWS({ type:"recorder/statistics_during_period", start_time:start.toISOString(),
         statistic_ids:[id], period:"day", types:[meter ? "change" : "mean"],
         units:meter ? { energy:"kWh" } : { power:"W" } });
+      const costId = costSensor(entry.id), savedId = costSensor(entry.id, "savings");
+      const spent = await this.hass.callWS({ type:"recorder/statistics_during_period", start_time:start.toISOString(),
+        statistic_ids:[costId, savedId], period:"day", types:["change"] }).catch(() => ({}));
+      const onDay = (list, day) => (list ?? []).find((item) => new Date(item.start).toDateString() === day.toDateString());
+      const costs = [], savings = [];
       const week = Array.from({ length:7 }, (_, index) => {
         const day = new Date(start);
         day.setDate(day.getDate() + index);
-        const row = (rows[id] ?? []).find((item) => new Date(item.start).toDateString() === day.toDateString());
+        costs.push(onDay(spent[costId], day)?.change ?? null);
+        savings.push(onDay(spent[savedId], day)?.change ?? null);
+        const row = onDay(rows[id], day);
         if (!row) return null;
         if (meter) return Number.isFinite(row.change) ? Math.max(0, row.change) : null;
         const hours = index === 6 ? (Date.now() - day.getTime()) / 3600000 : 24;
@@ -2472,6 +2521,8 @@ class SmartEnergyAppliances extends HTMLElement {
       });
       if (token !== this.request || week.every((value) => value === null)) return;
       this.day.week = week;
+      this.day.costs = costs;
+      this.day.savings = savings;
       this.day.estimated = !meter;
       this.drawDay(this.entries.get(this.openId) ?? entry);
     } catch {
@@ -2481,7 +2532,7 @@ class SmartEnergyAppliances extends HTMLElement {
 
   drawDay(entry) {
     if (!entry) return;
-    const { curve, hour, runs, on, week, estimated } = this.day ?? {};
+    const { curve, hour, runs, on, week, costs, savings, estimated } = this.day ?? {};
     const number = (value, digits) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
     const kwh = (value) => number(value, value < 10 ? 2 : 1);
     const clock = (time) => new Date(time).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" });
@@ -2494,8 +2545,8 @@ class SmartEnergyAppliances extends HTMLElement {
     const tiles = [];
     if (Number.isFinite(used.kwh)) {
       tiles.push({ label:"Dnes", value:(used.estimated ? "≈ " : "") + kwh(used.kwh), unit:"kWh",
-        sub:priced("", entry.cost) + (Number.isFinite(entry.cost) && Number.isFinite(ran) ? " · " : "")
-          + (Number.isFinite(ran) ? "v provozu " + duration(Math.round(ran)) : ""),
+        sub:[priced("", entry.cost, entry.saved), Number.isFinite(ran) ? "v provozu " + duration(Math.round(ran)) : ""]
+          .filter(Boolean).join(" · "),
         graph:curve && spark(curve) });
     }
     if (Number.isFinite(entry.watts)) {
@@ -2510,7 +2561,9 @@ class SmartEnergyAppliances extends HTMLElement {
     if (week) {
       const total = week.reduce((sum, value) => sum + (value ?? 0), 0);
       tiles.push({ label:"7 dní", value:(estimated ? "≈ " : "") + kwh(total), unit:"kWh",
-        sub:week[5] === null ? "" : "včera " + kwh(week[5]) + " kWh", graph:spark(week.map((value) => value ?? 0), true) });
+        sub:[priced("", known_sum(costs ?? []), known_sum(savings ?? [])),
+          week[5] === null ? "" : priced("včera " + kwh(week[5]) + " kWh", costs?.[5], savings?.[5])].filter(Boolean).join(" · "),
+        graph:spark(week.map((value) => value ?? 0), true) });
     }
     this.dialog.querySelector(".day-tiles").replaceChildren(...tiles.map((tile) => {
       const box = document.createElement("div");

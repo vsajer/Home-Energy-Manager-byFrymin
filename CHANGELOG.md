@@ -1,5 +1,22 @@
 # Změny
 
+## 3.1.0
+
+**Cena u každé kWh**
+- Cena je u zařízení dnes, za 7 dní, měsíc i rok a ve statistice nabíjení a ohřevu.
+- Vedle kWh je jedna částka: zaplaceno ze sítě minus ušetřeno díky slunci a baterii. Záporná znamená, že se ušetřilo víc, než stála síť.
+- Dnešní celkový součet spotřebičů (**Sledované** a **Celkem** v přehledu Dnes) je rozepsaný, například `0,1 · −24 Kč`.
+- Do databáze Home Assistantu přibyly senzory `sensor.smart_energy_<zařízení>_cost` a `_savings`.
+- Cena se počítá z přírůstku kWh, takže ji nepřeruší tichý senzor ani restart. Počítá se od instalace této verze.
+- Proud, který měnič v tu chvíli jen přepouští ze sítě, se počítá jako odběr ve VT nebo NT.
+
+**Nastavení → EV**
+- Přepínač automatiky wallboxu je tady místo v okně auta.
+- Je vidět cena nabíjení za měsíc a cena kWh právě teď.
+
+**Opraveno**
+- Odhad spotřeby domu vydrží restart, i když je dům ručně přepnutý na síť.
+
 ## 3.0.1
 
 **Ceny a náklady na obrazovce**

@@ -63,20 +63,31 @@ class EnergyHistory:
         for old in sorted(months)[:-KEPT_MONTHS]:
             del months[old]
 
-    def record(self, device, now, watts, category):
-        """Integrate power between two samples; the earlier sample decides the category."""
+    def record(self, device, now, watts, category, bought=None, rate=None):
+        """Integrate power between two samples; the earlier sample decides the category.
+
+        `bought` is (tariff, share): the part of solar energy the inverter takes from the grid.
+        `rate` is the grid's Kč per kWh at the moment, which the rest of the solar energy saves.
+        """
         previous = self.samples.get(device)
-        self.samples[device] = (now, watts, category)
+        self.samples[device] = (now, watts, category, bought, rate)
         if previous is None:
             return
-        then, prev_watts, prev_category = previous
+        then, prev_watts, prev_category, prev_bought, prev_rate = previous
         elapsed = now.timestamp() - then.timestamp()
         if not 0 < elapsed <= MAX_INTERVAL_SECONDS or prev_watts is None or watts is None or prev_category is None:
             return
         if max(prev_watts, watts) < CHARGING_MIN_W:
             return
         wh = (prev_watts + watts) / 2 * elapsed / 3600
-        self.add(device, prev_category, wh, then.strftime("%Y-%m"))
+        month = then.strftime("%Y-%m")
+        tariff, share = prev_bought if prev_category == "solar" and prev_bought else (None, 0)
+        if share:
+            self.add(device, tariff, wh * share, month)
+        self.add(device, prev_category, wh * (1 - share), month)
+        if prev_category == "solar" and prev_rate:
+            # Kept beside the Wh of the categories, but in Kč.
+            self.add(device, "saved", wh * (1 - share) / 1000 * prev_rate, month)
         session = self.data["session"]
         if device == "ev" and session:
             session["wh"] += wh
@@ -178,4 +189,8 @@ class EnergyHistory:
 
         months = [{"month": month, **row(self.data["months"][month])}
                   for month in sorted(self.data["months"], reverse=True)[:12]]
+        for item in months:
+            saved = self.data["months"][item["month"]].get(f"{device}_saved")
+            if saved is not None:
+                item["saved"] = round(saved)
         return {"months": months, "total": row(self.data["total"])}

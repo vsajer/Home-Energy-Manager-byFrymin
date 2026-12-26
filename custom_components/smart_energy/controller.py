@@ -18,7 +18,7 @@ from .agenda import appliance_event, battery_charge
 from .allocation import allocate
 from .alarms import active_warning, alarm_status, code_and_text, code_name
 from .charge_plan import advance as advance_plan, holds as plan_holds, new_plan, worth_saving
-from .costs import clean as clean_prices, flows, period_for, unit_price
+from .costs import clean as clean_prices, flows, period_for, price_history, unit_price
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, SOURCE_ROLES, notify_targets
 from .departure import plan_departure
 from .device_rules import decide, fixed_decision
@@ -102,11 +102,17 @@ class EnergyController:
         self._idle_since = None
         self._source_pending_until = 0
         self._house_samples = deque()
-        # The load remembered when the house was moved to the grid outlives a restart.
-        if (kept := entry.options.get("ats_to_grid")) is not None:
+        # The load remembered when the house was moved to the grid outlives a restart. A house put there
+        # by hand has the last one seen on the inverter, or nothing could be estimated until it returns.
+        kept = entry.options.get("ats_to_grid")
+        if kept is None and costs is not None:
+            kept = costs.house_base()
+        if kept is not None:
             self._house_samples.append((monotonic(), kept))
         self._house_base = self._house_w = None
         self._known_w = 0
+        # How much of what the inverter delivers it takes from the grid just now, 0 to 1.
+        self._grid_share = 0
         self._solar_ready_since = None
         self._increase_since = None
         self._restore_mode = None
@@ -241,6 +247,8 @@ class EnergyController:
             while clock - samples[0][0] > HOUSE_WINDOW_S:
                 samples.popleft()
         base = sum(watts for _, watts in samples) / len(samples) if samples else None
+        if house_solar is True and base is not None and self.costs is not None:
+            self.costs.house_base(base)
         bypass = self._watts(self._state("house_bypass_power")) if house_solar is False else None
         if bypass is not None and car is not None:
             base = max(0, bypass - car - known)
@@ -740,31 +748,39 @@ class EnergyController:
             return None
         return unit_price(period, self._flag("tariff") is True if low is None else low)
 
-    def _record_costs(self, eps_w, house_on_inverter, house_solar, car_grid_w, grid_w):
+    def _record_costs(self, eps_w, house_on_inverter, house_solar, car_grid_w, grid_w, pv_w):
         """Count what was taken from the grid and what the own supply saved, by tariff."""
-        if self.costs is None:
-            return
-        # What the inverter itself takes from the grid, mostly to charge the home battery.
+        # What the inverter itself takes from the grid, to charge the home battery or to feed the house.
         if self._flag("grid_relay") is False:
             input_w = 0
         else:
             amps = self._measurement("grid_current", "current") if self.entities["grid_current"] else None
             input_w = amps * GRID_VOLTAGE_V if amps is not None else grid_w
+        # The grid charges the battery only with what the sun does not; the rest goes on to the house.
+        charging_w = max(0, (self._signed_power("battery_power") or 0) - (pv_w or 0))
+        self._grid_share = min(1, max(0, (input_w or 0) - charging_w) / eps_w) if eps_w else 0
+        if self.costs is None:
+            return
         inverter_on_house = True if house_on_inverter else False if house_solar is False else None
         found = flows(inverter_on_house, eps_w, self.costs.house(self._house_w), input_w, car_grid_w)
         low = self._flag("tariff") is True
         self.costs.record(dt_util.now(), found, low, self.price(low))
 
-    def _device_cost(self, key, watts, source_solar):
-        """Count a device and return the Kč it has cost today; None without a price list."""
-        if self.costs is None:
-            return None
+    def _device_cost(self, key, statistics, source_solar):
+        """The Kč behind a device's kWh of today; None without a price list."""
         price_now = self.price()
-        now = dt_util.now()
-        if price_now is not None:
-            self.costs.device(key, now, watts,
-                              None if source_solar is None else 0 if source_solar else price_now)
-        return None if price_now is None else self.costs.device_today(key, now.date().isoformat())
+        if self.costs is None or price_now is None:
+            return None
+        # From the inverter, only what it takes from the grid itself just then is paid for.
+        share = self._grid_share if source_solar else 1
+        return self.costs.device(key, dt_util.now(), (statistics or {}).get("today_kwh"),
+                                 None if source_solar is None else price_now * share, price_now)
+
+    def _device_saved(self, key):
+        """The Kč the sun and the battery have saved a device today."""
+        if self.costs is None or self.price() is None:
+            return None
+        return self.costs.device_today(key, dt_util.now().date().isoformat(), "saved")
 
     def _statistics(self, key, watts, drawing, meter=None):
         if self.statistics is None:
@@ -788,18 +804,26 @@ class EnergyController:
     def _energy_category(self, source_solar):
         return source_category(source_solar, self._flag("tariff"), bool(self.entities["tariff"]))
 
+    def _bought(self):
+        """(tariff, share) of what the inverter takes from the grid and passes on, or None."""
+        tariff = self._energy_category(False) if self._grid_share else None
+        return None if tariff is None else (tariff, self._grid_share)
+
     def _record_car(self, data, climate):
         """Store where the charging energy came from and what the car battery did."""
         if self.history is None:
             return {}
         now = dt_util.now()
-        self.history.record("ev", now, data.ev_w, self._energy_category(data.source_solar))
+        self.history.record("ev", now, data.ev_w, self._energy_category(data.source_solar), self._bought(), self.price())
         charging = data.status == "charging" or (data.ev_w or 0) >= CHARGING_MIN_W
         self.history.observe_car(now, self._measurement("ev_soc", "percent"), charging, data.connected, climate,
                                  self.config["vehicle_battery_capacity_kwh"],
                                  self.config["vehicle_charging_efficiency"] / 100)
         self.history.save_later(now)
-        return self.history.summary("ev")
+        return self._priced_history("ev")
+
+    def _priced_history(self, device):
+        return price_history(clean_prices(self.entry.options.get("prices"))["periods"], self.history.summary(device))
 
     def _record_boiler(self, power, heating):
         if self.history is None:
@@ -808,9 +832,9 @@ class EnergyController:
         if not self.entities["boiler_power"]:
             # Without a meter the nominal heater power is the best available estimate.
             power = None if heating is None else self.config["boiler_w"] if heating else 0
-        self.history.record("boiler", now, power, self._energy_category(self.source_solar()))
+        self.history.record("boiler", now, power, self._energy_category(self.source_solar()), self._bought(), self.price())
         self.history.save_later(now)
-        return self.history.summary("boiler")
+        return self._priced_history("boiler")
 
     def alarm_state(self):
         return alarm_status(
@@ -1590,8 +1614,12 @@ class EnergyController:
             used_a += car_on_grid_w / GRID_VOLTAGE_V - self.config["grid_reserve_w"] / GRID_VOLTAGE_V
         tariff_found, tariff_warning = self._tariff_level()
         self._warn_tariff(tariff_warning)
-        self._record_costs(data.eps_w, house_on_inverter, house_solar, car_on_grid_w, grid_w)
+        self._record_costs(data.eps_w, house_on_inverter, house_solar, car_on_grid_w, grid_w, data.pv_w)
         price_now = self.price()
+        ev_statistics = self._statistics("ev", data.ev_w, True if ev_running else (
+            None if data.status is None or data.session is None else False), "ev_energy_today")
+        house_statistics = self._statistics("house", house_w, None)
+        other_statistics = self._statistics("other", other_w, None)
         self._publish("ev", {
             "price_kwh": price_now,
             # Money is shown only with a price list; without one nothing has been priced.
@@ -1667,19 +1695,24 @@ class EnergyController:
                                   if self._flag("source") is not None else None),
             "vehicle_climate": climate,
             "history": ev_history,
-            "cost_today": self._device_cost("ev", data.ev_w, data.source_solar),
+            "cost_today": self._device_cost("ev", ev_statistics, data.source_solar),
+            "house_cost_today": self._device_cost("house", house_statistics, data.source_solar),
+            "other_cost_today": self._device_cost("other", other_statistics, data.source_solar),
+            # After the costs above, which do the counting.
+            "saved_today": self._device_saved("ev"),
+            "house_saved_today": self._device_saved("house"),
+            "other_saved_today": self._device_saved("other"),
             "battery_capacity_measured_kwh": self.history.capacity() if self.history else None,
             "battery_eta_min": self.battery_eta_min,
             "battery_empty_min": self.battery_empty_min,
             "agenda": self._agenda(outlets, battery_soc if self.config["has_battery"] else None),
             "battery_charge": {"charging": self._battery_charging, "reason": self._battery_charge_reason,
                                "rule_index": self._device_index.get("battery")},
-            "statistics": self._statistics("ev", data.ev_w, True if ev_running else (
-                None if data.status is None or data.session is None else False), "ev_energy_today"),
+            "statistics": ev_statistics,
             "pv_statistics": self._statistics("pv", data.pv_w, None, "pv_energy_today"),
             "grid_statistics": self._statistics("grid", None if grid_w is None else max(0, grid_w), None),
-            "house_statistics": self._statistics("house", house_w, None),
-            "other_statistics": self._statistics("other", other_w, None),
+            "house_statistics": house_statistics,
+            "other_statistics": other_statistics,
             "pv_forecast_today_kwh": quantity_value(self._state("pv_forecast_today"), "energy"),
             "grid_power_w": self._signed_power("grid_power"),
             "control_enabled": self.active and self.config["control_ev"],
@@ -2555,6 +2588,11 @@ class EnergyController:
                           if config.get("hours_source") == "power" else plugged[item.entity] is True)
                 runtimes[item.entity] = round(self.history.runtime(item.entity, stamp, active))
             self.history.save_later(stamp)
+        # A boiler's socket on the appliance list is counted as the boiler.
+        used = {item.entity: None if item.entity == self.entities["boiler"] else self._statistics(
+            item.entity, item.measured_w, False if plugged[item.entity] is False else
+            item.measured_w >= max(1, item.indicator_w) if item.measured_w is not None else None)
+            for item in outlets}
         self._publish("outlets", {
             "state": sum(value is True for value in plugged.values()),
             "control_enabled": control,
@@ -2577,14 +2615,11 @@ class EnergyController:
                 "always_on": item.priority == 3,
                 "protection_only": item.enabled and item.priority != 3 and item.protection_only,
                 "decision": reason if item.entity in (plan.turn_off, plan.turn_on) else None,
-                "statistics": None if item.entity == self.entities["boiler"] else self._statistics(item.entity, item.measured_w, (
-                    False if plugged[item.entity] is False else
-                    item.measured_w >= max(1, item.indicator_w) if item.measured_w is not None else None
-                )),
+                "statistics": used[item.entity],
                 "restart_blocked": item.restart_blocked,
-                # A boiler's socket on the appliance list is counted as the boiler.
-                "cost_today": None if item.entity == self.entities["boiler"] else self._device_cost(
-                    item.entity, 0 if plugged[item.entity] is False else item.measured_w, self.source_solar()),
+                "cost_today": None if used[item.entity] is None else self._device_cost(
+                    item.entity, used[item.entity], self.source_solar()),
+                "saved_today": None if used[item.entity] is None else self._device_saved(item.entity),
                 "indicator": self._indicator(item.entity, item.measured_w, plugged[item.entity], item.indicator_w, item.indicator_hold_s),
                 "error": self._errors.get(item.entity),
             } for item in outlets],
@@ -2840,6 +2875,7 @@ class EnergyController:
         action = thermostat.attributes.get("hvac_action") if mode is not None else None
         power = self._power("boiler_power")
         heating = False if mode == "off" else action == "heating" if action is not None else None
+        statistics = self._statistics("boiler", power, heating, "boiler_energy_today")
         self._publish("boiler", {
             "state": "blocked" if blocked else mode or "unknown",
             "rule_index": self._device_index.get("boiler"),
@@ -2852,12 +2888,10 @@ class EnergyController:
             "boiler_w": power,
             "power_sensor": self.entities["boiler_power"],
             "heating": heating,
-            "statistics": self._statistics("boiler", power, heating, "boiler_energy_today"),
+            "statistics": statistics,
             "history": self._record_boiler(power, heating),
-            # Without a meter the nominal heater power stands in, as in the stored history.
-            "cost_today": self._device_cost(
-                "boiler", power if power is not None else None if heating is None
-                else self.config["boiler_w"] if heating else 0, self.source_solar()),
+            "cost_today": self._device_cost("boiler", statistics, self.source_solar()),
+            "saved_today": self._device_saved("boiler"),
             "indicator": self._indicator("boiler", power, False if mode == "off" else True if heating else None,
                                          self.config["boiler_indicator_w"], self.config["boiler_indicator_hold_s"]),
             "last_error": self._errors.get("boiler"),
