@@ -55,6 +55,22 @@ def test_bill_from_meter_readings():
     assert billing(clean({"periods": [PERIOD]}), "2026-12-27") is None
 
 
+def test_cost_of_one_device():
+    costs = EnergyCosts.__new__(EnergyCosts)
+    costs.data, costs.samples, costs.next_save = {}, {}, float("inf")
+    start = datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc)
+    # An hour from the grid at 4 Kč, then an hour from the sun, then an hour of unknown source.
+    for step in range(1081):
+        price = 4.0 if step < 360 else 0 if step < 720 else None
+        costs.device("ev", start + timedelta(seconds=10 * step), 3000, price)
+    assert costs.device_today("ev", "2026-12-27") is None
+    assert costs.data["devices"]["rows"]["ev"]["kwh"] == pytest.approx(6.0)
+    assert costs.data["devices"]["rows"]["ev"]["kc"] == pytest.approx(12.0)
+    costs.device("idle", start, 0, 4.0)
+    costs.device("idle", start + timedelta(seconds=10), 0, 4.0)
+    assert costs.device_today("idle", "2026-12-26") is None
+
+
 def test_counting_by_tariff():
     costs = EnergyCosts.__new__(EnergyCosts)
     costs.data = {"total": {}, "months": {}, "day": {}, "since": None}
@@ -67,6 +83,8 @@ def test_counting_by_tariff():
     assert costs.total("grid_kc") == pytest.approx(14.4)
     assert costs.total("saved_kc") == pytest.approx(-2.4)
     assert costs.data["months"]["2026-12"]["grid_nt"] == pytest.approx(3.6)
+    assert costs.today("2026-12-26") == {"kwh": 3.6, "kc": 14.4}
+    assert costs.today("2026-12-27") is None
     # A gap, such as a restart, is not filled in.
     costs.record(start + timedelta(hours=5), (3600, 0), True, 4.0)
     assert costs.total("grid_nt") == pytest.approx(3.6)

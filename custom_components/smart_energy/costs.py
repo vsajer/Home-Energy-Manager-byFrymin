@@ -130,6 +130,7 @@ class EnergyCosts:
         self.store = Store(hass, 1, f"{DOMAIN}.costs.{entry_id}", private=True)
         self.data = {"total": dict.fromkeys(COUNTERS, 0), "months": {}, "day": {}, "since": None}
         self.sample = None
+        self.samples = {}
         self.next_save = 0
 
     async def load(self):
@@ -159,6 +160,36 @@ class EnergyCosts:
         for row in (self.data["total"], month, self.data["day"]):
             for key, value in add.items():
                 row[key] = row.get(key, 0) + value
+        self._save_later(now)
+
+    def device(self, key, now, watts, price):
+        """Count what one device takes today and what that costs.
+
+        `price` is Kč per kWh while the device is fed from the grid, 0 while it runs from the sun
+        or the battery, and None while its source is not known.
+        """
+        previous, self.samples[key] = self.samples.get(key), (now, watts, price)
+        if previous is None:
+            return
+        then, was_watts, was_price = previous
+        hours = (now.timestamp() - then.timestamp()) / 3600
+        if not 0 < hours <= MAX_GAP_SECONDS / 3600 or not was_watts or was_watts < 0 or was_price is None:
+            return
+        today = now.date().isoformat()
+        if self.data.get("devices", {}).get("date") != today:
+            self.data["devices"] = {"date": today, "rows": {}}
+        row = self.data["devices"]["rows"].setdefault(key, {"kwh": 0, "kc": 0})
+        row["kwh"] += was_watts * hours / 1000
+        row["kc"] += was_watts * hours / 1000 * was_price
+        self._save_later(now)
+
+    def device_today(self, key, day):
+        """Kč the device has cost on the day, or None with nothing counted for it."""
+        devices = self.data.get("devices", {})
+        row = devices.get("rows", {}).get(key) if devices.get("date") == day else None
+        return None if row is None or row["kwh"] < 0.005 else round(row["kc"], 1)
+
+    def _save_later(self, now):
         if now.timestamp() >= self.next_save:
             self.next_save = now.timestamp() + 60
             self.store.async_delay_save(lambda: self.data, 2)
@@ -171,6 +202,13 @@ class EnergyCosts:
 
     def total(self, key):
         return round(self.data["total"].get(key, 0), 3)
+
+    def today(self, day):
+        """What was taken from the grid on the day and what it cost, or None with nothing counted."""
+        row = self.data["day"]
+        if row.get("date") != day:
+            return None
+        return {"kwh": round(row.get("grid_vt", 0) + row.get("grid_nt", 0), 2), "kc": round(row.get("grid_kc", 0), 1)}
 
     def merge(self, saved):
         """Take the larger of the stored and the backed-up counters."""

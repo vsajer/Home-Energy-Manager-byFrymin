@@ -755,6 +755,17 @@ class EnergyController:
         low = self._flag("tariff") is True
         self.costs.record(dt_util.now(), found, low, self.price(low))
 
+    def _device_cost(self, key, watts, source_solar):
+        """Count a device and return the Kč it has cost today; None without a price list."""
+        if self.costs is None:
+            return None
+        price_now = self.price()
+        now = dt_util.now()
+        if price_now is not None:
+            self.costs.device(key, now, watts,
+                              None if source_solar is None else 0 if source_solar else price_now)
+        return None if price_now is None else self.costs.device_today(key, now.date().isoformat())
+
     def _statistics(self, key, watts, drawing, meter=None):
         if self.statistics is None:
             return {}
@@ -1580,7 +1591,12 @@ class EnergyController:
         tariff_found, tariff_warning = self._tariff_level()
         self._warn_tariff(tariff_warning)
         self._record_costs(data.eps_w, house_on_inverter, house_solar, car_on_grid_w, grid_w)
+        price_now = self.price()
         self._publish("ev", {
+            "price_kwh": price_now,
+            # Money is shown only with a price list; without one nothing has been priced.
+            "grid_today": None if price_now is None or self.costs is None
+            else self.costs.today(dt_util.now().date().isoformat()),
             "tariff_plan": None if tariff_found is None else {**tariff_found, "state": tariff_warning},
             "tariff_low": self._flag("tariff"),
             "vehicle_night_w": self.config["night_a"] * GRID_VOLTAGE_V * self.config["phases"],
@@ -1651,6 +1667,7 @@ class EnergyController:
                                   if self._flag("source") is not None else None),
             "vehicle_climate": climate,
             "history": ev_history,
+            "cost_today": self._device_cost("ev", data.ev_w, data.source_solar),
             "battery_capacity_measured_kwh": self.history.capacity() if self.history else None,
             "battery_eta_min": self.battery_eta_min,
             "battery_empty_min": self.battery_empty_min,
@@ -2565,6 +2582,9 @@ class EnergyController:
                     item.measured_w >= max(1, item.indicator_w) if item.measured_w is not None else None
                 )),
                 "restart_blocked": item.restart_blocked,
+                # A boiler's socket on the appliance list is counted as the boiler.
+                "cost_today": None if item.entity == self.entities["boiler"] else self._device_cost(
+                    item.entity, 0 if plugged[item.entity] is False else item.measured_w, self.source_solar()),
                 "indicator": self._indicator(item.entity, item.measured_w, plugged[item.entity], item.indicator_w, item.indicator_hold_s),
                 "error": self._errors.get(item.entity),
             } for item in outlets],
@@ -2834,6 +2854,10 @@ class EnergyController:
             "heating": heating,
             "statistics": self._statistics("boiler", power, heating, "boiler_energy_today"),
             "history": self._record_boiler(power, heating),
+            # Without a meter the nominal heater power stands in, as in the stored history.
+            "cost_today": self._device_cost(
+                "boiler", power if power is not None else None if heating is None
+                else self.config["boiler_w"] if heating else 0, self.source_solar()),
             "indicator": self._indicator("boiler", power, False if mode == "off" else True if heating else None,
                                          self.config["boiler_indicator_w"], self.config["boiler_indicator_hold_s"]),
             "last_error": self._errors.get("boiler"),

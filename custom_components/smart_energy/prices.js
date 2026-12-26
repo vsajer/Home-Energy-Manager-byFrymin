@@ -65,6 +65,7 @@ class SmartEnergyPrices extends HTMLElement {
     this.innerHTML = `
       <style>
         smart-energy-prices { display:block; }
+        smart-energy-prices a { color:var(--primary-color, #03a9f4); }
         smart-energy-prices table { font-size:13px; font-variant-numeric:tabular-nums; }
         smart-energy-prices th, smart-energy-prices td { padding:4px 10px 4px 0; white-space:nowrap; }
         smart-energy-prices .price-now { font-size:17px; font-weight:650; margin:4px 0; }
@@ -72,6 +73,9 @@ class SmartEnergyPrices extends HTMLElement {
       <p class="price-now"></p>
       <details class="fold" open><summary>Ceny podle faktury</summary>
         <p class="hint">Zadávej bez DPH, jak jsou na faktuře: elektřina v Kč za MWh, stálé platby v Kč za měsíc.</p>
+        <p class="hint">Distribuci a poplatky na rok 2027 vydal ERÚ:
+          <a href="https://eru.gov.cz/sites/default/files/obsah/prilohy/erv142026.pdf" target="_blank" rel="noopener noreferrer">distribuce (výměr 12/2026)</a>,
+          <a href="https://eru.gov.cz/sites/default/files/obsah/prilohy/erv132026.pdf" target="_blank" rel="noopener noreferrer">poplatky (výměr 11/2026)</a></p>
         <div class="form-grid">
           <label class="form-row"><span>Ceník</span> <select class="price-period"></select></label>
           <label class="form-row"><span>Platí od</span> <input type="date" data-price="from"></label>

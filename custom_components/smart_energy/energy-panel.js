@@ -1,8 +1,8 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=3.0.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=3.0.1";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=3.0.0";
-import "./prices.js?v=3.0.0";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=3.0.1";
+import "./prices.js?v=3.0.1";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -2504,7 +2504,8 @@ class SmartEnergyPanel extends HTMLElement {
         : ev.ats_manual_available ? "Dům se přepíná až po zastavení nabíjení auta."
         : "Pro přepnutí potvrď polohu ATS a ověř hardwarové blokování v nastavení.",
       battery_reason: ev.battery_charge?.reason || "",
-      ev_today: energy(ev.statistics?.today_kwh, ev.statistics?.estimated) + " · " + duration(ev.statistics?.today_s),
+      ev_today: energy(ev.statistics?.today_kwh, ev.statistics?.estimated) + " · " + duration(ev.statistics?.today_s)
+        + (Number.isFinite(ev.cost_today) ? " · " + quantity(ev.cost_today, "Kč") : ""),
       ev_last: energy(ev.statistics?.last?.kwh, true) + " · " + duration(ev.statistics?.last?.seconds),
       boiler_last: energy(boiler.statistics?.last?.kwh, true) + " · " + duration(boiler.statistics?.last?.seconds),
       ats_state: !entities.source ? "Pevný zdroj · " + (ev.actual_source ?? "—")
@@ -3313,6 +3314,7 @@ class SmartEnergyPanel extends HTMLElement {
           ? quantity(energy.state, energy.attributes.unit_of_measurement)
           : Number.isFinite(item.statistics?.today_kwh) ? (item.statistics.estimated ? "≈ " : "")
             + quantity(item.statistics.today_kwh, "kWh") : "—",
+        cost: Number.isFinite(item.cost_today) ? quantity(item.cost_today, "Kč") : "",
       };
     }).filter((item) => entityMatches(item.entity, [item.name, item.room].join(" "), search));
     entries.sort((a, b) => {
@@ -3358,7 +3360,7 @@ class SmartEnergyPanel extends HTMLElement {
       row.querySelector(".appliance-emblem").toggleAttribute("data-drawing", item.drawing);
       row.toggleAttribute("data-alert", Boolean(item.alert));
       row.querySelector("ha-icon").setAttribute("icon", item.customIcon || item.look[0]);
-      for (const [part, value] of [["power", item.power], ["state", item.detail], ["name", item.name], ["today", item.today], ["phase", item.phase]]) {
+      for (const [part, value] of [["power", item.power], ["state", item.detail], ["name", item.name], ["today", [item.today, item.cost].filter(Boolean).join(" · ")], ["phase", item.phase]]) {
         const target = row.querySelector(".appliance-" + part);
         if (target.textContent !== value) target.textContent = value;
       }

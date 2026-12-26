@@ -1,5 +1,18 @@
 # Změny
 
+## 3.0.1
+
+**Ceny a náklady na obrazovce**
+- V kartě Síť je cena kWh v právě platném tarifu a kolik dnes šlo ze sítě v kWh a korunách.
+- Auto, bojler a spotřebiče ukazují, kolik dnes stály. Počítá se jen elektřina ze sítě, ze slunce a baterie je za 0 Kč.
+- Náklady zařízení se počítají od instalace této verze, bez stálých plateb.
+
+**Nastavení → Ceny**
+- Odkazy na výměry ERÚ s distribucí a poplatky na rok 2027.
+
+**Opraveno**
+- Řádek zpráv znovu ukazuje odhad domácí baterie, i když nabíjení ze sítě začne dřív, než by se vybila.
+
 ## 3.0.0
 
 **Ceny elektřiny (Nastavení → Ceny)**

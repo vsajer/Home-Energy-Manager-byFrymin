@@ -1,4 +1,4 @@
-import { describeRule } from "./appliance-editor.js?v=3.0.0";
+import { describeRule } from "./appliance-editor.js?v=3.0.1";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -519,7 +519,7 @@ class SmartEnergySolar extends HTMLElement {
       const name = config.name || attributes.friendly_name || item.entity;
       const look = applianceLook(name, attributes);
       return { name, icon:config.icon || look[0], color:config.icon_color || look[1], sensor:item.power_sensor,
-        watts:item.measured_w, ...usedToday(item, states) };
+        watts:item.measured_w, cost:item.cost_today, ...usedToday(item, states) };
     });
     // The car and the boiler are named as HEM names them in the stored history too.
     this.named = [
@@ -658,9 +658,11 @@ class SmartEnergySolar extends HTMLElement {
     updateFields(root, {
       tariff: tariffText(data),
       wallbox: power(carWatts), boiler: power(boilerWatts), other: power(otherWatts),
-      monitored: power(monitoredWatts), "monitored-today": today(monitoredToday, true),
-      "wallbox-today": today(data.statistics?.today_kwh, data.statistics?.estimated),
-      "boiler-today": today(boiler?.statistics?.today_kwh, boiler?.statistics?.estimated),
+      monitored: power(monitoredWatts),
+      "monitored-today": priced(today(monitoredToday, true), this.watched.some((item) => Number.isFinite(item.cost))
+        ? add(this.watched.map((item) => item.cost)) : null),
+      "wallbox-today": priced(today(data.statistics?.today_kwh, data.statistics?.estimated), data.cost_today),
+      "boiler-today": priced(today(boiler?.statistics?.today_kwh, boiler?.statistics?.estimated), boiler?.cost_today),
       "other-today": today(data.other_statistics?.today_kwh, true),
       car: [Number.isFinite(carSoc) ? display(carSoc, "%") : "", carState].filter(Boolean).join(" · "),
       "boiler-temp": tankText,
@@ -673,8 +675,7 @@ class SmartEnergySolar extends HTMLElement {
         ? energy(data.pv_statistics.today_kwh, data.pv_statistics.estimated) : "",
       "pv-forecast": Number.isFinite(data.pv_forecast_today_kwh) ? "Odhad " + energy(data.pv_forecast_today_kwh, false) : "",
       grid: about(gridWatts),
-      "grid-detail": Number.isFinite(data.grid_statistics?.today_kwh)
-        ? energy(data.grid_statistics.today_kwh, data.grid_statistics.estimated) : "",
+      "grid-detail": gridToday(data),
       "house-today": !incomplete && Number.isFinite(data.house_statistics?.today_kwh)
         ? energy(data.house_statistics.today_kwh, data.house_statistics.estimated) : "",
       "inverter-status": data.inverter_status || alarmLabel || "Stav neznámý",
@@ -824,7 +825,8 @@ class SmartEnergySolar extends HTMLElement {
       share.append(bar);
       row.append(icon, element("span", "what", item.name),
         element("span", "used", amount(item)),
-        share, element("span", "now", Number.isFinite(item.watts) ? display(Math.round(item.watts), "W") : ""));
+        share, element("span", "now", [day ? priced("", item.cost) : "",
+          Number.isFinite(item.watts) ? display(Math.round(item.watts), "W") : ""].filter(Boolean).join(" · ")));
       if (!day && this.ha.user?.is_admin) {
         row.className = "stored";
         const drop = element("button", "drop", "×");
@@ -858,7 +860,9 @@ class SmartEnergySolar extends HTMLElement {
     const total = known.reduce((sum, item) => sum + item.kwh, 0);
     this.usage.querySelector(".sum").textContent = !day && !this.stored ? "—"
       : !items.length ? "Žádné sledované zařízení"
-        : amount({ kwh:total, estimated:known.some((item) => item.estimated) });
+        : priced(amount({ kwh:total, estimated:known.some((item) => item.estimated) }),
+          day && known.some((item) => Number.isFinite(item.cost))
+            ? known.reduce((sum, item) => sum + (item.cost ?? 0), 0) : null);
   }
 }
 
@@ -918,11 +922,31 @@ function inverterByLoad(data) {
 }
 
 // "NT do 04:11": the tariff now and when it switches; without an HDO schedule only the tariff.
+function crowns(value, digits) {
+  // A hard space keeps the figure with its currency when a narrow card wraps the line.
+  return value.toLocaleString("cs-CZ", { minimumFractionDigits:digits, maximumFractionDigits:digits }) + "\u00a0Kč";
+}
+
+// "4,5 kWh · 12 Kč": a day's consumption with what it cost, where HEM has counted it.
+function priced(text, kc) {
+  return Number.isFinite(kc) ? [text, crowns(kc, kc > 0 && kc < 10 ? 1 : 0)].filter(Boolean).join(" · ") : text;
+}
+
+// "VT 6,58 Kč do 23:10": the tariff, what a kWh costs in it and how long it lasts.
 function tariffText(data) {
-  if (typeof data.tariff_low !== "boolean") return "";
+  const price = Number.isFinite(data.price_kwh) ? crowns(data.price_kwh, 2) : "";
+  if (typeof data.tariff_low !== "boolean") return price;
   const until = data.tariff_plan?.low === data.tariff_low ? data.tariff_plan.until : null;
-  return (data.tariff_low ? "NT" : "VT") + (until
+  return (data.tariff_low ? "NT" : "VT") + (price ? " " + price : "") + (until
     ? " do " + new Date(until * 1000).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" }) : "");
+}
+
+// What was taken from the grid today and what it cost; HEM's estimate, so the two figures belong together.
+function gridToday(data) {
+  const today = data.grid_today;
+  if (today) return "≈ " + energy(today.kwh, false) + " · " + crowns(today.kc, today.kc < 10 ? 1 : 0);
+  return Number.isFinite(data.grid_statistics?.today_kwh)
+    ? energy(data.grid_statistics.today_kwh, data.grid_statistics.estimated) : "";
 }
 
 // What the house is about to do, in words. Warnings come first, then everything with a time,
@@ -1039,13 +1063,14 @@ export function newsLines(data, boiler, outlets, tank = {}, around = {}, now = D
     if (data.battery_charge?.charging) text += ", nabíjí se ze sítě";
     else if (watts > 50) text += ", nabíjí se";
     else if (watts < -50) text += ", vybíjí se";
-    state.push(text);
     if (watts > 50 && data.battery_eta_min > 0) {
       event(around10(now + data.battery_eta_min * 60), "domácí baterie bude plná", true);
     }
-    // Charging from the grid that starts sooner keeps the battery from running out.
+    // Charging from the grid that starts sooner keeps the battery from running out; then only say how far it reaches.
     const empty = data.battery_empty_min > 0 ? around10(now + data.battery_empty_min * 60) : null;
-    if (empty && !(charge && charge.at <= empty)) event(empty, "domácí baterie dojde", true);
+    if (empty && charge && charge.at <= empty) text += ", vydržela by asi do " + clock(empty);
+    else if (empty) event(empty, "domácí baterie dojde", true);
+    state.push(text);
     if (charge) event(charge.at, "domácí baterie se začne nabíjet ze sítě" + (charge.soc ? " do " + charge.soc + " %" : ""));
   }
 
@@ -1151,7 +1176,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=3.0.0" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=3.0.1" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -1337,7 +1362,7 @@ class SmartEnergyVehicle extends HTMLElement {
       source: source === "FVE" ? "Měnič / EPS" : source !== "síť" ? "Neověřený"
         : ["Síť", typeof data.tariff_low === "boolean" && (data.tariff_low ? "NT" : "VT"), guessed && "odhad"]
           .filter(Boolean).join(" · "),
-      today: energy(data.statistics?.today_kwh, data.statistics?.estimated),
+      today: priced(energy(data.statistics?.today_kwh, data.statistics?.estimated), data.cost_today),
       "charge-time": duration(data.statistics?.today_s),
       night: plan?.state === "expired" ? "Rozvrh neplatí" : need === null ? ""
         : (need <= span ? "✓ " : "⚠ ") + hours(need) + " z " + hours(span) + " h",
@@ -1468,7 +1493,7 @@ class SmartEnergyBoiler extends HTMLElement {
       mode: available ? ({ heat:"Topení", auto:"Automaticky", off:"Vypnuto" }[mode] ?? mode) : "",
       state: mode === "off" ? "Vypnutý" : available ? (boilerActionLabels[action] ?? action ?? "Stav neznámý") : "Nedostupný",
       preset: preset == null ? "" : boilerPresetLabels[preset] ?? preset,
-      today: energy(data.statistics?.today_kwh, data.statistics?.estimated),
+      today: priced(energy(data.statistics?.today_kwh, data.statistics?.estimated), data.cost_today),
       "today-duration": duration(data.statistics?.today_s),
       power: display(data.boiler_w, "W"),
     });
@@ -1644,7 +1669,7 @@ class SmartEnergyCard extends HTMLElement {
     holder.style.cssText = "position:fixed; width:0; height:0; overflow:hidden";
     this.detail = holder;
     try {
-      await import("./energy-panel.js?v=3.0.0");
+      await import("./energy-panel.js?v=3.0.1");
       const panel = document.createElement("smart-energy-panel");
       panel.route = { path: "/" };
       panel.narrow = window.matchMedia("(max-width: 870px)").matches;
@@ -2126,17 +2151,17 @@ class SmartEnergyAppliances extends HTMLElement {
           border:1px solid #91adc24d; box-shadow:inset 0 1px 0 #edfbff24,0 3px 6px #03091091; grid-column:1; grid-row:1 / span 3; }
         .reading { grid-column:1; grid-row:4; justify-self:center; font-size:9px; white-space:nowrap; color:#c6d9eb; }
         .reading:empty { display:none; }
-        li > .tile { height:82px; min-height:82px; grid-template-rows:15px 14px 14px 14px; row-gap:1px; }
-        .phase, .demand, .used, .run { grid-column:2; }
+        li > .tile { height:96px; min-height:96px; grid-template-rows:15px 14px 14px 14px 14px; row-gap:1px; }
+        .phase, .demand, .used, .cost, .run { grid-column:2; }
         ha-icon { --mdc-icon-size:24px; filter:drop-shadow(0 2px 2px #03070cb0); }
         .tile[data-glow] ha-icon { filter:drop-shadow(0 0 6px var(--glyph)); }
-        .phase, .used, .run { font-size:10px; color:#c6d9eb; min-height:12px; min-width:0; overflow:hidden; text-overflow:ellipsis;
+        .phase, .used, .cost, .run { font-size:10px; color:#c6d9eb; min-height:12px; min-width:0; overflow:hidden; text-overflow:ellipsis;
           white-space:nowrap; font-variant-numeric:tabular-nums; }
         .phase { font-size:11px; font-weight:800; color:#ffdd33; text-shadow:0 1px 2px #000d; }
         :host([hide-header]) .card > header { display:none; }
         .tile[data-rest] { border-color:#3b4550; background:linear-gradient(151deg,#2a3038,#1a1f26 60%); }
         .tile[data-rest] .phase { color:#a3acb8; }
-        .tile[data-rest] .demand, .tile[data-rest] .used, .tile[data-rest] .run { color:#8d96a2; }
+        .tile[data-rest] .demand, .tile[data-rest] .used, .tile[data-rest] .cost, .tile[data-rest] .run { color:#8d96a2; }
         .tile[data-rest] .emblem { color:#8d96a2; }
         .emblem::after { content:""; position:absolute; pointer-events:none; opacity:0; }
         .emblem .warning { display:none; position:absolute; top:-7px; right:-7px; --mdc-icon-size:18px; color:#ffb020; }
@@ -2241,6 +2266,7 @@ class SmartEnergyAppliances extends HTMLElement {
     if (showBoiler && boiler?.indicator && boiler.heating != null) entries.push({
       id: "boiler", name: "Bojler", look: ["mdi:water-boiler", "#ffbd83"],
       indicator: boiler.indicator, watts: boiler.boiler_w, stats: boiler.statistics, sensor: boiler.power_sensor ?? powerEntities.boiler,
+      cost: boiler.cost_today,
     });
     for (const device of outlets?.outlets ?? []) {
       if (device.linked_boiler && boiler?.indicator && boiler.heating != null) continue;
@@ -2255,7 +2281,7 @@ class SmartEnergyAppliances extends HTMLElement {
         indicator: device.indicator ?? { active: Boolean(device.on), glow: Boolean(device.on) },
         watts: device.measured_w ?? device.last_measured_w, stats: device.statistics, sensor: device.power_sensor,
         meterStatus: device.meter_status, age: device.power_age_s, reading: thermostatReading(config, states),
-        alert: applianceAlert(config, states),
+        alert: applianceAlert(config, states), cost: device.cost_today,
       });
     }
     // A dashboard card may show only some appliances.
@@ -2288,7 +2314,7 @@ class SmartEnergyAppliances extends HTMLElement {
     }
     for (const [index, entry] of entries.entries()) {
       if (!this.tiles.has(entry.id)) this.tiles.set(entry.id, this.makeTile(entry.id));
-      const { item, button, icon, demand, phase, today, run, reading } = this.tiles.get(entry.id);
+      const { item, button, icon, demand, phase, today, cost, run, reading } = this.tiles.get(entry.id);
       if (this.list.children[index] !== item) this.list.insertBefore(item, this.list.children[index] ?? null);
       const [status, motion] = appliancePhase(entry);
       if (motion) button.dataset.motion = motion;
@@ -2303,10 +2329,11 @@ class SmartEnergyAppliances extends HTMLElement {
         ? display(Number(meter.state), meter.attributes.unit_of_measurement)
         : Number.isFinite(entry.stats?.today_kwh) ? energy(entry.stats.today_kwh, entry.stats.estimated) : "—";
       today.textContent = used;
+      cost.textContent = priced("", entry.cost);
       const running = Number.isFinite(entry.stats?.today_s) ? duration(entry.stats.today_s) : "";
       run.textContent = running || "—";
       button.title = [entry.name, status, ...(entry.reading ? [entry.reading] : []), (stale ? "Naposledy " : "") + watts,
-        ...(used === "—" ? [] : ["dnes " + used]), ...(running ? ["v provozu " + running] : [])].join(" · ");
+        ...(used === "—" ? [] : ["dnes " + priced(used, entry.cost)]), ...(running ? ["v provozu " + running] : [])].join(" · ");
       button.setAttribute("aria-label", button.title + " · zobrazit detail");
       const glow = entry.indicator.glow && status !== "Připraveno";
       button.toggleAttribute("data-glow", glow);
@@ -2342,14 +2369,16 @@ class SmartEnergyAppliances extends HTMLElement {
     phase.className = "phase";
     const today = document.createElement("span");
     today.className = "used";
+    const cost = document.createElement("span");
+    cost.className = "cost";
     const run = document.createElement("span");
     run.className = "run";
     const reading = document.createElement("span");
     reading.className = "reading";
-    button.append(emblem, phase, demand, today, run, reading);
+    button.append(emblem, phase, demand, today, cost, run, reading);
     button.addEventListener("click", () => this.openDetails(this.entries.get(id)));
     item.append(button);
-    return { item, button, icon, demand, phase, today, run, reading };
+    return { item, button, icon, demand, phase, today, cost, run, reading };
   }
 
   updateDetailState(entry) {
@@ -2465,7 +2494,8 @@ class SmartEnergyAppliances extends HTMLElement {
     const tiles = [];
     if (Number.isFinite(used.kwh)) {
       tiles.push({ label:"Dnes", value:(used.estimated ? "≈ " : "") + kwh(used.kwh), unit:"kWh",
-        sub:Number.isFinite(ran) ? "v provozu " + duration(Math.round(ran)) : "",
+        sub:priced("", entry.cost) + (Number.isFinite(entry.cost) && Number.isFinite(ran) ? " · " : "")
+          + (Number.isFinite(ran) ? "v provozu " + duration(Math.round(ran)) : ""),
         graph:curve && spark(curve) });
     }
     if (Number.isFinite(entry.watts)) {
