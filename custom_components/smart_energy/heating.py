@@ -13,6 +13,11 @@ EMITTERS = ("radiator", "floor", "both")
 SWITCHES = {"enabled": False, "coil": False, "cheaper_source": False,
             "notify_fault": True, "notify_offline": True, "notify_pressure": True, "notify_task": True}
 PRESETS = ("home", "sleep", "away")
+# °C added to the wanted temperature at home while the weather is like this: more means more heat.
+SKIES = {"sunny": -.2, "partly": -.1, "cloudy": 0, "fog": .1, "rain": .2, "snow": .3, "wind": .3, "clear_night": .1}
+CONDITIONS = {"sunny": "sunny", "partlycloudy": "partly", "cloudy": "cloudy", "fog": "fog", "rainy": "rain", "pouring": "rain", "hail": "rain",
+              "lightning": "rain", "lightning-rainy": "rain", "snowy": "snow", "snowy-rainy": "snow", "windy": "wind",
+              "windy-variant": "wind", "clear-night": "clear_night"}
 HOTTEST = 60  # °C; the boiler is never asked for hotter water
 TANK = {"target": (52, 35, HOTTEST, "běžná teplota vody"), "minimum": (40, 30, 50, "nejnižší teplota vody"),
         "solar": (60, 35, 75, "teplota vody ze slunce"), "sun_kwh": (10, 0, 1000, "předpověď výroby")}
@@ -236,6 +241,8 @@ def clean_control(raw, emitter):
     result["max_flow"] = min(_number(raw.get("max_flow", 40 if floor else 60), 25, 80, "nejvyšší teplota vody"), 50 if floor else 80)
     for key, default in zip(PRESETS, (21, 19, 16)):
         result[key] = _number(raw.get(key, default), 5, 28, "teplota režimu")
+    table = _dict(raw.get("sky") or {}, "počasí")
+    result["sky"] = {key: _number(table.get(key, default), -2, 2, "koeficient počasí") for key, default in SKIES.items()}
     result["program"] = clean_program(raw.get("program"))
     if result["enabled"] and not (result["room"] and result["outside"]):
         raise ValueError("Nejdřív vyber teplotu doma a venku.")

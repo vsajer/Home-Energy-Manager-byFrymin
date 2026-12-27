@@ -65,7 +65,7 @@ HEM z venkovní teploty a teploty doma počítá, jak teplou vodu má kotel pos�
 2. Vyber **Teplotu doma** a **Teplotu venku nebo počasí**.
 3. Nastav **Teplotu vody při −12 °C venku**. Pro radiátory začni na 50 °C, pro podlahovku na 35 °C. Přesnou hodnotu ti HEM časem navrhne v detailu topení.
 4. Nastav **Nejvyšší teplotu vody**. U podlahovky se řiď tím, co dovolí podlaha.
-5. Podle potřeby přidej další místnosti s vlastním termostatem a okna. V **Průměr s dalšími teploměry** přidej teploměry, ze kterých má HEM počítat teplotu doma. V **Předpověď pro koeficient počasí** vyber počasí s hodinovou předpovědí; HEM pak topí dopředu podle oteplení, ochlazení, větru a slunce.
+5. Podle potřeby přidej další místnosti s vlastním termostatem a okna. V **Průměr s dalšími teploměry** přidej teploměry, ze kterých má HEM počítat teplotu doma. V **Počasí a předpověď** vyber počasí s hodinovou předpovědí; HEM pak topí dopředu podle oteplení a ochlazení. V tabulce **Koeficient podle počasí** nastav, o kolik stupňů topit víc (+) nebo míň (−), když prší, svítí slunce nebo fouká.
 6. Zapni **Řídit topení** a **Řízení HEM**. První den kontroluj teplotu vody i doma.
 
 Podlahovku chraň i mechanicky (termostatický ventil, havarijní termostat). HEM ji nenahrazuje.

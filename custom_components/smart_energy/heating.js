@@ -272,6 +272,9 @@ const WEATHER = { "clear-night":"Jasno", sunny:"Slunečno", partlycloudy:"Poloja
   pouring:"Liják", snowy:"Sněží", "snowy-rainy":"Déšť se sněhem", hail:"Kroupy", lightning:"Bouřka", "lightning-rainy":"Bouřka s deštěm",
   windy:"Větrno", "windy-variant":"Větrno", exceptional:"Výstraha" };
 
+// The rows of the table of the weather in the thermostat's settings.
+const SKIES = { sunny:"Slunečno", partly:"Polojasno", cloudy:"Zataženo", fog:"Mlha", rain:"Déšť, bouřka", snow:"Sníh", wind:"Větrno", clear_night:"Jasná noc" };
+
 export const weatherStyles = `
   .sky { display:block; width:58px; height:42px; overflow:visible; filter:drop-shadow(0 2px 3px #02070d99); }
   .sky .rays { transform-origin:var(--sun); animation:sky-turn 24s linear infinite; }
@@ -558,6 +561,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         smart-energy-heating-settings[hidden] { display:none; }
         smart-energy-heating-settings input[type=checkbox] { width:20px; height:20px; justify-self:end; }
         .heat-choice { display:grid; grid-template-columns:100px minmax(0,1fr); align-items:center; gap:10px; margin-top:8px; font-size:13px; }
+        .heat-sky { margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; } .heat-sky h3 { margin:0 0 4px; font-size:14px; }
+        .heat-sky-table { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:6px 14px; margin:8px 0; }
+        .heat-sky-table label { display:grid; grid-template-columns:minmax(0,1fr) 76px auto; align-items:center; gap:8px; padding:3px 8px; border-radius:8px; border:1px solid transparent; font-size:13px; }
+        .heat-sky-table label.now { border-color:#4caf7d; } .heat-sky-table input { width:100%; box-sizing:border-box; min-width:0; }
         .heat-choice > div { display:flex; flex-wrap:wrap; gap:6px; }
         .heat-preview { max-width:420px; margin:12px auto 4px; padding:10px 14px 4px; border:1px solid #456581; border-radius:14px;
           background:radial-gradient(ellipse at 60% 60%,#243f56,#121f30 76%); }
@@ -587,10 +594,14 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             ${field("NOC (°C)", '<input type="number" min="5" max="28" step="0.5" data-control="sleep">')}
             ${field("PRYČ (°C)", '<input type="number" min="5" max="28" step="0.5" data-control="away">')}
           </div>
+          <div class="heat-sky"><h3>Koeficient podle počasí</h3><p class="hint heat-sky-now"></p>
+            <div class="heat-sky-table">${Object.entries(SKIES).map(([key, name]) =>
+              `<label data-kind="${key}"><span>${name}</span><input type="number" min="-2" max="2" step="0.1" data-sky="${key}"><span>°C</span></label>`).join("")}</div>
+            <p class="hint">Plus topí víc, minus míň. HEM hodnotu připočte k požadované teplotě doma, skutečný průměr nechá, jak je. Oteplení a ochlazení hlídá sám podle předpovědi.</p></div>
           <div class="heat-choice"><span>Průměr s dalšími teploměry</span><div class="heat-average"></div></div>
           <div class="heat-choice"><span>Další místnosti</span><div class="heat-rooms"></div></div>
           <div class="heat-choice"><span>Okna</span><div class="heat-windows"></div></div>
-          <p class="hint">Další místnosti jsou termostaty s vlastním cílem; kotel topí, když teplo potřebuje aspoň jedna. Průměr počítá HEM z Teploty doma a přidaných teploměrů; nedostupný vynechá. S předpovědí HEM topí dopředu: víc, když se ochladí nebo fouká, míň, když se oteplí nebo svítí slunce. Otevřené okno topení po minutě zastaví.</p>
+          <p class="hint">Další místnosti jsou termostaty s vlastním cílem; kotel topí, když teplo potřebuje aspoň jedna. Průměr počítá HEM z Teploty doma a přidaných teploměrů; nedostupný vynechá. Otevřené okno topení po minutě zastaví.</p>
           ${field("Řídit topení", '<input type="checkbox" data-control="enabled">')}
         </details>
         <details class="fold heat-meter"><summary>Plynoměr</summary>
@@ -655,7 +666,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
 
   changed(input) {
     if (!this.state) return;
-    const { flag, text, task, control, list } = input.dataset;
+    const { flag, text, task, control, list, sky } = input.dataset;
     const amount = input.dataset.number;
     if (input.classList.contains("heat-pulse")) return Number(input.value) > 0 ? this.save((settings) => { settings.gas.pulse_m3 = Number(input.value); }) : this.show();
     if (input.classList.contains("heat-reading")) return input.value === "" ? this.show() : this.readMeter(Number(input.value));
@@ -666,6 +677,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         settings.control[control] = input.type === "checkbox" ? input.checked : Number(input.value);
       });
     }
+    if (sky) return input.value === "" ? this.show() : this.save((settings) => { settings.control.sky[sky] = Number(input.value); });
     if (list) {
       const value = input.value;
       input.blur();
@@ -831,7 +843,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const degrees = (state) => ["°C", "°F"].includes(state.attributes.unit_of_measurement);
     const of = (domain) => (state) => state.entity_id.startsWith(domain + ".") && state.entity_id !== "climate.smart_energy_heating";
     if (!this.find(".heat-control-fields").contains(typing)) {
-      this.find(".heat-control-fields").replaceChildren(...[["room", "Teplota doma", "climate"], ["outside", "Teplota venku nebo počasí", "weather"], ["weather", "Předpověď pro koeficient počasí", "weather"]].map(([key, label, domain]) =>
+      this.find(".heat-control-fields").replaceChildren(...[["room", "Teplota doma", "climate"], ["outside", "Teplota venku nebo počasí", "weather"], ["weather", "Počasí a předpověď", "weather"]].map(([key, label, domain]) =>
         this.entityRow({ label, id:control[key], fits:(state) => of(domain)(state) || key !== "weather" && of("sensor")(state) && degrees(state), clear:control[key] && "Bez entity",
           choose:(entity) => this.save((settings) => { settings.control[key] = entity ?? ""; }) })));
     }
@@ -861,6 +873,14 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       }), add);
     }
     const now = this.hass.states["sensor.smart_energy_heating"]?.attributes.control;
+    const outdoors = this.hass.states[control.weather]?.state;
+    const kind = control.enabled ? now?.sky?.kind : undefined;
+    this.all("[data-sky]").forEach((input) => {
+      if (input !== typing) input.value = control.sky[input.dataset.sky];
+      input.parentNode.classList.toggle("now", input.dataset.sky === kind);
+    });
+    this.find(".heat-sky-now").textContent = !control.weather ? "Nejdřív nahoře vyber Počasí a předpověď, bez něj se tabulka nepoužije."
+      : `Teď je venku: ${(WEATHER[outdoors] ?? "neznámo").toLowerCase()}` + (kind ? `, ${control.sky[kind] > 0 ? "+" : ""}${number(control.sky[kind])} °C.` : control.enabled ? "." : ". Použije se, až zapneš Řídit topení.");
     this.find(".heat-control-now").textContent = control.enabled && now?.text ? "Teď: " + now.text : "";
   }
 
@@ -1210,8 +1230,9 @@ class SmartEnergyHeatingDetail extends ChartPart {
       return mark;
     }));
     const signed = (value) => Math.abs(value) < .05 ? "0 °C" : (value > 0 ? "+" : "") + number(value) + " °C";
-    const sky = control.weather, why = sky ? [["předpověď", sky.trend], ["vítr", sky.wind], ["slunce", sky.sun]].filter(([, value]) => Math.abs(value) >= .1).map(([name, value]) => `${name} ${signed(value)}`).join(", ") : "";
-    const rows = [["Koeficient počasí", sky?.factor, (value) => "× " + number(value, 2) + (why ? ` (${why})` : "")], ["Podle počasí", control.curve, (value) => number(value) + " °C"], ["Doma proti cíli", control.p, signed], ["Naučená oprava", control.i, signed],
+    const { weather, sky } = control;
+    const why = Math.abs(weather?.trend) >= .1 ? ` (předpověď ${signed(weather.trend)})` : "";
+    const rows = [["Počasí: " + SKIES[sky?.kind], sky?.add, signed], ["Koeficient předpovědi", weather?.factor, (value) => "× " + number(value, 2) + why], ["Podle počasí", control.curve, (value) => number(value) + " °C"], ["Doma proti cíli", control.p, signed], ["Naučená oprava", control.i, signed],
       ["Tlumení", control.d, signed], ["Potřebná voda", control.request, (value) => number(value) + " °C"], ["Povel kotli", control.setpoint, (value) => value ? number(value) + " °C" : "netopit"],
       ["Podíl zátopu", control.duty, (value) => value + " %"]].filter(([, value]) => known(value));
     this.find(".heat-terms").replaceChildren(...rows.map(([name, value, text]) => make("div", {}, make("dt", { textContent:name }), make("dd", { textContent:text(value) }))));

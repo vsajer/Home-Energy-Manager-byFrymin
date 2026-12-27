@@ -206,16 +206,15 @@ def test_the_home_is_the_average_of_the_chosen_thermometers(house):
     assert control(house)["room"] == 21
 
 
-@pytest.mark.parametrize(("coming", "wind", "warmer"), [(-6, 40, False), (6, 0, True)])
-def test_the_forecast_changes_the_water_ahead(house, coming, wind, warmer):
+@pytest.mark.parametrize(("coming", "warmer"), [(-6, False), (6, True)])
+def test_the_forecast_changes_the_water_ahead(house, coming, warmer):
     house.module.dt_util.parse_datetime, house.module.dt_util.as_utc = datetime.fromisoformat, lambda value: value
     house.set("weather.home", "cloudy")
     house.forecast = []
     regulated(house, weather="weather.home").run(60)
     assert "weather" not in control(house)
     plain = control(house)["curve"]
-    house.forecast = [{"datetime": (house.now + timedelta(hours=hour)).isoformat(), "temperature": coming, "wind_speed": wind,
-                       "condition": "cloudy"} for hour in range(6)]
+    house.forecast = [{"datetime": (house.now + timedelta(hours=hour)).isoformat(), "temperature": coming} for hour in range(6)]
     # Asked again soon, as long as there is none.
     house.run(180)
     found = control(house)
@@ -225,6 +224,26 @@ def test_the_forecast_changes_the_water_ahead(house, coming, wind, warmer):
     house.set("sensor.outside", "0")
     house.run(4 * 3600, 600)
     assert "weather" not in control(house)
+
+
+def test_the_table_of_the_weather_moves_the_wanted_temperature(house):
+    house.set("weather.home", "cloudy")
+    house.forecast = []
+    regulated(house, weather="weather.home", sky={"rain": .5, "sunny": -.5}).run(60)
+    plain = control(house)["error"]
+    for state, add, kind in (("pouring", .5, "rain"), ("sunny", -.5, "sunny"), ("unavailable", 0, None), ("exceptional", 0, None)):
+        house.set("weather.home", state)
+        house.run(60)
+        found = control(house)
+        assert found["error"] == pytest.approx(plain + add, abs=.06) and found["room"] == 20 and found["target"] == 21
+        assert found["sky"] == ({"kind": kind, "add": add} if kind else None)
+
+
+def test_the_table_of_the_weather_has_its_limits(house):
+    found = house.module.clean({"control": {"sky": {"rain": 1}}})["control"]["sky"]
+    assert found["rain"] == 1 and found["sunny"] == -.2
+    with pytest.raises(ValueError):
+        house.module.clean({"control": {"sky": {"rain": 3}}})
 
 
 def test_nothing_is_written_until_the_thermostat_is_on(house):

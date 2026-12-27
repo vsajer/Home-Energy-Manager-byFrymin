@@ -13,7 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .heating import PRESETS, clean_thermostat, reading, wanted
+from .heating import CONDITIONS, PRESETS, clean_thermostat, reading, wanted
 from .heating_control import Regulation, ahead
 
 _LOGGER = logging.getLogger(__name__)
@@ -23,7 +23,6 @@ HOLD_SECONDS = 600  # a sensor that drops out is replaced by its last value for 
 STALE_SECONDS = 6 * 3600
 WINDOW_SECONDS = 60
 FORECAST_SECONDS, FORECAST_LASTS = 1800, 3 * 3600
-WIND = {"km/h": 1, "m/s": 3.6, "mph": 1.609, "kn": 1.852, "ft/s": 1.097}
 MILD = 0  # °C assumed outside once the weather has been unknown for hours
 CLIMATE = f"climate.{DOMAIN}_heating"
 
@@ -135,8 +134,14 @@ class HeatingThermostat:
         if self._forecast_at is None or now - self._forecast_at > FORECAST_LASTS:
             return None
         moment = dt_util.utcnow()
-        coming = [(temperature, wind, sunny) for at, temperature, wind, sunny in self._forecast if at > moment - timedelta(hours=1)]
+        coming = [temperature for at, temperature in self._forecast if at > moment - timedelta(hours=1)]
         return ahead(outside, coming, emitter) if coming else None
+
+    def _sky(self):
+        """What the weather outside adds to the wanted temperature by the user's table."""
+        state = self.hass.states.get(self.control["weather"]) if self.control["weather"] else None
+        kind = CONDITIONS.get(state.state) if state is not None else None
+        return {"kind": kind, "add": self.control["sky"][kind]} if kind else None
 
     async def _ask_weather(self, entity):
         try:
@@ -146,13 +151,11 @@ class HeatingThermostat:
             state = self.hass.states.get(entity)
             attributes = state.attributes if state is not None else {}
             unit = attributes.get("temperature_unit") or self.hass.config.units.temperature_unit
-            speed = WIND.get(attributes.get("wind_speed_unit", "km/h"))
             hours = []
             for item in answer[entity]["forecast"][:48]:
-                at, temperature, wind = dt_util.parse_datetime(str(item.get("datetime"))), reading(item.get("temperature"), unit, "°C"), item.get("wind_speed")
+                at, temperature = dt_util.parse_datetime(str(item.get("datetime"))), reading(item.get("temperature"), unit, "°C")
                 if at is not None and temperature is not None:
-                    hours.append((dt_util.as_utc(at), temperature, wind * speed if speed and isinstance(wind, (int, float)) else None,
-                                  item.get("condition") == "sunny"))
+                    hours.append((dt_util.as_utc(at), temperature))
         except (HomeAssistantError, TimeoutError, ValueError, KeyError, TypeError):
             return  # the last forecast lasts for a while, then the thermometer alone decides
         if hours and entity == self.control["weather"]:
@@ -215,7 +218,8 @@ class HeatingThermostat:
         room = self._home(now)
         outside = self._held(control["outside"], now, STALE_SECONDS)
         weather = self._weather(outside, now, self.monitor.settings["emitter"])
-        shown.update(room=room, outside=outside)
+        sky = self._sky()
+        shown.update(room=room, outside=outside, sky=sky)
         if weather:
             cold = aim["target"] - outside
             shown["weather"] = {**{key: round(value, 1) for key, value in weather.items()},
@@ -241,7 +245,8 @@ class HeatingThermostat:
             self._demand = False
             self.published = {**shown, "state": "blocked", "text": reason, "setpoint": None}
             return
-        rooms = {control["room"]: (room, aim["target"])}
+        # Added to the target, not to the reading: the frost guard needs the real temperature.
+        rooms = {control["room"]: (room, aim["target"] + (sky["add"] if sky else 0))}
         for entity in control["rooms"]:
             temperature, target = self._temperature(entity)
             if temperature is not None and target is not None:
