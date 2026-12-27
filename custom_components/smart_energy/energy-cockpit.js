@@ -1718,7 +1718,7 @@ class SmartEnergyHeating extends HTMLElement {
     const data = heating?.enabled ? heating : { source:"gas", water:"none", emitter:"radiator" };
     const shared = heatsTank(data, ev);
     const facts = heatingFacts(data, shared, boiler, states[powerEntities.thermostat]?.attributes);
-    const sky = weatherFacts(states, heating?.enabled ? data.outdoor : null), corner = root.querySelector(".weather");
+    const sky = weatherFacts(states, heating?.enabled ? data.outdoor : null, heating?.enabled ? data.control?.outside_humidity : null), corner = root.querySelector(".weather");
     this.weather = sky?.entity;
     corner.hidden = !sky;
     if (sky) {
@@ -1809,7 +1809,7 @@ class SmartEnergyHeating extends HTMLElement {
       readWeather(hass, states[sky.entity]).then((found) => { this.forecast = found; news(); });
     }
     news();
-    updateFields(root, { "power-name":facts.status, power:facts.powerText, "weather-now":sky?.degrees, "weather-name":sky?.name });
+    updateFields(root, { "power-name":facts.status, power:facts.powerText, "weather-now":sky?.now, "weather-name":sky?.name });
   }
 }
 

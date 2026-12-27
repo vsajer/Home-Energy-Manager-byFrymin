@@ -259,8 +259,11 @@ def clean_control(raw, emitter):
     result = {"enabled": raw.get("enabled", False)}
     if type(result["enabled"]) is not bool:
         raise ValueError("Neplatná volba: regulace.")
-    for key, domains in (("room", ("sensor", "climate")), ("outside", ("sensor", "weather")), ("weather", ("weather",))):
+    for key, domains in (("room", ("sensor", "climate")), ("outside", ("sensor", "weather")), ("outside_humidity", ("sensor",)), ("weather", ("weather",))):
         result[key] = _entity(raw[key], domains) if raw.get(key) else ""
+    # The weather tells the temperature outside unless a sensor of the house does; until 4.4.9 it had to be chosen twice.
+    if result["outside"].startswith("weather."):
+        result["weather"], result["outside"] = result["weather"] or result["outside"], ""
     humidity = _entity(raw["humidity"], ("sensor",)) if raw.get("humidity") else ""
     result["room"], result["zones"] = _home_to_zones(result["room"], humidity, _windows_to_zones(raw.get("windows", []), clean_zones(raw)))
     # Minutes before an opened window counts as open and a closed one as closed.
@@ -280,8 +283,8 @@ def clean_control(raw, emitter):
     result["period"] = _number(raw.get("period", 15), 5, 60, "délka cyklu PWM")
     result["program"] = clean_program(raw.get("program"))
     measured = result["room"] or any(zone["drives"] and zone["temperature"].startswith("sensor.") for zone in result["zones"])
-    if result["enabled"] and not (measured and result["outside"]):
-        raise ValueError("Nejdřív vyber teplotu venku a aspoň u jedné TH zóny teploměr a TH řídí kotel.")
+    if result["enabled"] and not (measured and (result["outside"] or result["weather"])):
+        raise ValueError("Nejdřív vyber počasí nebo teplotu venku a aspoň u jedné TH zóny teploměr a TH řídí kotel.")
     return result
 
 

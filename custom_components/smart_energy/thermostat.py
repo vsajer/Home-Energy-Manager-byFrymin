@@ -164,13 +164,26 @@ class HeatingThermostat:
 
     def _humidity(self):
         """The humidity at home: the average of the zones."""
-        found = []
-        for entity in dict.fromkeys(zone["humidity"] for zone in self.monitor.settings["control"]["zones"]):
-            state = self.hass.states.get(entity) if entity else None
-            value = reading(state.state, state.attributes.get("unit_of_measurement"), "%") if state is not None else None
-            if value is not None:
-                found.append(value)
+        found = [self._percent(entity) for entity in dict.fromkeys(zone["humidity"] for zone in self.monitor.settings["control"]["zones"])]
+        found = [value for value in found if value is not None]
         return round(sum(found) / len(found)) if found else None
+
+    def _percent(self, entity):
+        state = self.hass.states.get(entity) if entity else None
+        return reading(state.state, state.attributes.get("unit_of_measurement"), "%") if state is not None else None
+
+    def _outside(self, now):
+        """The temperature outside: a sensor of the house, else the weather."""
+        control = self.control
+        found = self._held(control["outside"], now, STALE_SECONDS)
+        return self._held(control["weather"], now, STALE_SECONDS) if found is None else found
+
+    def _outside_humidity(self):
+        control = self.monitor.settings["control"]
+        found = self._percent(control["outside_humidity"])
+        state = self.hass.states.get(control["weather"]) if found is None and control["weather"] else None
+        found = reading(state.attributes.get("humidity"), "%", "%") if state is not None else found
+        return None if found is None else round(found)
 
     def _weather(self, outside, now, emitter):
         """The outdoor temperature to heat for, with the reasons; None without a forecast."""
@@ -327,7 +340,8 @@ class HeatingThermostat:
             self.pulse.stop()
             self._started = None
             # The card shows how warm it is at home even while HEM does not regulate.
-            self.published = {"enabled": False, "room": self._home(now) if values is not None else None, "humidity": self._humidity()}
+            self.published = {"enabled": False, "room": self._home(now) if values is not None else None, "humidity": self._humidity(),
+                              "outside_humidity": self._outside_humidity()}
             return
         self._started = self._started or now
         stored, aim = self.stored, self.aim()
@@ -336,10 +350,10 @@ class HeatingThermostat:
                  "program": {**aim, "enabled": self.programmed}, "presets": {key: control[key] for key in ("home", "away")}, "mode": self.mode(),
                  "max_flow": control["max_flow"], "design": control["design"]}
         room = self._home(now)
-        outside = self._held(control["outside"], now, STALE_SECONDS)
+        outside = self._outside(now)
         weather = self._weather(outside, now, self.monitor.settings["emitter"])
         sky = self._sky()
-        shown.update(room=room, humidity=self._humidity(), outside=outside, sky=sky)
+        shown.update(room=room, humidity=self._humidity(), outside=outside, outside_humidity=self._outside_humidity(), sky=sky)
         if weather:
             cold = aim["target"] - outside
             shown["weather"] = {**{key: round(value, 1) for key, value in weather.items()},

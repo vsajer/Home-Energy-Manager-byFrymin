@@ -322,14 +322,14 @@ export const weatherStyles = `
   @media (prefers-reduced-motion: reduce) { .sky * { animation:none !important; } .sky .drop { opacity:1; } }`;
 
 // The weather in Home Assistant drawn as a small moving picture; null when there is none.
-export function weatherFacts(states, outdoor) {
+export function weatherFacts(states, outdoor, outdoorHumidity) {
   const found = Object.keys(states).filter((id) => id.startsWith("weather.")).sort().map((id) => states[id]).find((state) => state.state in WEATHER);
   if (!found) return null;
   const { temperature, temperature_unit: unit = "°C", humidity, wind_speed: wind, wind_speed_unit: speed = "km/h" } = found.attributes;
   const degrees = known(outdoor) ? number(outdoor) + " °C" : known(temperature) ? number(temperature) + " " + unit : "";
-  const name = WEATHER[found.state];
-  return { entity:found.entity_id, kind:found.state, night:states["sun.sun"]?.state === "below_horizon", degrees, name,
-    title:[name, degrees, known(wind) && "vítr " + number(wind, 0) + " " + speed, known(humidity) && "vlhkost " + number(humidity, 0) + " %"].filter(Boolean).join(" · ") };
+  const name = WEATHER[found.state], damp = known(outdoorHumidity) ? outdoorHumidity : humidity, air = known(damp) ? number(damp, 0) + " %" : "";
+  return { entity:found.entity_id, kind:found.state, night:states["sun.sun"]?.state === "below_horizon", now:[degrees, air].filter(Boolean).join(" · "), name,
+    title:[name, degrees, known(wind) && "vítr " + number(wind, 0) + " " + speed, air && "vlhkost " + air].filter(Boolean).join(" · ") };
 }
 
 export function weatherScene(kind, night) {
@@ -937,7 +937,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       const lost = !state || ["unavailable", "unknown"].includes(state.state);
       const opens = ["window", "door", "opening", "garage_door"].includes(state?.attributes.device_class);
       const inside = small.dataset.entity.startsWith("climate.") ? state?.attributes.current_temperature : undefined;
-      const word = known(inside) ? number(inside) + " °C" : (opens ? { on:"Otevřené", off:"Zavřené" } : { on:"Zapnuto", off:"Vypnuto" })[state?.state];
+      const { temperature:degrees, temperature_unit:unit = "°C", humidity } = state?.attributes ?? {}, warm = known(degrees) ? number(degrees) + " " + unit : "";
+      const weather = !small.dataset.entity.startsWith("weather.") ? undefined : small.dataset.attribute === "humidity" ? known(humidity) ? number(humidity, 0) + " %" : "—"
+        : small.dataset.attribute ? warm || "—" : [WEATHER[state?.state] ?? state?.state, warm].filter(Boolean).join("\n");
+      const word = weather ?? (known(inside) ? number(inside) + " °C" : (opens ? { on:"Otevřené", off:"Zavřené" } : { on:"Zapnuto", off:"Vypnuto" })[state?.state]);
       const plain = state && state.state !== "" && known(Number(state.state));
       const text = !small.dataset.entity ? "—" : !state ? "entita neexistuje" : lost ? "teď bez hodnoty"
         : word ?? (plain ? number(Number(state.state), 2) : state.state) + (state.attributes.unit_of_measurement ? " " + state.attributes.unit_of_measurement : "");
@@ -965,10 +968,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
   }
 
   // A row like those of the wallbox: the name with the id, the picker and the value now.
-  entityRow({ label, id = "", fits, clear, choose }) {
+  entityRow({ label, id = "", fits, clear, choose, weather, attribute }) {
     const name = (entity) => this.hass.states[entity]?.attributes.friendly_name ?? entity;
     const current = id ? name(id) : "";
-    const input = make("input", { type:"search", value:current, placeholder:current || "Vyber nebo napiš název", ariaLabel:label });
+    const input = make("input", { type:"search", value:current, placeholder:current || (weather ? "Z počasí, nebo vyber čidlo" : "Vyber nebo napiš název"), ariaLabel:label });
     const list = make("div", { className:"combo-list", hidden:true });
     const box = make("div", { className:"combo" }, input, list);
     const pick = (entity) => {
@@ -1003,9 +1006,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     });
     box.addEventListener("keydown", (event) => { if (event.key === "Escape") input.blur(); });
     const value = make("span", { className:"entity-value" });
-    value.dataset.entity = id;
+    value.dataset.entity = id || weather || "";
+    if (!id && weather) value.dataset.attribute = attribute;
     return make("div", { className:"entity-line" }, make("div", {}, make("strong", { textContent:label }),
-      make("span", { className:"entity-state", textContent:id || "Nepřiřazeno" })), box, value);
+      make("span", { className:"entity-state", textContent:id || (weather ? "z počasí" : "Nepřiřazeno") })), box, value);
   }
 
   show() {
@@ -1073,8 +1077,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const degrees = (state) => ["°C", "°F"].includes(state.attributes.unit_of_measurement);
     const of = (domain) => (state) => state.entity_id.startsWith(domain + ".") && state.entity_id !== "climate.smart_energy_heating";
     if (!this.find(".heat-control-fields").contains(typing)) {
-      this.find(".heat-control-fields").replaceChildren(...[["outside", "Teplota venku nebo počasí", "weather"], ["weather", "Počasí a předpověď", "weather"]].map(([key, label, domain]) =>
-        this.entityRow({ label, id:control[key], fits:(state) => of(domain)(state) || key !== "weather" && of("sensor")(state) && degrees(state), clear:control[key] && "Bez entity",
+      this.find(".heat-control-fields").replaceChildren(...[["weather", "Počasí a předpověď", of("weather")], ["outside", "Teplota venku", (state) => of("sensor")(state) && degrees(state), "temperature"],
+        ["outside_humidity", "Vlhkost venku", (state) => of("sensor")(state) && state.attributes.device_class === "humidity", "humidity"]].map(([key, label, fits, attribute]) =>
+        // The weather tells both, until a sensor of the house is chosen.
+        this.entityRow({ label, id:control[key], fits, clear:control[key] && (attribute && control.weather ? "Brát z počasí" : "Bez entity"), weather:attribute && control.weather, attribute,
           choose:(entity) => this.save((settings) => { settings.control[key] = entity ?? ""; }) })));
     }
     const now = this.hass.states["sensor.smart_energy_heating"]?.attributes.control;
@@ -1254,7 +1260,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const units = { "°C":["°C", "°F"], "%":["%"], W:["W", "kW"], bar:["bar", "mbar", "kPa", "hPa", "psi"], kWh:["kWh", "Wh", "MWh"], gas:["m³", "L", "kWh", "MWh"] };
     const row = ([key, { domains, kind }]) => {
       // The regulation has its own outdoor sensor.
-      const own = settings.entities[key], used = own ?? entities[key] ?? (key === "outdoor" && settings.control.enabled ? settings.control.outside : "");
+      const own = settings.entities[key], used = own ?? entities[key] ?? (key === "outdoor" && settings.control.enabled ? settings.control.outside || settings.control.weather : "");
       return this.entityRow({ label:labelOf(key, settings.source), id:used || "", clear:own && "Najít automaticky",
         fits:(state) => domains.includes(state.entity_id.split(".")[0]) && (!units[kind] || units[kind].includes(state.attributes.unit_of_measurement)),
         choose:(entity) => this.save((settings) => {

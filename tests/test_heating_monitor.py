@@ -355,6 +355,30 @@ def test_the_table_of_the_weather_moves_the_wanted_temperature(house):
         assert found["sky"] == ({"kind": kind, "add": add} if kind else None)
 
 
+def test_the_weather_tells_the_outside_until_a_sensor_does(house):
+    house.set("weather.home", "cloudy")
+    house.states["weather.home"].attributes.update(temperature=3, temperature_unit="°C", humidity=88)
+    regulated(house, outside="weather.home").run(60)
+    settings = house.monitor.settings["control"]
+    assert (settings["outside"], settings["weather"]) == ("", "weather.home")
+    assert control(house)["outside"] == 3 and control(house)["outside_humidity"] == 88
+    house.set("sensor.outside", "5")
+    house.set("sensor.air", "97")
+    house.states["sensor.air"].attributes["unit_of_measurement"] = "%"
+    settings.update(outside="sensor.outside", outside_humidity="sensor.air")
+    house.run(60)
+    assert control(house)["outside"] == 5 and control(house)["outside_humidity"] == 97
+    # A sensor that is lost for hours leaves the word to the weather.
+    house.set("sensor.outside", "unavailable")
+    house.set("sensor.air", "unavailable")
+    for _ in range(8):
+        house.set("weather.home", "cloudy")
+        house.states["weather.home"].attributes.update(temperature=3, temperature_unit="°C", humidity=88)
+        house.set("sensor.room", "20")
+        house.run(3000)
+    assert control(house)["outside"] == 3 and control(house)["outside_humidity"] == 88
+
+
 def test_the_table_of_the_weather_has_its_limits(house):
     found = house.module.clean({"control": {"sky": {"rain": 1}}})["control"]["sky"]
     assert found["rain"] == 1 and found["sunny"] == -.2
@@ -364,7 +388,7 @@ def test_the_table_of_the_weather_has_its_limits(house):
 
 def test_nothing_is_written_until_the_thermostat_is_on(house):
     regulated(house, enabled=False).run(600)
-    assert house.sent == [] and control(house) == {"enabled": False, "room": 20.0, "humidity": None}
+    assert house.sent == [] and control(house) == {"enabled": False, "room": 20.0, "humidity": None, "outside_humidity": None}
 
 
 def test_a_cold_room_asks_for_water_again_and_again(house):
