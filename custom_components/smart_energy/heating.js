@@ -371,6 +371,7 @@ class HeatingPart extends HTMLElement {
     if (!message) return;
     message.textContent = text;
     message.toggleAttribute("data-error", error);
+    if (error) message.scrollIntoView({ block:"nearest" });
   }
 
   // One save after another, each on top of what the server has confirmed.
@@ -417,6 +418,12 @@ class HeatingPart extends HTMLElement {
       remove.addEventListener("click", () => this.save((settings) => { pick(settings).rows.splice(index, 1); }));
       return make("div", { className:"heat-window" }, days, input("from", "time", "Od"), input("to", "time", "Do"), input("target", "number", "Teplota °C"), remove);
     }));
+  }
+
+  // A name written into a field with suggestions counts as its entity.
+  entityOf(input) {
+    const text = input.value.trim(), same = [...input.list?.options ?? []].filter((option) => option.label.trim().toLowerCase() === text.toLowerCase());
+    return same.length === 1 ? same[0].value : text;
   }
 
   // The panel listens to every field around; these belong here only.
@@ -480,7 +487,6 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <div class="heat-choice"><span>Okna</span><div class="heat-windows"></div></div>
           <p class="hint">Další místnosti jsou termostaty s vlastním cílem; kotel topí, když teplo potřebuje aspoň jedna. Otevřené okno topení po minutě zastaví.</p>
           <datalist id="heat-list-room"></datalist><datalist id="heat-list-outside"></datalist>
-          <datalist id="heat-list-climates"></datalist><datalist id="heat-list-openings"></datalist>
           ${field("Řídit topení", '<input type="checkbox" data-control="enabled">')}
         </details>
         <details class="fold heat-meter"><summary>Plynoměr</summary>
@@ -539,19 +545,19 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     if (control) {
       if (input.type === "number" && input.value === "") return this.show();
       return this.save((settings) => {
-        settings.control[control] = input.type === "checkbox" ? input.checked : input.type === "number" ? Number(input.value) : input.value.trim();
+        settings.control[control] = input.type === "checkbox" ? input.checked : input.type === "number" ? Number(input.value) : this.entityOf(input);
       });
     }
     if (list) {
-      const value = input.value.trim();
-      input.value = "";
+      const value = input.value;
+      input.blur();
       return value ? this.save((settings) => { settings.control[list].push(value); }) : undefined;
     }
     if (amount) return this.save((settings) => { settings[amount] = Number(input.value || 0); });
     if (text) return this.save((settings) => { settings[text] = input.value; });
     if (field) {
       return this.save((settings) => {
-        if (input.value.trim()) settings.entities[field] = input.value.trim();
+        if (input.value.trim()) settings.entities[field] = this.entityOf(input);
         else delete settings.entities[field];
       });
     }
@@ -652,15 +658,25 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const degrees = (state) => ["°C", "°F"].includes(state.attributes.unit_of_measurement);
     const of = (domain) => (state) => state.entity_id.startsWith(domain + ".") && state.entity_id !== "climate.smart_energy_heating";
     for (const [id, fits] of [["room", (state) => of("climate")(state) || of("sensor")(state) && degrees(state)],
-      ["outside", (state) => of("weather")(state) || of("sensor")(state) && degrees(state)], ["climates", of("climate")],
-      ["openings", (state) => of("binary_sensor")(state) && ["window", "door", "opening", "garage_door"].includes(state.attributes.device_class)]]) {
+      ["outside", (state) => of("weather")(state) || of("sensor")(state) && degrees(state)]]) {
       this.find("#heat-list-" + id).replaceChildren(...states.filter(fits).map((state) => new Option(name(state.entity_id), state.entity_id)));
     }
-    for (const [key, list, box] of [["rooms", "climates", ".heat-rooms"], ["windows", "openings", ".heat-windows"]]) {
-      if (this.find(box).contains(typing) && typing.value) continue;
-      const add = make("input", { type:"text", placeholder:"přidat entitu", ariaLabel:key === "rooms" ? "Přidat místnost" : "Přidat okno" });
+    const gone = (state) => ["unavailable", "unknown"].includes(state.state);
+    // A room needs a thermostat that measures; that of the hot water or of a car is none.
+    const roomy = (state) => of("climate")(state) && state.entity_id !== this.state.coil && state.entity_id !== control.room
+      && (gone(state) || known(state.attributes.current_temperature));
+    const opening = (state) => of("binary_sensor")(state) && ["window", "door", "opening", "garage_door"].includes(state.attributes.device_class);
+    for (const [key, fits, box, words] of [["rooms", roomy, ".heat-rooms", ["Přidat místnost…", "Žádný další termostat"]],
+      ["windows", opening, ".heat-windows", ["Přidat okno…", "Žádný další kontakt"]]]) {
+      const left = states.filter((state) => fits(state) && !control[key].includes(state.entity_id))
+        .map((state) => [name(state.entity_id), state]).sort(([a], [b]) => a.localeCompare(b, "cs"));
+      const twice = (text) => left.filter(([other]) => other === text).length > 1;
+      const add = make("select", { ariaLabel:words[0].replace("…", ""), disabled:!left.length }, new Option(words[left.length ? 0 : 1], ""),
+        ...left.map(([text, state]) => new Option(text + (twice(text) ? ` (${state.entity_id.split(".")[1]})` : "")
+          + (gone(state) ? " · nedostupné" : key === "rooms" ? ` · ${number(state.attributes.current_temperature)} °C` : ""), state.entity_id)));
       add.dataset.list = key;
-      add.setAttribute("list", "heat-list-" + list);
+      // An open list must not be replaced under the hand.
+      if (this.find(box).contains(typing) && typing.matches("select")) continue;
       this.find(box).replaceChildren(...control[key].map((id) => {
         const button = make("button", { type:"button", className:"action", textContent:name(id) + " ✕", title:"Odebrat " + id });
         button.addEventListener("click", () => this.save((settings) => { settings.control[key] = settings.control[key].filter((item) => item !== id); }));
