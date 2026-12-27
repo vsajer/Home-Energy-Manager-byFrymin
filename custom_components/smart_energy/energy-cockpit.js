@@ -224,7 +224,7 @@ class SmartEnergySolar extends HTMLElement {
       /* The gas meter stands above the boiler it feeds, beside the battery. */
       .loads .gas { --x:10%; top:-12px; height:76px; white-space:nowrap; padding-block:0; z-index:1; }
       .loads .gas-meter { display:block; width:58px; height:40px; filter:drop-shadow(0 3px 3px #02070d); }
-      .loads g[data-wire="gas"] { --flow:#ffb27a; }
+      .loads g[data-wire="gas"] { --flow:#4fa8ff; }
       .stage[data-gas] .node.battery { --x:24%; }
       /* A cell standing on its end, filled by segments from the bottom; the figures are beside it. */
       .node.battery { left:calc(var(--x) - 14px); transform:translateY(-50%); width:auto; padding:0; grid-template-columns:auto auto;

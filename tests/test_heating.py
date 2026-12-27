@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from hem.heating import (HeatingCounters, clean, clean_program, clean_thermostat, error_code, find_entities, gas_factor, gas_monthly, gas_price, heat_price,
-                         imported, main_source_wins, mode, next_due, reading, wanted,
+                         imported, main_source_wins, mode, next_due, reading, service_plan, wanted,
                          water_cold)
 
 NOW = datetime(2026, 12, 27, 12, 0, tzinfo=timezone.utc)
@@ -260,3 +260,15 @@ def test_a_house_without_a_boiler_keeps_only_a_tank_of_its_own():
     assert (settings["water"], settings["coil"], settings["control"]["enabled"], settings["tank"]["enabled"]) == ("electric", True, True, True)
     assert clean({"source": "none", "water": "flow"})["water"] == "none"
     assert heat_price(settings, 2, 5) is None
+
+
+def test_the_maintenance_planned_in_the_boiler():
+    czech = ["vyp", "čas", "datum", "manuální"]
+    assert service_plan("datum", czech, "01.09.2027", 6000) == {"due": "2027-09-01"}
+    assert service_plan("čas", czech, "01.09.2027", 6000) == {"hours": 6000}
+    assert service_plan("date", [], "2027-09-01", None) == {"due": "2027-09-01"}
+    # Any language of the gateway will do, the order of the choices is the same.
+    assert service_plan("Datum", ["Aus", "Zeit", "Datum", "Manuell"], "01.09.2027", None) == {"due": "2027-09-01"}
+    assert service_plan("vyp", czech, "01.09.2027", 6000) is None and service_plan("manuální", czech, "01.09.2027", 6000) is None
+    assert service_plan("datum", czech, "01.01.2000", None) is None and service_plan("datum", czech, "nic", None) is None
+    assert service_plan(None, [], None, None) is None

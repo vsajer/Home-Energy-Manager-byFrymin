@@ -45,7 +45,7 @@ Na záložce **Topení a bojler** vyber **Sestavu** a potvrď ji. Tím se topen�
 ![Nastavení topení](images/topeni-nastaveni.jpg)
 
 - **Sestava:** vyber zdroj tepla, teplou vodu, topení a elektrickou spirálu. Obrázek se hned překreslí, uloží se to až tlačítkem **Použít tuto sestavu**. **Samostatný el. bojler** je bojler, který kotel neohřívá. **Bez kotle** je dům, kde HEM hlídá jen teplou vodu. Další položky na záložce se ukazují podle sestavy. U dřeva, pelet a dálkového tepla HEM nepočítá cenu.
-- **EMS‑ESP:** kotel připojený přes EMS‑ESP a MQTT najde HEM sám. Jiný kotel, čerpadlo nebo čidlo přiřaď v části **Odkud se berou údaje**. Co nemáš, to se neukáže.
+- **EMS‑ESP:** kotel připojený přes EMS‑ESP a MQTT najde HEM sám. Načte i počítadla teplé vody a termín servisu nastavený v kotli. Jiný kotel, čerpadlo nebo čidlo přiřaď v části **Odkud se berou údaje**. Co nemáš, to se neukáže.
 - **Přehled topení (ems-esp-boiler-monitor):** při prvním zapnutí HEM převezme sestavu, meze tlaku, plynoměr a termíny údržby. Pak můžeš starou integraci odebrat.
 - **Elektrická spirála:** s volbou **Ano** ukazuje bojler na kartě Topení režim spirály z kroku 3. Klepnutím na bojler otevřeš tlačítka ON, SOLAR, NT a OFF. Zároveň samostatná karta Bojler z přehledu zmizí.
 - **Teplá voda v kotli:** klepni na bojler. U kotle s EMS‑ESP tu nastavíš teplotu vody, zapneš nebo vypneš ohřev, spustíš jednorázový ohřev a vybereš režim. Hodnoty se zapisují přímo do kotle. Když běží společná pravidla, teplotu určují ona.

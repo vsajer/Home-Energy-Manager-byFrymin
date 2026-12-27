@@ -747,6 +747,7 @@ const layout = `
         <button type="button" class="action" data-filter="all" aria-pressed="true">Vše</button>
         <button type="button" class="action" data-filter="settings" aria-pressed="false">Nastavení</button>
         <button type="button" class="action" data-filter="activity" aria-pressed="false">Aktivity</button>
+        <button type="button" class="action" data-filter="heating" aria-pressed="false">Topení a bojler</button>
       </div>
       <p class="message log-message" role="status"></p>
       <div class="table-wrap log-table" hidden>
@@ -1032,6 +1033,7 @@ const auditActions = {
   watch_change: "Změna sledované entity", watch_remove: "Odebrání sledované entity",
   controls_save: "Změna nastavení regulátoru", outlet_add: "Přidání zásuvky",
   heating_save: "Změna nastavení topení", heating_meter: "Stav plynoměru",
+  prices_save: "Změna cen elektřiny",
   heating_start: "Topení: začátek", heating_stop: "Topení: konec", heating_target: "Cílová teplota doma",
   heating_release: "Topení: povel kotli zrušen",
   water_target: "Kotel: teplota vody v bojleru", water_release: "Kotel: vrácena původní teplota vody", water_hand: "Ohřev vody hned",
@@ -3008,12 +3010,20 @@ class SmartEnergyPanel extends HTMLElement {
     }
   }
 
+  // Commands to the boiler and the water heater, and changes of their settings.
+  aboutHeating({ action = "", entity, details }) {
+    const heating = this.currentHass?.states?.[this.panelConfig?.diagnostics?.heating ?? "sensor.smart_energy_heating"]?.attributes ?? {};
+    const own = new Set(["climate.smart_energy_heating", this.entities?.boiler, ...Object.values(heating.entities ?? {})]);
+    const named = [...Object.keys(details ?? {}), ...Object.keys(details?.changed ?? {}), details?.device ?? "", details?.role ?? ""].join(" ");
+    return /^(heating|water)_/.test(action) || Boolean(entity) && own.has(entity) || /boiler|heating/.test(named);
+  }
+
   updateAudit({ history, record }) {
     if (history) this.auditHistory = history;
     if (record) this.auditHistory = [record, ...(this.auditHistory ?? [])].slice(0, 1000);
     // Everything that is not a change of settings is activity: commands of the automation and by hand.
     const rows = (this.auditHistory ?? []).filter((item) =>
-      this.logFilter === "all" || (this.logFilter === "settings") === (item.origin === "settings"));
+      this.logFilter === "all" || (this.logFilter === "heating" ? this.aboutHeating(item) : (this.logFilter === "settings") === (item.origin === "settings")));
     this.logTable.hidden = !rows.length;
     this.report(this.logMessage, rows.length ? "" : "Zatím žádné záznamy.");
     this.logRows.replaceChildren(...rows.map((item) => {

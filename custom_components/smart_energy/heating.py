@@ -49,6 +49,14 @@ FIELDS = {
     "water_comfort": (("select",), "text", ("dhw_comfort1", "dhw_comfort", "dhw1_comfort1", "dhw1_comfort", "wwcomfort1", "wwcomfort")),
     "water_drop": (("number",), "°C", ("dhw_hyston", "dhw1_hyston", "wwhyston")),
     "water_flow": (("sensor",), "l/min", ("dhw_curflow", "dhw1_curflow", "wwcurflow")),
+    "water_recharging": (BINARY, "bool", ("dhw_recharging", "dhw1_recharging", "wwrecharging")),
+    "water_valve": (BINARY, "bool", ("dhw_3wayvalve", "dhw1_3wayvalve", "ww3wayvalve")),
+    "water_circulation": (BINARY, "bool", ("dhw_circ", "dhw1_circ", "wwcirc")),
+    "water_disinfecting": (BINARY, "bool", ("dhw_disinfecting", "dhw1_disinfecting", "wwdisinfecting")),
+    "water_low": (("number", "sensor"), "°C", ("dhw_seltemplow", "dhw1_seltemplow", "wwseltemplow")),
+    "water_max": (("number", "sensor"), "°C", ("dhw_maxtemp", "dhw1_maxtemp", "wwmaxtemp")),
+    "water_starts": (("sensor",), "", ("dhw_starts", "dhw1_starts", "wwstarts")),
+    "water_runtime": (("sensor",), "min", ("dhw_workm", "dhw1_workm", "wwworkm")),
     "exhaust": (("sensor",), "°C", ("exhausttemp",)),
     "starts": (("sensor",), "", ("burnstarts",)),
     "runtime": (("sensor",), "min", ("burnworkmin",)),
@@ -57,6 +65,10 @@ FIELDS = {
     "last_error": (("sensor",), "text", ("lastcode",)),
     "heat_energy": (("sensor",), "kWh", ("nrgheat",)),
     "water_energy": (("sensor",), "kWh", ("dhw_nrg", "dhw1_nrg", "wwnrg")),
+    # The maintenance planned in the boiler: off, by hours, by date or by hand.
+    "service_mode": (("select", "sensor"), "text", ("maintenance",)),
+    "service_date": (("text", "sensor", "date"), "text", ("maintenancedate",)),
+    "service_hours": (("number", "sensor"), "h", ("maintenancetime",)),
     # Never guessed: the house has its own meters.
     "gas_meter": (("sensor", "counter", "input_number"), "gas", ()),
     # A reed contact on the meter; HEM counts its pulses when there is no gas_meter.
@@ -388,6 +400,30 @@ def reading(value, unit, kind):
     if kind == "min":
         return number * {"h": 60, "s": 1 / 60}.get(unit, 1)
     return number
+
+
+SERVICE_MODES = ("off", "hours", "date", "manual")  # in the order EMS-ESP offers them, whatever the language
+SERVICE_NAMES = {"off": "off", "vyp": "off", "time": "hours", "čas": "hours", "date": "date", "datum": "date", "manual": "manual", "manuální": "manual"}
+
+
+def service_plan(mode, options, day, hours):
+    """The next maintenance as the boiler has it: {"due": date} or {"hours": number}, or None when it plans none."""
+    if options and len(options) == len(SERVICE_MODES) and mode in options:
+        kind = SERVICE_MODES[options.index(mode)]
+    else:
+        kind = SERVICE_NAMES.get(str(mode).lower()) if mode else "date"
+    if kind == "hours":
+        return {"hours": round(hours)} if hours else None
+    if kind != "date" or not day:
+        return None
+    for pattern in ("%d.%m.%Y", "%Y-%m-%d"):
+        try:
+            found = datetime.strptime(day.strip()[:10], pattern).date()
+        except ValueError:
+            continue
+        # A boiler nobody has set shows a year long gone.
+        return {"due": found.isoformat()} if found.year >= 2020 else None
+    return None
 
 
 def gas_factor(unit, kwh_per_m3):

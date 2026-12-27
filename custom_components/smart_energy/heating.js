@@ -29,12 +29,13 @@ const LABELS = {
   water_enabled:"Příprava teplé vody povolená", pump:"Oběhové čerpadlo", supply:"Výstup", target:"Požadovaný výstup",
   return:"Zpátečka", outdoor:"Venku", pressure:"Tlak vody", water_temperature:"Teplá voda", water_target:"Cíl teplé vody", water_set:"Teplota bojleru v kotli (řízení)", water_once:"Jednorázový ohřev (řízení)",
   water_comfort:"Komfort teplé vody (řízení)", water_drop:"Kdy začít ohřívat vodu (řízení)",
-  water_flow:"Průtok teplé vody", exhaust:"Spaliny", starts:"Starty hořáku", runtime:"Hořák celkem",
+  water_flow:"Průtok teplé vody", water_recharging:"Dohřívání bojleru", water_valve:"Trojcestný ventil na vodu", water_circulation:"Cirkulace teplé vody",
+  water_disinfecting:"Dezinfekce bojleru", water_low:"Snížená teplota vody", water_max:"Nejvyšší teplota vody", water_starts:"Počet ohřevů vody", water_runtime:"Ohřev vody celkem", exhaust:"Spaliny", starts:"Starty hořáku", runtime:"Hořák celkem",
   supply_limit:"Nejvyšší výstup v kotli", heating_enabled:"Vytápění povolené v kotli",
   service_code:"Provozní kód", service_number:"Číslo kódu", last_error:"Poslední hlášení", heat_energy:"Teplo do topení",
-  water_energy:"Teplo do vody", gas_meter:"Plynoměr", gas_pulse:"Jazýček na plynoměru", electricity_meter:"Elektroměr topení", power:"Příkon topení" };
+  water_energy:"Teplo do vody", service_mode:"Plán servisu v kotli", service_date:"Datum servisu", service_hours:"Servis po hodinách", gas_meter:"Plynoměr", gas_pulse:"Jazýček na plynoměru", electricity_meter:"Elektroměr topení", power:"Příkon topení" };
 const UNITS = { modulation:"%", supply:"°C", target:"°C", return:"°C", outdoor:"°C", pressure:"bar", water_temperature:"°C",
-  room:"°C", water_target:"°C", water_set:"°C", water_flow:"l/min", exhaust:"°C", power:"W" };
+  room:"°C", water_target:"°C", water_set:"°C", water_flow:"l/min", water_energy:"kWh", exhaust:"°C", power:"W" };
 const PRESET_NAMES = { home:"DOMA", sleep:"NOC", away:"PRYČ" };
 const CONTROL_DEFAULTS = { radiator:{ design:50, max_flow:60 }, both:{ design:45, max_flow:50 }, floor:{ design:35, max_flow:40 } };
 
@@ -80,7 +81,7 @@ function boilerStatus(data, off, heating, water) {
 
 function shown(field, value) {
   if (typeof value === "boolean") return value ? "Zapnuto" : "Vypnuto";
-  if (field === "runtime") return number(value / 60, 0) + " h";
+  if (field === "runtime" || field === "water_runtime") return number(value / 60, 0) + " h";
   return known(value) ? number(value) + (UNITS[field] ? " " + UNITS[field] : "") : String(value);
 }
 
@@ -529,6 +530,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             ${field("Nejvyšší tlak (bar, 0 = nehlídat)", amount("high_pressure", 0, 10, .1))}</div></details>
         <details class="fold"><summary>Údržba</summary>
           <p class="hint">Název, termín a po kolika měsících se opakuje (0 = jednou).</p>
+          <p class="heat-service"></p>
           <div class="heat-tasks"></div>
           <div class="buttons"><button type="button" class="action heat-task-add">Přidat údržbu</button></div></details>
         </div>
@@ -798,9 +800,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const meters = ["gas_meter", "gas_pulse"], electric = ["electricity_meter", "power"];
     // Only what this setup can have.
     const boiler = ["gas", "solid"].includes(settings.source), tank = settings.water === "tank";
+    // What the boiler reports about the water is shown even when the tank is not its own in the setup.
+    const water = Object.keys(fields).filter((key) => (key.startsWith("water_") || key === "hot_water") && !entities[key]);
     const spare = new Set([...takesPower(settings.source) ? [] : electric, ...boiler ? [] : ["exhaust"], ...settings.source === "district" ? ["burner", "modulation", "starts", "runtime"] : [],
-      ...tank ? [] : ["water_charging", "water_drop"],
-      ...tank || settings.water === "flow" ? [] : ["hot_water", "water_enabled", "water_temperature", "water_target", "water_set", "water_once", "water_comfort", "water_flow", "water_energy"]]);
+      ...tank ? [] : settings.water === "flow" ? water.filter((key) => ["water_charging", "water_recharging", "water_drop", "water_low"].includes(key)) : water]);
     const entries = Object.entries(fields).filter(([key]) => !spare.has(key) || settings.entities[key]);
     hosts[1].replaceChildren(...entries.filter(([key]) => meters.includes(key)).map(row));
     hosts[0].replaceChildren(...entries.filter(([key]) => !meters.includes(key)).map(row));
@@ -808,6 +811,9 @@ class SmartEnergyHeatingSettings extends HeatingPart {
   }
 
   showTasks() {
+    const plan = this.state.service_plan;
+    this.find(".heat-service").textContent = plan?.due ? `Servis podle kotle: ${czechDate(plan.due)}. Načteno z EMS, termín se mění v kotli.`
+      : plan?.hours ? `Servis podle kotle: po ${number(plan.hours, 0)} hodinách provozu. Načteno z EMS.` : "";
     this.find(".heat-tasks").replaceChildren(...this.state.settings.tasks.map((task, index) => {
       const input = (key, type, label) => {
         const element = make("input", { type, value:task[key], ariaLabel:label });
@@ -831,7 +837,7 @@ class SmartEnergyGasPrices extends HeatingPart {
     if (this.built) return;
     this.built = true;
     this.innerHTML = `<style>smart-energy-gas-prices { display:block; margin-top:16px; } smart-energy-gas-prices[hidden] { display:none; }</style>
-      <section class="price-part heat-gas" style="--part:#ff8a4c" aria-labelledby="price-gas" hidden>
+      <section class="price-part heat-gas" style="--part:#4fa8ff" aria-labelledby="price-gas" hidden>
       <h3 id="price-gas"><ha-icon icon="mdi:fire"></ha-icon>Plyn</h3>
       <p class="price-now heat-gas-now"></p><p class="hint heat-gas-note"></p>
       <details class="fold"><summary>Ceny podle faktury</summary>
@@ -1015,8 +1021,10 @@ class SmartEnergyHeatingDetail extends HeatingPart {
       gas ? cell(row.gas, this.data?.gas_unit ?? "m³", 1) : cell(row.kwh, "kWh"), cell(row.heat, "kWh"), cell(row.water, "kWh"),
       known(row.kc) ? "≈ " + money(row.kc) : "—"].map((textContent) => make("td", { textContent }))))));
     this.find(".heat-scroll").replaceChildren(months.length ? table : make("p", { className:"hint", textContent:"HEM začne počítat od zapnutí topení." }));
-    this.find(".heat-care").hidden = !settings.tasks.length;
-    this.find(".heat-care > div").replaceChildren(...settings.tasks.map((task) => {
+    const plan = this.state.service_plan;
+    this.find(".heat-care").hidden = !settings.tasks.length && !plan;
+    this.find(".heat-care > div").replaceChildren(...plan ? [make("div", { className:"heat-due" }, make("span", { textContent:"Servis podle kotle · "
+      + (plan.due ? czechDate(plan.due) : "po " + number(plan.hours, 0) + " h provozu") }))] : [], ...settings.tasks.map((task) => {
       const done = make("button", { type:"button", className:"action", textContent:"Hotovo" });
       done.addEventListener("click", async () => {
         done.disabled = true;
@@ -1238,7 +1246,7 @@ class SmartEnergyHeatingTank extends HeatingPart {
         <div class="heat-choice tank-comfort"><span>Režim</span><div></div></div>
         <label class="heat-choice tank-drop"><span>Začít ohřívat</span><span>při poklesu o <input class="tank-sun-kwh" type="number" min="1" max="20" step="1" data-drop> °C</span></label>
         <p class="hint tank-aim-note"></p>
-        <div class="table-wrap"><table class="tank-table"></table></div></div>
+        <div class="table-wrap"><table class="tank-table"></table></div><p class="hint tank-total"></p></div>
       <div class="heat-part tank-rules"><h3>Pravidla pro teplou vodu</h3>
         <label class="heat-week"><input type="checkbox" data-tank="enabled"> <span class="tank-ask"></span></label>
         <p class="hint tank-off"></p>
@@ -1339,7 +1347,7 @@ class SmartEnergyHeatingTank extends HeatingPart {
     };
     const set = state("water_set"), on = state("water_enabled"), once = state("water_once"), comfort = state("water_comfort"), drop = state("water_drop");
     const month = this.state?.months?.[0];
-    const key = JSON.stringify([set?.state, on?.state, once?.state, comfort?.state, drop?.state, tank?.enabled, this.wish, today, month]);
+    const key = JSON.stringify([set?.state, on?.state, once?.state, comfort?.state, drop?.state, tank?.enabled, this.wish, today, month, this.data?.water_starts, this.data?.water_runtime, this.data?.water_energy]);
     if (key === this.directDrawn) return;
     this.directDrawn = key;
     const ruled = tank?.enabled === true;
@@ -1382,6 +1390,10 @@ class SmartEnergyHeatingTank extends HeatingPart {
     if (drop && input !== active) input.value = Math.abs(Number(drop.state));
     this.find(".tank-aim-note").textContent = !set ? "Kotel nenabízí nastavení teploty vody." : ruled ? `Kotel má teď nastaveno ${number(Number(set.state), 0)} °C, teplotu určují společná pravidla.` : "Nastavuje se přímo v kotli přes EMS‑ESP.";
     const gas = this.data?.source === "gas", field = gas ? "gas_water" : "kwh_water", unit = gas ? this.data.gas_unit ?? "m³" : "kWh";
+    const { water_starts:starts, water_runtime:minutes, water_energy:heat } = this.data ?? {};
+    const each = starts > 0 ? [known(heat) && number(heat / starts, 1) + " kWh", known(minutes) && number(minutes / starts, 0) + " min"].filter(Boolean) : [];
+    const total = [known(starts) && "ohřevů " + number(starts, 0), known(minutes) && number(minutes / 60, 0) + " h", known(heat) && number(heat, 0) + " kWh"].filter(Boolean);
+    this.find(".tank-total").textContent = total.length ? "Celkem od začátku kotle: " + total.join(" · ") + (each.length ? ". Jeden ohřev průměrně " + each.join(" a ") + "." : ".") : "";
     const rows = [["Dnes", today], ...month ? [["Tento měsíc", month]] : []];
     this.find(".tank-table").replaceChildren(make("thead", {}, make("tr", {}, ...["Ohřev kotlem", "Teplo", gas ? "Plyn" : "Elektřina", "Cena"].map((textContent) => make("th", { textContent })))),
       make("tbody", {}, ...rows.map(([name, row]) => make("tr", {}, ...[name, number(row.water ?? 0) + " kWh", number(row[field] ?? 0, 2) + " " + unit,

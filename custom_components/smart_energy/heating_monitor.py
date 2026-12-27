@@ -14,7 +14,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, notify_targets
 from .costs import period_for
 from .heating import (FIELDS, METERS, MODE_FIELDS, HeatingCounters, clean, error_code, find_entities, gas_factor, gas_price, heat_price,
-                      imported, main_source_wins, mode, reading, water_cold)
+                      imported, main_source_wins, mode, reading, service_plan, water_cold)
 from .notify_out import send_notice
 from .tank_rules import TankRules
 from .thermostat import HeatingThermostat, from_sat
@@ -30,7 +30,8 @@ PULSE_SAVE_SECONDS = 60  # a lost pulse is lost for good
 OLD_DOMAIN = "ems_esp_boiler_monitor"
 EVENT = f"{DOMAIN}_heating_message"
 SHOWN = ("burner", "modulation", "heating", "hot_water", "pump", "supply", "target", "return", "outdoor", "pressure",
-         "water_temperature", "water_target", "water_flow", "exhaust", "starts", "runtime", "service_code",
+         "water_temperature", "water_target", "water_flow", "water_energy", "water_starts", "water_runtime", "water_recharging", "water_valve",
+         "water_circulation", "water_disinfecting", "exhaust", "starts", "runtime", "service_code",
          "service_number", "last_error", "power")
 
 
@@ -155,6 +156,13 @@ class HeatingMonitor:
             return None
         return reading(state.state, state.attributes.get("unit_of_measurement"), FIELDS[field][1])
 
+    def service(self):
+        """The maintenance planned in the boiler itself."""
+        entity = self.entities.get("service_mode")
+        state = self.hass.states.get(entity) if entity else None
+        options = list(state.attributes.get("options") or ()) if state is not None else ()
+        return service_plan(self._read("service_mode"), options, self._read("service_date"), self._read("service_hours"))
+
     def gas_period(self):
         return period_for(self.settings["gas"]["periods"], dt_util.now().date().isoformat())
 
@@ -251,6 +259,7 @@ class HeatingMonitor:
             "gas_unit": meter_unit,
             "gas_total": meter_value,
             "gas_counted": meter == "pulse",
+            "service_plan": self.service(),
             "show_unit": self.settings["show_unit"],
             "heat_price": self.heat_price(),
             "heat_price_nt": self.heat_price(True),
@@ -365,7 +374,9 @@ class HeatingMonitor:
             if status:
                 warnings.append(f"Tlak vody je {'nízký' if status == 'low' else 'vysoký'} ({text})")
         today = now.date().isoformat()
-        due = [task for task in self.settings["tasks"] if task["due"] <= today]
+        planned = (self.service() or {}).get("due")
+        due = [task for task in [*self.settings["tasks"], *([{"label": "servis podle kotle", "due": planned}] if planned else [])]
+               if task["due"] <= today]
         told = self.memory.get("tasks", [])
         for task in due:
             warnings.append(f"Údržba topení: {task['label']}")

@@ -679,6 +679,7 @@ async def _heating(entry):
         "suggestion": None if "heating" in entry.options else await heating.suggestion(),
         "fields": {key: {"domains": domains, "kind": kind} for key, (domains, kind, _names) in HEATING_FIELDS.items()},
         "entities": heating.entities,
+        "service_plan": heating.service(),
         "coil": entry.runtime_data.entities["boiler"],
         "has_boiler": entry.runtime_data.config["has_boiler"],
         "sat": heating.sat(),

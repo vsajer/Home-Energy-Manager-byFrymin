@@ -9,6 +9,10 @@
 - Opraveno: samostatný el. bojler se zapnutými pravidly v NT neohříval, když byl levnější plyn, a hlásil „Vodu levněji ohřívá topení“.
 - Tlačítko **Ohřát teď spirálou** zmizelo, stejně slouží **ON**. ON se zapnutými pravidly ohřívá na běžnou teplotu, ne na vyšší teplotu pro soláry. Text pod pravidly říká, co dělá právě zvolené tlačítko.
 - Nové tlačítko **KOTEL** (u čerpadla **TČ**) vedle ON, SOLAR, NT a OFF pro bojler, který ohřívá kotel i spirála. Když svítí, ohřívá vodu kotel podle pravidel pro teplou vodu. Když nesvítí, ohřívá spirála a kotel jen hlídá, aby voda nevychladla. Stejné pravidlo je i v Pravidlech ohřevu. **OFF** vypne oba zdroje.
+- Z EMS‑ESP se načítají další údaje teplé vody: počet a doba ohřevů, celkové teplo, dohřívání, trojcestný ventil, cirkulace, dezinfekce a teploty v kotli. V části **Teplá voda v kotli** je i průměr na jeden ohřev.
+- **Údržba** ukazuje termín servisu, který je nastavený přímo v kotli, a HEM na něj upozorní.
+- **Protokol** má filtr **Topení a bojler**.
+- Plyn má modrou barvu.
 
 ## 4.4.0
 
