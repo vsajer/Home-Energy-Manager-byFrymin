@@ -1,5 +1,16 @@
 # Změny
 
+## 5.0.0
+
+- **Teplota a vlhkost doma:** HEM je počítá vždy sám z TH zón, samostatná pole v Regulaci topení zmizela. Kdo měl vyplněnou jen Teplotu doma, dostane z ní při aktualizaci zónu „Doma“.
+- **Teplota a vlhkost venku:** berou se z vybraného počasí, nebo z vlastních čidel, která mají přednost. Při výpadku teploměru HEM po 6 hodinách přejde na počasí. Vlhkost venku je i na kartě topení.
+- **Řídit topení** je velký přepínač hned nahoře v Regulaci topení a jeho stav je vidět i na zavřené liště.
+- **Kotel** v části Teplá voda vypadá jako ostatní nastavení a má vlastní **Statistiku kotle** po měsících.
+- **Časová osa termostatů:** základní teplotu mimo úseky změníš přímo na ose, v Regulaci topení zůstala jen teplota pro režim PRYČ.
+- **Oprava:** na prázdné časové ose jde klepnutím přidat první úsek.
+
+Když jsou otevřená okna ve všech zónách, ze kterých se počítá teplota doma, topení se zastaví.
+
 ## 4.4.9
 
 - **Okno TH zóny a hlavice:** otevře se klepnutím na radiátor v kartě Topení. Ukazuje teplotu, vlhkost a okno každé zóny, u zón s hlavicemi i termostat (−, +, DOMA, OFF). Je v něm i časová osa, výběr čidel a hlavic.
