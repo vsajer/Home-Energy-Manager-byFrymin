@@ -15,6 +15,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .heating import CONDITIONS, PRESETS, clean_thermostat, reading, wanted
 from .heating_control import Pulse, Regulation, ahead, share
+from .room_heads import RoomHeads
 
 _LOGGER = logging.getLogger(__name__)
 SAT = "sat"
@@ -35,6 +36,7 @@ class HeatingThermostat:
         self.monitor = monitor
         self.regulation = Regulation()
         self.pulse = Pulse()
+        self.heads = RoomHeads(hass, entry, self)
         self._forecast, self._forecast_at, self._forecast_asked = [], None, None
         self.published = {"enabled": False}
         self.warnings = []
@@ -51,8 +53,17 @@ class HeatingThermostat:
         self._demand = False
         self._closed = False
 
-    def load(self, data):
+    def load(self, data, heads=None):
         self.regulation = Regulation(data)
+        self.heads.load(heads)
+
+    async def async_set_room(self, key, **changes):
+        """A change by hand on the thermostat of one room; it lasts until the program of the room moves on."""
+        self.heads.set(key, **changes)
+        self.controller.audit.record("settings", "heating_target", CLIMATE, details={
+            "room": key, **{name: value for name, value in changes.items() if value is not None}})
+        self.monitor.save_soon()
+        self.monitor.refresh()
 
     @property
     def control(self):
@@ -117,6 +128,9 @@ class HeatingThermostat:
         at, value = self._seen.get(entity, (None, None))
         return value if at is not None and now - at < seconds else None
 
+    def held(self, entity, now):
+        return self._held(entity, now, HOLD_SECONDS)
+
     def _home(self, now):
         """The temperature at home: the average of the rooms that drive the boiler, else the one thermometer."""
         zones = self.zones("sensor")
@@ -180,7 +194,10 @@ class HeatingThermostat:
 
     def zones(self, domain):
         """The rooms that drive the boiler: by a sensor in the common average, by a thermostat with a target of their own."""
-        return [zone for zone in self.control["zones"] if zone["drives"] and zone["temperature"].startswith(domain + ".")]
+        found = [zone for zone in self.control["zones"] if zone["drives"] and zone["temperature"].startswith(domain + ".")]
+        # A room with heads has a target of its own too, unless there is nothing else to tell how warm it is at home.
+        shared = [zone for zone in found if not self.heads.works(zone)]
+        return shared if shared or self.control["room"] else found
 
     def _open(self, entity):
         """The name of a window that counts as open: it is open for a while, or closed only since a while."""
@@ -210,7 +227,8 @@ class HeatingThermostat:
                 "id": zone["id"], "name": zone["name"] or measured and measured.attributes.get("friendly_name") or f"Místnost {index + 1}",
                 "temperature": self._temperature(zone["temperature"])[0] if zone["temperature"] else None,
                 "humidity": reading(state.state, state.attributes.get("unit_of_measurement"), "%") if state is not None else None,
-                "window": window(zone["window"])})
+                "window": window(zone["window"]),
+                **({"heating": self.heads.published[zone["id"]]} if zone["id"] in self.heads.published else {})})
         windows = [found for found in map(window, dict.fromkeys([*control["windows"], *(zone["window"] for zone in control["zones"])])) if found]
         if windows:
             result.append({"id": "*", "name": "celý dům", "temperature": None, "humidity": None,
@@ -252,6 +270,11 @@ class HeatingThermostat:
         except Exception:
             _LOGGER.exception("The heating thermostat failed")
             self.failed()
+        try:
+            self.heads.look(found, values is not None and self.controller.active)
+            self.warnings += self.heads.warnings
+        except Exception:
+            _LOGGER.exception("The heads of the rooms failed")
 
     @callback
     def failed(self):
@@ -318,6 +341,9 @@ class HeatingThermostat:
             temperature, target = (None, None) if self._open(zone["window"]) else self._temperature(entity)
             if temperature is not None and target is not None:
                 rooms.setdefault(entity, (temperature, target))
+        for key, (temperature, target, name) in self.heads.demands().items():
+            names[key] = name
+            rooms[key] = (temperature, target)
         window = self._window()
         water = found == "water" and not alone
         sun = self.hass.states.get("sun.sun")
@@ -430,6 +456,7 @@ class HeatingThermostat:
         if self._closed:
             return
         self._closed = True
+        await self.heads.close()
         if self._sent is not None:
             self._sent = None
             await self._write(self._entity, 0)

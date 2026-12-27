@@ -69,9 +69,11 @@ class House:
         hass.config_entries.async_entries = lambda domain: self.sat if domain == "sat" else []
         self.sent = []
 
-        async def call(domain, _service, data, blocking, return_response=False):
+        async def call(domain, service, data, blocking, return_response=False):
             if domain == "weather":
                 return {data["entity_id"]: {"forecast": self.forecast}}
+            if domain in ("climate", "homeassistant"):
+                return self.head(service, data)
             self.sent.append(data["value"])
             if self.refuse:
                 raise ValueError("no")

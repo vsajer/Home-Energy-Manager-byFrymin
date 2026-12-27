@@ -2,6 +2,7 @@
 
 ## 4.4.5
 
+- **Termostat v každé místnosti:** k teploměru přiřadíš hlavice na radiátorech a HEM drží teplotu podle času. Výstup je termohlavice Zigbee (ruční režim a zadaná teplota), PWM, nebo zapnuto a vypnuto. Kotel umí topit i jen kvůli jedné místnosti.
 - **Plyn v Cenách** má nově **Vyúčtování a zálohy** a **Spotřebu po měsících** jako elektřina. Aktuální stav bere vyúčtování samo z plynoměru.
 - **Cena plynu jde propsat do Energie** Home Assistantu stejně jako elektřina. HEM pro ni má nový senzor ceny za m³.
 - **Energie Home Assistantu** v Cenách ukazuje, že je propsáno a kolik Energie dnes spočítala. Hotové šedé tlačítko zmizelo a přibylo **Otevřít Energii**.

@@ -82,6 +82,22 @@ HEM z venkovní teploty a teploty doma počítá, jak teplou vodu má kotel pos�
 
 Podlahovku chraň i mechanicky (termostatický ventil, havarijní termostat). HEM ji nenahrazuje.
 
+### Termostat místnosti a hlavice na radiátorech
+
+Na kartě **Místnosti** může mít každá místnost vlastní termostat. Potřebuje samostatný teploměr v pokoji a jednu až čtyři hlavice.
+
+1. Vyber **Teplotu** místnosti a případně **Okno**.
+2. V části **Termostat a hlavice** zvol **Výstup**:
+   - **Termohlavice Zigbee** (`climate`): HEM ji přepne na ruční režim a posílá jí zadanou teplotu. Hlavice měří u horkého radiátoru víc, než je v pokoji, a HEM to vyrovnává. Povel posílá při změně aspoň o 0,5 °C a nejvýš jednou za 5 minut; změnu cíle a otevření okna hned.
+   - **PWM** (`switch`, `input_boolean`): relé je v každém cyklu zapnuté tak dlouho, kolik tepla je potřeba.
+   - **Binární**: relé zapne o 0,2 °C pod cílem a vypne o 0,1 °C nad ním.
+3. Vyber hlavice a nastav **Základní teplotu**. Tlačítkem **Přidat čas** přidáš jinou teplotu na část dne.
+4. Zaškrtni **Řídí kotel**, když má kotel topit i jen kvůli této místnosti. Do průměru teploty doma se pak nepočítá.
+
+Hlavice pracují, jen když kotel topí, a ještě 15 minut potom. Při otevřeném okně se zavřou, mráz pod 6 °C je zase otevře. Když vypadne teploměr, řídí se termohlavice vlastním čidlem a relé běží na 30 %. PRYČ sníží i teplotu místností. Relé musí ovládat pohon, který se otevírá pod napětím.
+
+Každá místnost s hlavicemi má v Home Assistantu termostat `climate.hem_…`. Ruční změna na něm platí do další změny času. Jiné automatizace, které hlavice nastavují, vypni; HEM na ně upozorní. Aspoň jeden radiátor nech bez hlavice, aby měla voda z kotle kudy téct.
+
 ### Plynoměr
 
 **Nastavení → Topení a bojler → Plynoměr**. Máš-li v Home Assistantu čidlo se stavem plynoměru, vyber ho. Jinak stačí jazýčkový kontakt na plynoměru jako `binary_sensor`:

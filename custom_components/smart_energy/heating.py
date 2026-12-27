@@ -183,6 +183,8 @@ def clean_tank(raw):
     return {"enabled": raw.get("enabled", False), "minimum": _number(raw.get("minimum", 40), 30, 50, "nejnižší teplota vody")}
 
 
+# How the heads on the radiators of a room are moved: on and off, in pulses, or as a valve that gets a setpoint.
+ZONE_OUTPUTS = {"": (), "switch": ("switch", "input_boolean"), "pwm": ("switch", "input_boolean"), "valve": ("climate",)}
 ZONE = {"temperature": ("sensor", "climate"), "humidity": ("sensor",), "window": ("binary_sensor",)}
 
 
@@ -196,13 +198,24 @@ def clean_zones(raw):
         zones = [{"temperature": entity, "drives": True} for entity in found]
     rows = _rows(zones, 30, "místnosti")
     # The rules of the appliances point at a room by its ID, so it may be renamed.
-    used, result = {str(item.get("id")) for item in rows if item.get("id")}, []
+    used, result, taken = {str(item.get("id")) for item in rows if item.get("id")}, [], set()
     for item in rows:
         own = _text(str(item.get("id") or ""), 20, "místnost") or next(str(n) for n in range(1, 100) if str(n) not in used)
         used.add(own)
         zone = {"id": own, "name": _text(item.get("name", ""), 60, "název místnosti"), "drives": item.get("drives", False)}
         if type(zone["drives"]) is not bool:
             raise ValueError("Neplatná volba: místnost řídí kotel.")
+        zone["output"] = _choice(item.get("output", ""), ZONE_OUTPUTS, "výstup místnosti")
+        heads = item.get("heads", [])
+        if not isinstance(heads, list) or len(heads) > 4:
+            raise ValueError("Neplatný seznam: hlavice.")
+        zone["heads"] = list(dict.fromkeys(_entity(head, ZONE_OUTPUTS[zone["output"]]) for head in heads)) if zone["output"] else []
+        if taken & set(zone["heads"]):
+            raise ValueError("Jedna hlavice nemůže být ve dvou místnostech.")
+        taken.update(zone["heads"])
+        zone["target"] = _number(item.get("target", 21), 5, 28, "teplota místnosti")
+        zone["period"] = _number(item.get("period", 20), 10, 60, "délka cyklu PWM")
+        zone["program"] = {"rows": clean_program(item.get("program"))["rows"]}
         result.append({**zone, **{key: _entity(item[key], domains) if item.get(key) else "" for key, domains in ZONE.items()}})
     return result
 
