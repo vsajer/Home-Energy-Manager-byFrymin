@@ -1502,8 +1502,8 @@ export function boilerPressed(data) {
   const night = allowed && data?.boiler_night === true;
   // The boiler of the heating is a choice of its own, but ON is the coil alone.
   const main = data?.boiler_main === true && forced !== "on";
-  return { on: forced === "on", solar, night, main,
-    off: !main && (forced === "off" || !forced && !solar && !night && !data?.boiler_rules && data?.boiler_solar != null) };
+  return { on: forced === "on", solar, night, main, "main-off": data?.boiler_main === false,
+    off: (forced === "off" || !forced && !solar && !night && !data?.boiler_rules && data?.boiler_solar != null) };
 }
 
 class SmartEnergyBoiler extends HTMLElement {

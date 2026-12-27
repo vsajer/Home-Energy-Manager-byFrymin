@@ -493,9 +493,6 @@ def device_rules(hass, connection, msg):
             controller = entry.runtime_data
             if controller.save_water_rules(msg["settings"], automatic="sentences" in difference) and difference:
                 controller.audit.record("settings", "rules_save", details={"device": "boiler", "changed": difference})
-            # OFF means that nothing heats the water, not even the main source.
-            if msg["settings"].get("override") == "off":
-                controller.set_boiler_main(False)
             connection.send_result(msg["id"], {"rules": entry.options.get("device_rules", {})})
             return
         saved[msg["device"]] = msg["settings"]

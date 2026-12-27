@@ -1621,8 +1621,7 @@ class SmartEnergyHeatingTank extends HeatingPart {
     const now = data?.tank?.enabled === true, before = this.seen;
     this.seen = now;
     if (before !== undefined && now !== before) this.refresh();
-    const dialog = this.closest("dialog");
-    if (dialog ? dialog.open : this.offsetParent) this.live();
+    if (this.offsetParent) this.live();
   }
 
   refresh() {
@@ -1663,7 +1662,7 @@ class SmartEnergyHeatingTank extends HeatingPart {
     const key = JSON.stringify([set?.state, on?.state, once?.state, comfort?.state, drop?.state, tank?.enabled, this.wish, today, month, this.data?.water_starts, this.data?.water_runtime, this.data?.water_energy]);
     if (key === this.directDrawn) return;
     this.directDrawn = key;
-    const ruled = tank?.enabled === true, inside = Boolean(this.closest("dialog"));
+    const ruled = tank?.enabled === true;
     const button = (text, run, pressed, label) => {
       const element = make("button", { type:"button", className:"action", textContent:text });
       if (pressed !== undefined) element.setAttribute("aria-pressed", String(pressed));
@@ -1685,13 +1684,13 @@ class SmartEnergyHeatingTank extends HeatingPart {
     };
     const active = this.getRootNode().activeElement, box = this.find(".tank-aim");
     const focused = [...box.querySelectorAll("button")].indexOf(active);
-    box.hidden = !set || ruled || !inside;
+    box.hidden = !set || ruled;
     if (!box.hidden) box.replaceChildren(button("−", step(-1), undefined, "Ubrat stupeň"), make("b", { textContent:number(aim, 0) + " °C" }), button("+", step(1), undefined, "Přidat stupeň"));
     if (focused >= 0) box.querySelectorAll("button")[focused]?.focus();
     const writable = on && entities.water_enabled.startsWith("switch.");
     const heatsOnce = once?.state === "on";
     const buttons = [writable && button(on.state === "on" ? "Ohřev vody ON" : "Ohřev vody OFF", () => this.write("water_enabled", "switch", on.state === "on" ? "turn_off" : "turn_on"), on.state === "on"),
-      once && !ruled && inside && button(heatsOnce ? "Zastavit jednorázový ohřev" : "Ohřát jednou", () => this.write("water_once", "switch", heatsOnce ? "turn_off" : "turn_on"), heatsOnce)].filter(Boolean);
+      once && !ruled && button(heatsOnce ? "Zastavit jednorázový ohřev" : "Ohřát jednou", () => this.write("water_once", "switch", heatsOnce ? "turn_off" : "turn_on"), heatsOnce)].filter(Boolean);
     this.find(".tank-switches").hidden = !buttons.length;
     this.find(".tank-switches").replaceChildren(...buttons);
     const options = comfort?.attributes.options ?? [];
@@ -1722,7 +1721,7 @@ class SmartEnergyHeatingTank extends HeatingPart {
     this.drawn = key;
     this.find(".tank-now").textContent = tank.enabled ? tank.text ?? "" : "";
     this.find(".tank-least").hidden = !tank.enabled;
-    box.hidden = !tank.enabled || !this.closest("dialog") || tank.state === "blocked";
+    box.hidden = !tank.enabled || tank.state === "blocked";
     const button = make("button", { type:"button", className:"action", textContent:tank.hand ? "Zastavit jednorázový ohřev" : "Ohřát jednou", disabled:!tank.ready });
     button.addEventListener("click", () => this.heat(!tank.hand));
     box.replaceChildren(button);
