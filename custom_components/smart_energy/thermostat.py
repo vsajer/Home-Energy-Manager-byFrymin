@@ -187,11 +187,11 @@ class HeatingThermostat:
             self.published = {**shown, "state": "waiting", "text": "Čekám na teploty."}
             return
         lost = room is None and outside is None
-        self._trouble("sensors", lost, "Chybí teplota v pokoji i venku, HEM přestal topit.")
-        self._trouble("room", room is None and not lost, "Chybí teplota v pokoji, HEM topí jen podle počasí.")
+        self._trouble("sensors", lost, "Chybí teplota doma i venku, HEM přestal topit.")
+        self._trouble("room", room is None and not lost, "Chybí teplota doma, HEM topí jen podle počasí.")
         self._trouble("outside", outside is None and not lost, "Chybí venkovní teplota, HEM počítá s 0 °C.")
         if reason is None and lost:
-            reason, withdraw = "Chybí teplota v pokoji i venku.", True
+            reason, withdraw = "Chybí teplota doma i venku.", True
         if reason is not None:
             self.regulation.rest(now, room)
             if withdraw:
@@ -243,7 +243,7 @@ class HeatingThermostat:
             return "Teplo teď není potřeba."
         if answer["cycling"] and not answer["setpoint"]:
             return "Malá potřeba tepla, kotel mezi zátopy odpočívá."
-        return "Malá potřeba tepla, kotel topí v delších zátopech." if answer["cycling"] else "Topí podle počasí a pokoje."
+        return "Malá potřeba tepla, kotel topí v delších zátopech." if answer["cycling"] else "Topí podle počasí a teploty doma."
 
     def _check(self, values, answer, now, water):
         limit = values["supply_limit"]

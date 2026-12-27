@@ -1602,7 +1602,7 @@ class SmartEnergyHeating extends HTMLElement {
         </div>
       </div>
       <dl class="stats"></dl>
-      <div class="charge-profiles thermostat" data-name="Pokoj" role="group" aria-label="Teplota v pokoji" hidden></div>
+      <div class="charge-profiles thermostat" data-name="Vytápění" role="group" aria-label="Vytápění" hidden></div>
       <div class="charge-profiles coil" data-name="Spirála" role="group" aria-label="Ovládání elektrické spirály v bojleru">
         <button type="button" class="card-button" aria-pressed="false" data-boiler="on" title="Spirála ohřívá hned">ON</button>
         <button type="button" class="card-button" aria-pressed="false" data-boiler="solar" title="Spirála ohřívá z přebytku FVE">SOLAR</button>

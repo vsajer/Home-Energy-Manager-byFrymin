@@ -252,7 +252,7 @@ def test_a_sensor_that_froze_is_not_trusted(house):
         house.set("sensor.outside", "0")
         house.set("sensor.supply", "40")
         house.run(60, step=60)
-    assert control(house)["room"] is None and "Chybí teplota v pokoji" in house.published["warnings"][0]
+    assert control(house)["room"] is None and "Chybí teplota doma" in house.published["warnings"][0]
 
 
 def test_after_a_start_the_thermostat_waits_for_the_sensors(house):

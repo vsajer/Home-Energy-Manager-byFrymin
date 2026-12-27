@@ -28,7 +28,7 @@ const PRESETS = [
   ["Elektrokotel + bojler", "electric", "tank", "radiator", false],
 ];
 const LABELS = {
-  room:"Pokoj",
+  room:"Teplota doma",
   burner:"Hořák", modulation:"Výkon hořáku", heating:"Vytápění", hot_water:"Ohřev vody", water_charging:"Nabíjení bojleru",
   water_enabled:"Příprava teplé vody povolená", pump:"Oběhové čerpadlo", supply:"Výstup", target:"Požadovaný výstup",
   return:"Zpátečka", outdoor:"Venku", pressure:"Tlak vody", water_temperature:"Teplá voda", water_target:"Cíl teplé vody",
@@ -47,7 +47,7 @@ export function thermostatButtons(control) {
   const call = (service, data = {}) => ({ service, data:{ entity_id:control.entity, ...data } });
   const step = (change) => call("set_temperature", { temperature:Math.max(5, Math.min(28, Math.round((control.target + change) * 2) / 2)), hvac_mode:"heat" });
   return { steps:[{ text:"−", label:"Ubrat půl stupně", ...step(-.5) }, { text:"+", label:"Přidat půl stupně", ...step(.5) }], modes:[
-    ...Object.entries(control.presets).map(([key, value]) => ({ text:PRESET_NAMES[key], label:`${number(value)} °C v pokoji`,
+    ...Object.entries(control.presets).map(([key, value]) => ({ text:PRESET_NAMES[key], label:`${number(value)} °C doma`,
       pressed:control.on && control.target === value, ...call("set_preset_mode", { preset_mode:key }) })),
     { text:"OFF", label:"Netopit, hlídat jen mráz", pressed:!control.on, ...call("set_hvac_mode", { hvac_mode:"off" }) },
   ] };
@@ -194,7 +194,7 @@ export function heatingFacts(data, shared, boiler = {}, tank = {}) {
   if (made.length) stats.push(["Teplo dnes", number(made.reduce((sum, value) => sum + value, 0)) + " kWh"]);
   const control = data.control?.enabled ? data.control : null;
   const tiles = [["Topení", off ? "—" : heating ? "Topí" : "Stojí", ran(today.heating_s)]];
-  if (control) tiles.unshift(["Pokoj", (known(control.room) ? number(control.room) : "—") + (control.on ? " → " + number(control.target) : "") + " °C",
+  if (control) tiles.unshift(["Teplota doma", (known(control.room) ? number(control.room) : "—") + (control.on ? " → " + number(control.target) : "") + " °C",
     control.on ? (control.state === "blocked" ? "HEM neřídí" : "řídí HEM") : "vypnuto"]);
   if (data.water === "tank") {
     tiles.push(["Teplá voda", waterNow === null ? "—" : Math.round(waterNow) + (known(data.water_target) && data.water_target > 0
@@ -316,12 +316,12 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <p class="hint heat-compare"></p>
         </details>
         <details class="fold heat-control"><summary>Regulace topení</summary>
-          <p class="hint">HEM podle počasí a teploty v pokoji sám počítá, jak teplou vodu má kotel posílat. Do kotle zapisuje jen tuto teplotu.
+          <p class="hint">HEM podle počasí a teploty doma sám počítá, jak teplou vodu má kotel posílat. Do kotle zapisuje jen tuto teplotu.
             Funguje jen se zapnutým Řízením HEM. Termostat na zdi, který kotel také řídí, by se s HEM přetahoval.</p>
           <p class="hint heat-control-now"></p>
           <div class="buttons"><button type="button" class="action heat-sat" hidden>Převzít nastavení ze SAT</button></div>
           <div class="form-grid">
-            ${field("Teplota v pokoji", '<input type="text" data-control="room" list="heat-list-room">')}
+            ${field("Teplota doma", '<input type="text" data-control="room" list="heat-list-room">')}
             ${field("Teplota venku nebo počasí", '<input type="text" data-control="outside" list="heat-list-outside">')}
             ${field("Teplota vody při −12 °C venku", '<input type="number" min="25" max="80" step="0.5" data-control="design">')}
             ${field("Nejvyšší teplota vody (°C)", '<input type="number" min="25" max="80" step="1" data-control="max_flow">')}
@@ -329,9 +329,9 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             ${field("NOC (°C)", '<input type="number" min="5" max="28" step="0.5" data-control="sleep">')}
             ${field("PRYČ (°C)", '<input type="number" min="5" max="28" step="0.5" data-control="away">')}
           </div>
-          <div class="heat-choice"><span>Další pokoje</span><div class="heat-rooms"></div></div>
+          <div class="heat-choice"><span>Další místnosti</span><div class="heat-rooms"></div></div>
           <div class="heat-choice"><span>Okna</span><div class="heat-windows"></div></div>
-          <p class="hint">Další pokoje jsou termostaty s vlastním cílem; kotel topí, když teplo potřebuje aspoň jeden. Otevřené okno topení po minutě zastaví.</p>
+          <p class="hint">Další místnosti jsou termostaty s vlastním cílem; kotel topí, když teplo potřebuje aspoň jedna. Otevřené okno topení po minutě zastaví.</p>
           <datalist id="heat-list-room"></datalist><datalist id="heat-list-outside"></datalist>
           <datalist id="heat-list-climates"></datalist><datalist id="heat-list-openings"></datalist>
           ${field("Řídit topení", '<input type="checkbox" data-control="enabled">')}
@@ -471,7 +471,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     }
     for (const [key, list, box] of [["rooms", "climates", ".heat-rooms"], ["windows", "openings", ".heat-windows"]]) {
       if (this.find(box).contains(typing) && typing.value) continue;
-      const add = make("input", { type:"text", placeholder:"přidat entitu", ariaLabel:key === "rooms" ? "Přidat pokoj" : "Přidat okno" });
+      const add = make("input", { type:"text", placeholder:"přidat entitu", ariaLabel:key === "rooms" ? "Přidat místnost" : "Přidat okno" });
       add.dataset.list = key;
       add.setAttribute("list", "heat-list-" + list);
       this.find(box).replaceChildren(...control[key].map((id) => {
@@ -744,7 +744,7 @@ class SmartEnergyHeatingDetail extends HeatingPart {
       return mark;
     }));
     const signed = (value) => Math.abs(value) < .05 ? "0 °C" : (value > 0 ? "+" : "") + number(value) + " °C";
-    const rows = [["Podle počasí", control.curve, (value) => number(value) + " °C"], ["Pokoj proti cíli", control.p, signed], ["Naučená oprava", control.i, signed],
+    const rows = [["Podle počasí", control.curve, (value) => number(value) + " °C"], ["Doma proti cíli", control.p, signed], ["Naučená oprava", control.i, signed],
       ["Tlumení", control.d, signed], ["Potřebná voda", control.request, (value) => number(value) + " °C"], ["Povel kotli", control.setpoint, (value) => value ? number(value) + " °C" : "netopit"],
       ["Podíl zátopu", control.duty, (value) => value + " %"]].filter(([, value]) => known(value));
     this.find(".heat-terms").replaceChildren(...rows.map(([name, value, text]) => make("div", {}, make("dt", { textContent:name }), make("dd", { textContent:text(value) }))));

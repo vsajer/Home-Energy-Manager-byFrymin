@@ -134,7 +134,7 @@ def clean_control(raw, emitter):
     for key, default in zip(PRESETS, (21, 19, 16)):
         result[key] = _number(raw.get(key, default), 5, 28, "teplota režimu")
     if result["enabled"] and not (result["room"] and result["outside"]):
-        raise ValueError("Nejdřív vyber teplotu v pokoji a venku.")
+        raise ValueError("Nejdřív vyber teplotu doma a venku.")
     return result
 
 

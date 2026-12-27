@@ -56,14 +56,14 @@ Na záložce **Topení** zapni **Zobrazit topení v HEM**. Kotel nebo čerpadlo 
 
 ![Regulace v detailu topení](images/topeni-regulace.jpg)
 
-HEM z venkovní teploty a teploty v pokoji počítá, jak teplou vodu má kotel posílat. Potřebuješ kotel s entitou `number` pro požadovanou teplotu vody (v EMS‑ESP `selflowtemp`), teplotu v pokoji a teplotu venku nebo počasí.
+HEM z venkovní teploty a teploty doma počítá, jak teplou vodu má kotel posílat. Potřebuješ kotel s entitou `number` pro požadovanou teplotu vody (v EMS‑ESP `selflowtemp`), teplotu doma (jedno čidlo nebo průměr) a teplotu venku nebo počasí.
 
-1. Používáš-li SAT, otevři **Regulace topení** a klepni na **Převzít nastavení ze SAT**. Pak SAT v **Nastavení → Zařízení a služby** zakaž. Dva regulátory by se o kotel přetahovaly, proto HEM do té doby neřídí.
-2. Vyber **Teplotu v pokoji** a **Teplotu venku nebo počasí**.
+1. Používáš-li SAT, otevři **Regulace topení** a klepni na **Převzít nastavení ze SAT**. Pak SAT v **Nastavení → Zařízení a služby** zakaž. Dva regulátory by se o kotel přetahovaly, proto HEM do té doby neřídí. SAT mění i nejvyšší teplotu topení v kotli (`heatingtemp`) a může ji nechat nízko, po jeho zakázání ji proto v kotli zkontroluj.
+2. Vyber **Teplotu doma** a **Teplotu venku nebo počasí**.
 3. Nastav **Teplotu vody při −12 °C venku**. Pro radiátory začni na 50 °C, pro podlahovku na 35 °C. Přesnou hodnotu ti HEM časem navrhne v detailu topení.
 4. Nastav **Nejvyšší teplotu vody**. U podlahovky se řiď tím, co dovolí podlaha.
-5. Podle potřeby přidej další pokoje s vlastním termostatem a okna.
-6. Zapni **Řídit topení** a **Řízení HEM**. První den kontroluj teplotu vody a pokoje.
+5. Podle potřeby přidej další místnosti s vlastním termostatem a okna.
+6. Zapni **Řídit topení** a **Řízení HEM**. První den kontroluj teplotu vody i doma.
 
 Podlahovku chraň i mechanicky (termostatický ventil, havarijní termostat). HEM ji nenahrazuje.
 

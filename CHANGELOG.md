@@ -1,5 +1,10 @@
 # Změny
 
+## Připravuje se
+
+- Na kartě Topení je místo „Pokoj“ srozumitelnější **Teplota doma** a řádek tlačítek se jmenuje **Vytápění**. Další pokoje jsou v nastavení **Další místnosti**.
+- Návod upozorňuje, že SAT může v kotli nechat nízkou nejvyšší teplotu topení.
+
 ## 4.1.0
 
 **Regulace topení**
