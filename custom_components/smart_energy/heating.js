@@ -277,11 +277,9 @@ export function heatingFacts(data, shared, boiler = {}, tank = {}) {
   } else if (data.water === "tank") {
     tiles.push(["Bojler", waterNow === null ? "—" : Math.round(waterNow) + (known(data.water_target) && data.water_target > 0
       ? " → " + Math.round(data.water_target) : "") + " °C",
-    // Two sources of heat in one tank, each with its own state and today's use.
-    ...shared ? [{ source:SOURCE_NAMES[data.source] ?? "Kotel", icon:gas ? "mdi:fire" : "mdi:heat-pump", state:water ? "ohřívá" : off ? "bez údajů" : "stojí", on:water }, chips(...spent("water")),
-      { source:"Spirála", icon:"mdi:heating-coil", state:coil ? "ohřívá" : "stojí", on:coil },
-      chips(["mdi:lightning-bolt", "Elektřina dnes", known(boiler.statistics?.today_kwh) && number(boiler.statistics.today_kwh, 2) + " kWh"],
-        ["mdi:clock-outline", "Doba dnes", ran(boiler.statistics?.today_s)], ["mdi:cash", "Cena dnes", known(boiler.cost_today) && money(boiler.cost_today)])]
+    // Two sources of heat in one tank, each with its own use of today.
+    ...shared ? [{ ...chips(...spent("water")), source:SOURCE_NAMES[data.source] ?? "Kotel" }, { source:"Spirála", ...chips(["mdi:lightning-bolt", "Elektřina dnes", known(boiler.statistics?.today_kwh) && number(boiler.statistics.today_kwh, 2) + " kWh"],
+        ["mdi:clock-outline", "Doba dnes", ran(boiler.statistics?.today_s)], ["mdi:cash", "Cena dnes", known(boiler.cost_today) && money(boiler.cost_today)]) }]
     : [water ? "ohřívá se" : off ? "" : "neohřívá se", chips(...spent("water"))]]);
   } else if (data.water === "flow") {
     tiles.push([waterName, off ? "—" : !water ? "Neteče" : known(data.water_flow) ? shown("water_flow", data.water_flow) : "Teče", "průtokem", chips(...spent("water"))]);

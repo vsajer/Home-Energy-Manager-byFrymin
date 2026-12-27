@@ -1663,14 +1663,11 @@ class SmartEnergyHeating extends HTMLElement {
       .card .stats dt { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; line-height:16px; }
       .card .stats dd { display:block; font-size:15px; line-height:19px; font-weight:700; min-height:0; }
       .stats small { display:block; line-height:15px; } .stats small:empty { display:none; }
-      .stats .source { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 6px; margin-top:5px; padding-top:4px; border-top:1px solid #6d94b544; }
-      .stats .source b { color:#eaf5ff; } .stats .source i { font-style:normal; } .stats .source[data-on] i { color:#ffb37a; font-weight:700; }
-      .stats .source b { display:flex; align-items:center; gap:4px; } .stats .source ha-icon { --mdc-icon-size:14px; color:#8fa9bd; }
-      .stats .source[data-on] ha-icon { color:#ffb37a; }
       /* The name stands beside the temperature and the figures of today two in a row. */
       .stats > div { display:grid; grid-template-columns:auto 1fr; column-gap:6px; align-content:start; align-items:baseline; }
       .stats > div > dd { margin:0; text-align:end; white-space:nowrap; } .stats > div > small { grid-column:1 / -1; }
-      .stats .chips { display:grid; grid-template-columns:repeat(auto-fill,minmax(64px,1fr)); gap:1px 4px; margin-top:3px; }
+      .stats .chips { display:grid; grid-template-columns:repeat(auto-fill,minmax(64px,1fr)); gap:1px 4px; }
+      .stats .chips + .chips:not(:empty) { margin-top:5px; padding-top:4px; border-top:1px solid #6d94b544; }
       .stats .chips span { display:flex; align-items:center; gap:3px; white-space:nowrap; line-height:16px; font-variant-numeric:tabular-nums; }
       .stats .chips ha-icon { flex:none; --mdc-icon-size:13px; color:#8fc3e8; }
       :host([panel-controls]) .stats [data-detail] { cursor:pointer; }
@@ -1748,25 +1745,22 @@ class SmartEnergyHeating extends HTMLElement {
     });
     const row = ([name, value, ...details]) => {
       const tile = document.createElement("div");
-      tile.append(Object.assign(document.createElement("dt"), { textContent:name }), Object.assign(document.createElement("dd"), { textContent:value }),
+      // The picture above tells the temperatures, so the figures of today stand alone; the name is left for a screen reader.
+      const heading = [Object.assign(document.createElement("dt"), { textContent:name }), Object.assign(document.createElement("dd"), { textContent:value })];
+      const alone = details.some((detail) => detail?.chips?.length);
+      if (alone) tile.setAttribute("aria-label", name + " " + value);
+      tile.append(...alone ? [] : heading,
         ...details.map((detail) => {
           const line = document.createElement("small");
           const icon = (name) => { const image = document.createElement("ha-icon"); image.setAttribute("icon", name); return image; };
           if (detail?.chips) {
             line.className = "chips";
             line.append(...detail.chips.flatMap(([name, title, value]) => {
-              const chip = Object.assign(document.createElement("span"), { title });
+              const chip = Object.assign(document.createElement("span"), { title:(detail.source ? detail.source + ": " : "") + title });
               chip.append(icon(name), value);
               return [chip, " "];
             }));
-          } else if (!detail?.source) line.textContent = detail || "";
-          else {
-            line.className = "source";
-            line.toggleAttribute("data-on", detail.on);
-            const source = document.createElement("b");
-            source.append(icon(detail.icon), detail.source);
-            line.append(source, " ", Object.assign(document.createElement("i"), { textContent:detail.state }));
-          }
+          } else line.textContent = detail || "";
           return line;
         }));
       return tile;
