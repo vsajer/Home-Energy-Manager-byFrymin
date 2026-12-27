@@ -486,7 +486,7 @@ const weekStyles = `.heat-window { display:grid; grid-template-columns:minmax(0,
           .heat-window input::-webkit-calendar-picker-indicator { display:none; } .heat-days { grid-column:1/-1; } }`;
 
 // How the heads of a room are moved; the key goes to the settings.
-const HEAD_OUTPUTS = [["", "Bez hlavic"], ["valve", "Termohlavice Zigbee"], ["pwm", "PWM (relé v cyklech)"], ["switch", "Binární (zapnuto / vypnuto)"]];
+const HEAD_OUTPUTS = [["", "Bez hlavic"], ["valve", "Chytrá hlavice"], ["pwm", "PWM (relé v cyklech)"], ["switch", "Binární (zapnuto / vypnuto)"]];
 const HEAD_NOTES = {
   valve:"HEM hlavici přepne na ruční režim a posílá jí zadanou teplotu. Počítá s tím, že hlavice měří u horkého radiátoru víc, než je v pokoji. Povel pošle nejvýš jednou za 5 minut, aby šetřil baterie. Otočíš-li hlavicí rukou, HEM ji zase přestaví.",
   pwm:"HEM relé v každém cyklu zapne na tak dlouho, kolik tepla TH zóna potřebuje. Hodí se pro termopohony, které se otevírají pod napětím.",
