@@ -1,5 +1,12 @@
 # Změny
 
+## Připravuje se
+
+- Schéma v kartě Solární systém: baterie je nakreslená jako tužkový článek s dílky podle nabití. Plynoměr stojí nad kotlem a kotel pod ním ukazuje výkon hořáku a teplotu vody.
+- Bojler je ve schématu před Autem, hned vedle kotle.
+- Tlačítka spirály ON, SOLAR, NT a OFF zmizela z karty Topení. Zvolený režim je malým písmem v bojleru a klepnutím na bojler se otevřou.
+- V rohu karty Topení je pohyblivé počasí z Home Assistantu (první entita `weather`) s venkovní teplotou. Klepnutím se otevře předpověď.
+
 ## 4.2.0
 
 **Karta Topení**

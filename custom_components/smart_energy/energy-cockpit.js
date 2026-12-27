@@ -1,5 +1,5 @@
 import { describeRule } from "./appliance-editor.js?v=4.2.0";
-import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, gasMeter } from "./heating.js?v=4.2.0";
+import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, gasMeter, weatherFacts, weatherScene, weatherStyles } from "./heating.js?v=4.2.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -198,13 +198,6 @@ function updateFields(root, values) {
   }
 }
 
-function batteryGlyph(soc, charging) {
-  if (!Number.isFinite(soc)) return "mdi:battery-unknown";
-  const level = Math.min(100, Math.max(0, Math.round(soc / 10) * 10));
-  if (charging) return "mdi:battery-charging" + (level === 100 ? "" : level === 0 ? "-outline" : "-" + level);
-  return "mdi:battery" + (level === 100 ? "" : level === 0 ? "-outline" : "-" + level);
-}
-
 const wire = (id, path) => `<g data-wire="${id}">
   <path class="track" d="${path}"/><path class="pulse" d="${path}"/></g>`;
 
@@ -228,10 +221,29 @@ class SmartEnergySolar extends HTMLElement {
         .news-track > span { display:block; } .news-track > span[aria-hidden] { display:none; } }
       .loads .node { top:88px; height:106px; align-content:start; }
       .loads .heater { --x:10%; }
-      .loads .gas-meter { width:58px; height:40px; margin-top:-6px; filter:drop-shadow(0 3px 3px #02070d); }
+      /* The gas meter stands above the boiler it feeds, beside the battery. */
+      .loads .gas { --x:10%; top:-12px; height:76px; white-space:nowrap; padding-block:0; z-index:1; }
+      .loads .gas-meter { display:block; width:58px; height:40px; filter:drop-shadow(0 3px 3px #02070d); }
+      .loads g[data-wire="gas"] { --flow:#ffb27a; }
+      .stage[data-gas] .battery { --x:28%; }
+      .stage[data-gas] .chip-battery { left:40%; }
+      .stage[data-gas] .battery-daily { flex-direction:column; align-items:center; }
+      /* A round cell lying on its side, filled by segments like the bar of the car. */
+      .cell { position:relative; display:grid; grid-template-columns:repeat(5,1fr); gap:2px; width:50px; height:25px; box-sizing:border-box;
+        margin:5px 4px 4px 0; padding:3px; border:1px solid #87a7ae; border-radius:6px 4px 4px 6px; --battery-color:#8de474;
+        background:linear-gradient(#3d5665,#0a1926 40%,#152c39); box-shadow:inset 0 1px 2px #cce5e566,0 3px 5px #02070dcc; }
+      .cell::after { content:""; position:absolute; left:100%; top:50%; translate:0 -50%; width:5px; height:11px;
+        background:linear-gradient(#e3edf0,#5c7c8a); border-radius:0 3px 3px 0; }
+      .cell[data-level="low"] { --battery-color:#ff726f; border-color:#ff9b82; }
+      .cell[data-level="medium"] { --battery-color:#ffc45e; }
+      .cell > span { overflow:hidden; border-radius:2px; background:#253845; }
+      .cell > span::before { content:""; display:block; height:100%; width:var(--segment-fill,0%);
+        background:linear-gradient(#ffffff70,transparent 50%,#0004),var(--battery-color); }
+      .cell ha-icon { position:absolute; inset:0; margin:auto; width:18px; height:18px; --mdc-icon-size:18px; color:#fff; filter:drop-shadow(0 0 2px #02070d); }
+      .cell ha-icon[hidden] { display:none; }
       .loads[data-five] .node { width:19.5%; padding-inline:1px; }
-      .loads .wallbox { --x:13%; }
-      .loads .boiler { --x:36.5%; }
+      .loads .boiler { --x:13%; }
+      .loads .wallbox { --x:36.5%; }
       .loads .monitored { --x:60%; }
       .loads .other { --x:84%; }
       .loads[data-grid] .circuit g { --flow:#ffd38b; }
@@ -441,7 +453,7 @@ class SmartEnergySolar extends HTMLElement {
         <span class="chip chip-grid" data-field="chip-grid"></span>
         <span class="chip chip-battery" data-field="chip-battery"></span>
         <span class="chip chip-house" data-field="chip-house"></span>
-        <div class="node battery">${gauge("battery", "mdi:battery-unknown")}
+        <div class="node battery"><span class="cell" aria-hidden="true">${"<span></span>".repeat(5)}<ha-icon icon="mdi:lightning-bolt" hidden></ha-icon></span>
           <span class="name">Baterie</span><strong data-field="soc"></strong><small data-field="battery"></small>
           <div class="battery-daily"><small title="Dnes do baterie" data-field="battery-plus"></small>
           <small title="Dnes z baterie" data-field="battery-minus"></small></div></div>
@@ -453,12 +465,15 @@ class SmartEnergySolar extends HTMLElement {
       <div class="loads">
         <svg class="circuit" viewBox="0 0 100 136" preserveAspectRatio="none" aria-hidden="true">
           ${wire("load-heater","M81 0 V38")}
-          ${wire("load-wallbox","M81 0 V22 Q81 28 75 28 H19 Q13 28 13 34 V38")}
-          ${wire("load-boiler","M81 0 V22 Q81 28 75 28 H42.5 Q36.5 28 36.5 34 V38")}
+          ${wire("gas","M10 18 V38")}
+          ${wire("load-boiler","M81 0 V22 Q81 28 75 28 H19 Q13 28 13 34 V38")}
+          ${wire("load-wallbox","M81 0 V22 Q81 28 75 28 H42.5 Q36.5 28 36.5 34 V38")}
           ${wire("load-monitored","M81 0 V22 Q81 28 75 28 H66 Q60 28 60 34 V38")}
           ${wire("load-other","M81 0 V22 Q81 28 82.5 29 Q84 31 84 34 V38")}
         </svg>
-        <div class="node heater" data-detail="heating" tabindex="0" role="button" hidden><span class="meter"></span>${gauge("heater", "mdi:water-boiler")}
+        <div class="node gas" data-detail="heating" tabindex="0" role="button" hidden><span class="meter"></span>
+          <strong data-field="gas"></strong><span class="name" data-field="gas-cost"></span></div>
+        <div class="node heater" data-detail="heating" tabindex="0" role="button" hidden>${gauge("heater", "mdi:water-boiler")}
           <strong data-field="heater"></strong><span class="name" data-field="heater-name"></span><small data-field="heater-today"></small><small data-field="heater-now"></small></div>
         <div class="node wallbox" data-detail="vehicle" tabindex="0" role="button">${gauge("wallbox", "mdi:ev-station")}
           <strong data-field="wallbox"></strong><span class="name">Auto</span><small data-field="wallbox-today"></small><small data-field="car"></small></div>
@@ -512,7 +527,7 @@ class SmartEnergySolar extends HTMLElement {
     this.five = five;
     const box = this.shadowRoot.querySelector(".loads");
     box.toggleAttribute("data-five", five);
-    const places = five ? { heater:10, wallbox:30, boiler:50, monitored:70, other:90 } : { wallbox:13, boiler:36.5, monitored:60, other:84 };
+    const places = five ? { heater:10, boiler:30, wallbox:50, monitored:70, other:90 } : { boiler:13, wallbox:36.5, monitored:60, other:84 };
     for (const [id, x] of Object.entries(places)) {
       box.querySelector("." + id).style.setProperty("--x", x + "%");
       const path = x < 80 ? `M81 0 V22 Q81 28 75 28 H${x + 6} Q${x} 28 ${x} 34 V38` : `M81 0 V22 Q81 28 ${(81 + x) / 2} 29 Q${x} 31 ${x} 34 V38`;
@@ -593,21 +608,35 @@ class SmartEnergySolar extends HTMLElement {
     this.placeLoads(heats);
     this.wires["load-heater"].style.display = heats && !burnsGas ? "" : "none";
     const heater = root.querySelector(".heater");
-    heater.querySelector(".dial").hidden = burnsGas;
-    heater.querySelector(".dial ha-icon").setAttribute("icon", heating?.source === "pump" ? "mdi:heat-pump" : "mdi:water-boiler");
-    if (burnsGas && this.meterDrawn !== heating.gas_total) {
+    heater.querySelector(".dial ha-icon").setAttribute("icon", burnsGas ? "mdi:fire" : heating?.source === "pump" ? "mdi:heat-pump" : "mdi:water-boiler");
+    // Gas: the meter above, the boiler with its burner below it.
+    const metersGas = burnsGas && Boolean(heating.entities?.gas_meter || heating.gas_counted);
+    const burning = burnsGas && (heating.burner ?? ["heating", "water"].includes(heating.mode));
+    const gas = root.querySelector(".gas");
+    gas.hidden = !metersGas;
+    root.querySelector(".stage").toggleAttribute("data-gas", metersGas);
+    const cellAt = metersGas ? 28 : 19;
+    for (const line of this.wires.battery.children) line.setAttribute("d", `M50 64 V66 Q50 70 44 70 H${cellAt + 7} Q${cellAt} 70 ${cellAt} 73 V74`);
+    this.wires.gas.style.display = metersGas ? "" : "none";
+    if (burning) this.wires.gas.dataset.direction = "forward";
+    else this.wires.gas.removeAttribute("data-direction");
+    if (metersGas && this.meterDrawn !== heating.gas_total) {
       this.meterDrawn = heating.gas_total;
-      heater.querySelector(".meter").innerHTML = gasMeter(heating.gas_total);
+      gas.querySelector(".meter").innerHTML = gasMeter(heating.gas_total);
     }
-    heater.querySelector(".meter").hidden = !burnsGas;
+    if (burnsGas) {
+      heater.dataset.tone = burning ? "alert" : "idle";
+      updateGauge(root, "heater", burning ? heating.modulation ?? 100 : 0, 100);
+    }
     const burnt = heating?.today ?? {};
     const gasShown = heating?.show_unit === "kwh" ? [burnt.gas_kwh, "kWh"] : [burnt.gas, heating?.gas_unit ?? "m³"];
     const amount = (value, digits) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value ?? 0);
     const spent = Number.isFinite(burnt.kc) ? amount(burnt.kc, burnt.kc < 10 ? 1 : 0) + " Kč" : "";
     const heaterFields = !heats ? {} : {
-      heater: burnsGas ? amount(gasShown[0], 2) + " " + gasShown[1] : power(heaterWatts),
-      "heater-name": burnsGas ? "Plyn" : SOURCE_NAMES[heating.source],
-      "heater-today": burnsGas ? spent : [amount(burnt.kwh, 1) + " kWh", spent].filter(Boolean).join(" · "),
+      gas: amount(gasShown[0], 2) + " " + gasShown[1], "gas-cost": spent ? "Plyn " + spent : "Plyn",
+      heater: !burnsGas ? power(heaterWatts) : Number.isFinite(heating.modulation) ? amount(heating.modulation, 0) + " %" : burning ? "Hoří" : "—",
+      "heater-name": SOURCE_NAMES[heating.source],
+      "heater-today": burnsGas ? (Number.isFinite(heating.supply) ? amount(heating.supply, 0) + " °C" : "") : [amount(burnt.kwh, 1) + " kWh", spent].filter(Boolean).join(" · "),
       "heater-now": { heating:"topí", water:"ohřívá vodu", idle:"stojí" }[heating.mode] ?? "",
     };
     root.querySelector(".loads").hidden = !loads.wallbox && !loads.boiler && !loads.monitored && !heats;
@@ -692,11 +721,14 @@ class SmartEnergySolar extends HTMLElement {
       unknown:"Alarm neověřený" }[data.inverter_alarm_status] ?? "";
     const alarmInfo = data.inverter_alarm_status === "normal" ? "" :
       data.inverter_warning || data.inverter_alarm_text || (data.inverter_alarm_code != null ? String(data.inverter_alarm_code) : "");
-    root.querySelector('[data-dial="battery"] ha-icon').setAttribute("icon", batteryGlyph(data.battery_soc, battery > 0));
+    const cell = root.querySelector(".cell"), soc = Number.isFinite(data.battery_soc) ? data.battery_soc : null;
+    cell.dataset.level = soc === null || soc > 40 ? "high" : soc <= 20 ? "low" : "medium";
+    cell.querySelectorAll("span").forEach((segment, index) =>
+      segment.style.setProperty("--segment-fill", Math.max(0, Math.min(100, ((soc ?? 0) - index * 20) * 5)) + "%"));
+    cell.querySelector("ha-icon").hidden = !(battery > 0);
     updateGauge(root, "pv", pv, data.pv_capacity_w);
     // Without a grid meter the bypass shows what the house takes from the grid.
     updateGauge(root, "grid", gridWatts ?? (fromGrid ? bypass : null), data.grid_capacity_w);
-    updateGauge(root, "battery", data.battery_soc, 100);
     updateGauge(root, "house", fromGrid ? null : eps, limit);
     root.querySelector(".card").toggleAttribute("data-warning", warning);
     inverter.querySelector(".inverter-status").title = data.inverter_status || alarmLabel;
@@ -1608,6 +1640,13 @@ class SmartEnergyHeating extends HTMLElement {
       .heating-card { min-height:0; }
       .picture { flex:1 0 auto; display:grid; align-items:center; }
       .picture .heat-scene { max-height:150px; }
+      ${weatherStyles}
+      /* The weather in the corner, above the radiators; the picture makes room for it. */
+      .weather { position:absolute; right:8px; top:6px; z-index:1; display:flex; align-items:center; gap:7px; padding:0; border:0; background:none;
+        color:#eaf5ff; font:inherit; text-align:left; cursor:pointer; border-radius:10px; }
+      .weather[hidden] { display:none; } .weather:focus-visible { outline:2px solid #94dbff; outline-offset:2px; }
+      .weather b { display:block; font-size:15px; line-height:18px; font-variant-numeric:tabular-nums; white-space:nowrap; } .weather small { display:block; line-height:13px; }
+      .weather:not([hidden]) + .picture { padding-top:34px; }
       .soc { display:grid; gap:8px; font-size:12px; color:#c1d9e8; padding:4px 5px 10px; }
       .soc-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
       .soc strong { color:#f0ffe7; }
@@ -1630,12 +1669,11 @@ class SmartEnergyHeating extends HTMLElement {
       .note { margin:0; color:#c1d9e8; font-size:11px; }
       .note[data-warning] { color:#ffc45e; font-weight:650; }
       .note:empty { display:none; }
-      .card .charge-profiles[hidden] { display:none; }
       .card .stats > div { padding:7px 10px; }
-      .charge-profiles::before { content:attr(data-name); align-self:center; font-size:11px; color:#b8cbdc; text-align:center; }
       @media (prefers-reduced-motion: reduce) { .power-track > span { transition:none; } }
       </style><section class="card heating-card" aria-label="Topení">
       <div class="garage" data-detail="heating" tabindex="0" role="button" aria-label="Topení, otevřít detail">
+        <button type="button" class="weather" hidden><span class="weather-sky"></span><span><b data-field="weather-now"></b><small data-field="weather-name"></small></span></button>
         <div class="picture"></div>
         <div class="soc">
           <div class="soc-heading"><span data-field="power-name"></span><strong data-field="power"></strong></div>
@@ -1645,18 +1683,10 @@ class SmartEnergyHeating extends HTMLElement {
         </div>
       </div>
       <dl class="stats"></dl>
-      <div class="charge-profiles coil" data-name="Spirála" role="group" aria-label="Ovládání elektrické spirály v bojleru">
-        <button type="button" class="card-button" aria-pressed="false" data-boiler="on" title="Spirála ohřívá hned">ON</button>
-        <button type="button" class="card-button" aria-pressed="false" data-boiler="solar" title="Spirála ohřívá z přebytku FVE">SOLAR</button>
-        <button type="button" class="card-button" aria-pressed="false" data-boiler="night" title="Spirála ohřívá v nízkém tarifu">NT</button>
-        <button type="button" class="card-button" aria-pressed="false" data-boiler="off" title="Spirála neohřívá">OFF</button>
-      </div>
       </section>`;
     bindCardDetail(this, "heating");
-    for (const button of this.shadowRoot.querySelectorAll("[data-boiler]")) {
-      button.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hem-boiler-mode",
-        { detail:button.dataset.boiler, bubbles:true, composed:true })));
-    }
+    this.shadowRoot.querySelector(".weather").addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-more-info",
+      { detail:{ entityId:this.weather }, bubbles:true, composed:true })));
   }
 
   // Rebuilt only when something in it has changed, so the animations run on.
@@ -1668,21 +1698,26 @@ class SmartEnergyHeating extends HTMLElement {
     build(this.shadowRoot.querySelector(selector));
   }
 
-  set readings({ ev, boiler, heating, chargeProfiles, states = {}, powerEntities = {} }) {
+  set readings({ ev, boiler, heating, states = {}, powerEntities = {} }) {
     const root = this.shadowRoot;
     const data = heating?.enabled ? heating : { source:"gas", water:"none", emitter:"radiator" };
     const shared = heatsTank(data, ev);
     const facts = heatingFacts(data, shared, boiler, states[powerEntities.thermostat]?.attributes);
-    for (const button of root.querySelectorAll("[data-boiler]")) {
-      button.disabled = !chargeProfiles?.available || Boolean(chargeProfiles.pending);
-      button.setAttribute("aria-pressed", String(boilerPressed(ev)[button.dataset.boiler]));
+    const sky = weatherFacts(states, heating?.enabled ? data.outdoor : null), corner = root.querySelector(".weather");
+    this.weather = sky?.entity;
+    corner.hidden = !sky;
+    if (sky) {
+      if (corner.title !== sky.title) { corner.title = sky.title; corner.setAttribute("aria-label", "Počasí: " + sky.title); }
+      this.draw(".weather-sky", [sky.kind, sky.night], (box) => { box.innerHTML = weatherScene(sky.kind, sky.night); });
     }
-    root.querySelector(".coil").hidden = !shared;
+    // The small text in the tank says what the coil may do; a click on the tank opens its buttons.
+    const pressed = boilerPressed(ev);
+    facts.live.coilAim = !shared ? null : pressed.on ? "ON" : pressed.solar && pressed.night ? "SOL+NT" : pressed.solar ? "SOLAR" : pressed.night ? "NT" : pressed.off ? "OFF" : null;
     const setup = { source:data.source, water:data.water, emitter:data.emitter, coil:data.coil };
     this.draw(".picture", [setup, facts.live], (box) => {
-      const focused = box.contains(root.activeElement);
+      const focused = box.contains(root.activeElement) && root.activeElement.dataset.detail;
       box.innerHTML = heatingScene(setup, facts.live);
-      if (focused) box.querySelector("[data-detail]")?.focus();
+      if (focused) box.querySelector(`[data-detail="${focused}"]`)?.focus();
     });
     const row = ([name, value, ...details]) => {
       const tile = document.createElement("div");
@@ -1712,7 +1747,7 @@ class SmartEnergyHeating extends HTMLElement {
       : data.coil_waits && shared && ev?.boiler_night === true ? "Vodu levněji ohřívá " + (data.source === "pump" ? "čerpadlo" : "kotel") + ", spirála v NT čeká." : "";
     if (note.textContent !== text) note.textContent = text;
     note.toggleAttribute("data-warning", Boolean(warning));
-    updateFields(root, { "power-name":facts.powerName, power:facts.powerText });
+    updateFields(root, { "power-name":facts.powerName, power:facts.powerText, "weather-now":sky?.degrees, "weather-name":sky?.name });
   }
 }
 

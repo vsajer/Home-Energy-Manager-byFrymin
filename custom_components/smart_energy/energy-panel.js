@@ -346,6 +346,8 @@ const layout = `
     .position-row { display:grid; grid-template-columns:minmax(90px,max-content) 1fr; align-items:center; gap:10px; }
     .position-row > span { font-size:13px; }
     .position-row .position-choice { margin-top:8px; }
+    .boiler-now { display:grid; gap:2px; margin:12px 0 0; text-align:center; color:#b8cbdc; font-size:13px; }
+    .boiler-now b { font-size:34px; line-height:1.15; color:#f1f7fd; font-variant-numeric:tabular-nums; }
     .detail-modes, .position-choice { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px; margin-top:12px; padding:4px; border-radius:14px;
       border:1px solid #456581; background:#0b1b2bcc; box-shadow:inset 0 2px 6px #02070d99; }
     .detail-modes button, .position-choice button { min-height:40px; border:1px solid #55748d; border-radius:10px; font-weight:700; background:#1b344c;
@@ -503,15 +505,16 @@ const layout = `
     <dialog class="detail-dialog" data-detail="boiler" aria-labelledby="boiler-detail-title">
       <section class="card" id="boiler">
         <div class="panel-heading"><ha-icon icon="mdi:water-boiler"></ha-icon><h2 id="boiler-detail-title">Bojler</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
+        <p class="boiler-now"><b data-field="boiler_temp"></b><span data-field="boiler_aim"></span></p>
+        <div class="detail-modes" data-modes="boiler" role="group" aria-label="Ovládání bojleru">
+          <button type="button" data-value="on">ON</button><button type="button" data-value="solar">SOLAR</button><button type="button" data-value="night">NT</button><button type="button" data-value="off">OFF</button>
+        </div>
         <dl>
           <div><dt>Režim termostatu</dt><dd data-field="boiler_mode"></dd></div>
           <div><dt>Stav ohřevu</dt><dd data-field="boiler_action"></dd></div>
           <div><dt>Preset termostatu</dt><dd data-field="boiler_preset"></dd></div>
           <div><dt>Poslední ohřev</dt><dd data-field="boiler_last"></dd></div>
         </dl>
-        <div class="detail-modes" data-modes="boiler" role="group" aria-label="Ovládání bojleru">
-          <button type="button" data-value="on">ON</button><button type="button" data-value="solar">SOLAR</button><button type="button" data-value="night">NT</button><button type="button" data-value="off">OFF</button>
-        </div>
         <div class="detail-rules" data-rules="boiler"><h3>Pravidla ohřevu</h3><ol></ol></div>
         <p class="hint" data-field="boiler_reason"></p><p class="error" data-field="boiler_error" hidden></p>
         <div class="device-controls">
@@ -2586,6 +2589,9 @@ class SmartEnergyPanel extends HTMLElement {
         quantity(ev.target_current_a, "A")].join(" / "),
       ev_reason: ev.reason ?? "",
       ev_error: ev.last_error ?? "",
+      boiler_temp: quantity(boilerEntity?.attributes?.current_temperature ?? boiler.current_temperature, "°C"),
+      boiler_aim: (boilerEntity?.attributes?.temperature ?? boiler.target_temperature) == null ? ""
+        : "termostat drží " + quantity(boilerEntity?.attributes?.temperature ?? boiler.target_temperature, "°C"),
       boiler_mode: stateLabel(boilerEntity?.state, boilerModes),
       boiler_action: boilerEntity?.state === "off" ? boilerActionLabels.off :
         stateLabel(boilerEntity?.attributes?.hvac_action, boilerActionLabels),

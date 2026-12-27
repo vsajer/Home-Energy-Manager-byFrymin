@@ -144,12 +144,14 @@ export function heatingScene(setup, live = {}) {
       ${live.aim ? `<g transform="translate(0 -3)">` : "<g>"}<rect x="18" y="50" width="68" height="40" rx="8" fill="#101c2a" stroke="#5c7890"/>${inside}</g>
       ${aim(89)}<rect class="led" x="${live.aim ? 64 : 43}" y="${live.aim ? 23 : 96}" width="${live.aim ? 4 : 18}" height="4" rx="2"/></g>`;
   };
-  const tank = () => `<g class="${on(live.coil)}">
+  const tank = () => `<g class="${on(live.coil)}" ${live.coilAim ? `data-detail="boiler" tabindex="0" role="button" aria-label="Bojler, elektrická spirála: ${live.coilAim}"` : ""}>
     <path d="M166 118v7m32-7v7" stroke="#7193ab" stroke-width="6" stroke-linecap="round"/>
     <rect x="150" y="13" width="64" height="106" rx="25" fill="${paint("steel")}" stroke="#dcebf4"/>
     <rect x="160" y="33" width="44" height="68" rx="11" fill="${paint("water")}" stroke="#445a73" stroke-width="2"/>
     <rect x="163" y="50" width="38" height="19" rx="6" fill="#101c2acc"/>
     <text class="screen" x="182" y="64" text-anchor="middle">${degrees(live.tank)}</text>
+    ${live.coilAim ? `<rect class="aim-box" x="160" y="99" width="44" height="14" rx="5" fill="#101c2a" stroke="#5c7890"/>
+      <text class="aim" x="182" y="109.5" text-anchor="middle">${live.coilAim}</text>` : ""}
     ${setup.coil ? `<path class="heater" d="M167 87q4-9 7 0t7 0 7 0 8 0" stroke-width="3.5"/>
       <circle class="bolt" cx="214" cy="93" r="11" stroke-width="1.5"/><path d="M216 85l-7 9h5l-2 8 7-10h-5z"/>
       ${live.coil && known(live.watts) ? `<text class="watts" x="229" y="97">${number(live.watts / 1000)} kW</text>` : ""}` : ""}</g>`;
@@ -177,7 +179,7 @@ export function heatingScene(setup, live = {}) {
     ? pipe(`M${edge} 78H${setup.water === "tank" ? 150 : 160}`, live.water)
       + pipe(`M54 ${bottom}V128q0 9 9 9H${radiators ? 299 : 297}q9 0 9-9V${radiators ? 116 : 122}`, live.heating)
     : pipe(radiators ? `M${edge} 84H222` : `M${edge - 4} 96H226`, live.heating);
-  return `<svg class="heat-scene" viewBox="0 0 360 146" ${live.aim ? 'role="group" aria-label="Topení"' : 'aria-hidden="true"'}><defs>
+  return `<svg class="heat-scene" viewBox="0 0 360 146" ${live.aim || live.coilAim ? 'role="group" aria-label="Topení"' : 'aria-hidden="true"'}><defs>
       <linearGradient id="${id}steel" x2="1" y2="1"><stop stop-color="#f2f7fa"/><stop offset=".45" stop-color="#c3d2dd"/><stop offset="1" stop-color="#7f97ab"/></linearGradient>
       <linearGradient id="${id}warm" x2="0" y2="1"><stop stop-color="#ffc48a"/><stop offset="1" stop-color="#e8763a"/></linearGradient>
       <linearGradient id="${id}fire" y1="1" x2="0" y2="0"><stop stop-color="#1e5bff"/><stop offset=".55" stop-color="#4fb4ff"/><stop offset="1" stop-color="#d9f6ff"/></linearGradient>
@@ -231,6 +233,71 @@ export function heatingFacts(data, shared, boiler = {}, tank = {}) {
     powerText: known(data.modulation) ? number(data.modulation, 0) + " %" : typeof data.burner === "boolean" ? shown("burner", data.burner) : "—",
     live: { heating, water, coil, aim:aimText(control), burning:typeof data.burner === "boolean" ? data.burner : undefined, supply:data.supply,
       tank:waterNow, watts:boiler.boiler_w, fault:off } };
+}
+
+const WEATHER = { "clear-night":"Jasno", sunny:"Slunečno", partlycloudy:"Polojasno", cloudy:"Zataženo", fog:"Mlha", rainy:"Déšť",
+  pouring:"Liják", snowy:"Sněží", "snowy-rainy":"Déšť se sněhem", hail:"Kroupy", lightning:"Bouřka", "lightning-rainy":"Bouřka s deštěm",
+  windy:"Větrno", "windy-variant":"Větrno", exceptional:"Výstraha" };
+
+export const weatherStyles = `
+  .sky { display:block; width:58px; height:42px; overflow:visible; filter:drop-shadow(0 2px 3px #02070d99); }
+  .sky .rays { transform-origin:var(--sun); animation:sky-turn 24s linear infinite; }
+  .sky .cloud { animation:sky-drift 7s ease-in-out infinite alternate; } .sky .back { animation:sky-drift 11s ease-in-out infinite alternate-reverse; }
+  .sky .drop { animation:sky-fall var(--fall,1s) linear infinite; animation-delay:var(--wait); opacity:0; }
+  .sky .flake { --fall:2.6s; }
+  .sky .star { animation:sky-twinkle 2.4s ease-in-out infinite alternate; animation-delay:var(--wait); }
+  .sky .bolt-light { animation:sky-flash 3.6s linear infinite; }
+  .sky .gust { stroke-dasharray:26 12; animation:sky-gust 2.2s linear infinite; animation-delay:var(--wait); }
+  .sky .mist { animation:sky-drift 5s ease-in-out infinite alternate; animation-delay:var(--wait); }
+  @keyframes sky-turn { to { transform:rotate(360deg); } }
+  @keyframes sky-drift { from { transform:translateX(-3px); } to { transform:translateX(3px); } }
+  @keyframes sky-fall { 0% { transform:translate(2px,-4px); opacity:0; } 25%,70% { opacity:1; } 100% { transform:translate(-2px,11px); opacity:0; } }
+  @keyframes sky-twinkle { from { opacity:.25; } to { opacity:1; } }
+  @keyframes sky-flash { 0%,58%,66%,100% { opacity:.15; } 60%,64%,70% { opacity:1; } }
+  @keyframes sky-gust { to { stroke-dashoffset:-38; } }
+  @media (prefers-reduced-motion: reduce) { .sky * { animation:none !important; } .sky .drop { opacity:1; } }`;
+
+// The weather in Home Assistant drawn as a small moving picture; null when there is none.
+export function weatherFacts(states, outdoor) {
+  const found = Object.keys(states).filter((id) => id.startsWith("weather.")).sort().map((id) => states[id]).find((state) => state.state in WEATHER);
+  if (!found) return null;
+  const { temperature, temperature_unit: unit = "°C", humidity, wind_speed: wind, wind_speed_unit: speed = "km/h" } = found.attributes;
+  const degrees = known(outdoor) ? number(outdoor) + " °C" : known(temperature) ? number(temperature) + " " + unit : "";
+  const name = WEATHER[found.state];
+  return { entity:found.entity_id, kind:found.state, night:states["sun.sun"]?.state === "below_horizon", degrees, name,
+    title:[name, degrees, known(wind) && "vítr " + number(wind, 0) + " " + speed, known(humidity) && "vlhkost " + number(humidity, 0) + " %"].filter(Boolean).join(" · ") };
+}
+
+export function weatherScene(kind, night) {
+  const id = "sky" + (++scenes);
+  const wet = { rainy:3, pouring:6, "lightning-rainy":4, "snowy-rainy":2 }[kind] ?? 0, white = { snowy:5, "snowy-rainy":3, hail:5 }[kind] ?? 0;
+  const alone = kind === "sunny" || kind === "clear-night", behind = kind === "partlycloudy";
+  const [x, y, r] = alone ? [32, 22, 10] : [22, 15, 8];
+  const dark = kind === "clear-night" || night;
+  const sun = `<g style="--sun:${x}px ${y}px"><g class="rays" stroke="#ffd35c" stroke-width="2.2" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315].map((angle) =>
+    `<path transform="rotate(${angle} ${x} ${y})" d="M${x} ${y - r - 4}v-4"/>`).join("")}</g><circle cx="${x}" cy="${y}" r="${r}" fill="url(#${id}sun)"/></g>`;
+  const moon = `<path d="M${x + 4} ${y - r}a${r} ${r} 0 1 0 ${r - 2} ${r + 5}a${r - 1} ${r - 1} 0 0 1 ${2 - r} ${-r - 5}z" fill="#ffeeb8"/>${[[10, 8], [50, 9], [46, 30], [14, 32]].map(([a, b], index) =>
+    `<circle class="star" style="--wait:-${index * .7}s" cx="${a}" cy="${b}" r="1.4" fill="#fff"/>`).join("")}`;
+  const cloud = (className, move, fill) => `<g transform="${move}"><path class="${className}" fill="${fill}" d="M18 32a8 8 0 0 1 0-16 11 11 0 0 1 21-3 9.5 9.5 0 0 1 6 19z"/></g>`;
+  const windy = kind.startsWith("windy"), stormy = kind.startsWith("lightning");
+  const drops = Array.from({ length:wet + white }, (_, index) => {
+    const at = 17 + index * 29 / Math.max(1, wet + white - 1), wait = `--wait:-${(index * .37 % 1 * (index < wet ? 1 : 2.6)).toFixed(2)}s`;
+    return index < wet && !(white && index % 2) ? `<path class="drop" style="${wait}" d="M${at.toFixed(1)} 32l-2 6" stroke="#6cc8ff" stroke-width="2.2" stroke-linecap="round"/>`
+      : `<circle class="drop ${kind === "hail" ? "" : "flake"}" style="${wait}" cx="${at.toFixed(1)}" cy="34" r="${kind === "hail" ? 1.9 : 2.2}" fill="#fff"/>`;
+  }).join("");
+  const body = alone ? (dark ? moon : sun)
+    : kind === "fog" ? cloud("cloud", "translate(1 -6)", `url(#${id}cloud)`) + [30, 35, 40].map((line, index) =>
+      `<path class="mist" style="--wait:-${index * 1.7}s" d="M${12 + index * 3} ${line}h32" stroke="#c9d8e2" stroke-width="2.6" stroke-linecap="round"/>`).join("")
+    : windy ? cloud("cloud", "translate(4 -6)", `url(#${id}cloud)`) + ["M6 31h34q6 0 6-4t-5-3", "M12 36h38", "M8 41h26"].map((path, index) =>
+      `<path class="gust" style="--wait:-${index * .6}s" d="${path}" fill="none" stroke="#a9dcff" stroke-width="2.2" stroke-linecap="round"/>`).join("")
+    : (behind ? (dark ? moon : sun) : cloud("back", "translate(17 -4) scale(.8)", "#7f97ab"))
+      + drops + cloud("cloud", behind ? "translate(4 5)" : wet || white || stormy ? "translate(0 -2)" : "translate(0 4)", `url(#${id}${wet || stormy ? "rain" : "cloud"})`)
+      + (stormy ? '<path class="bolt-light" d="M33 24l-8 11h6l-3 9 10-13h-6l4-7z" fill="#ffe14d"/>' : "")
+      + (kind === "exceptional" ? '<path d="M32 16v10m0 4v1" stroke="#ff8a3d" stroke-width="3.5" stroke-linecap="round"/>' : "");
+  return `<svg class="sky" viewBox="0 0 64 46" aria-hidden="true"><defs>
+    <radialGradient id="${id}sun"><stop stop-color="#fff3b0"/><stop offset="1" stop-color="#ffb52e"/></radialGradient>
+    <linearGradient id="${id}cloud" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#a9bccb"/></linearGradient>
+    <linearGradient id="${id}rain" x2="0" y2="1"><stop stop-color="#c3d2dd"/><stop offset="1" stop-color="#637c91"/></linearGradient></defs>${body}</svg>`;
 }
 
 // A small gas meter with its number wheels and a hand.
