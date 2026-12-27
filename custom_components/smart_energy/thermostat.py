@@ -153,9 +153,9 @@ class HeatingThermostat:
         return self._held(entity, now, HOLD_SECONDS)
 
     def _home(self, now):
-        """The temperature at home: the average of the rooms that drive the boiler, else the one thermometer."""
+        """The temperature at home: the average of the zones that drive the boiler, else the thermostat chosen before there were zones."""
         zones = self.zones("sensor")
-        # A room that is being aired says nothing about the house; with all of them aired the one thermometer decides.
+        # A room that is being aired says nothing about the house; with all of them aired the last word is theirs.
         zones = [zone for zone in zones if not self._open(zone["window"])] or ([] if self.control["room"] else zones)
         found = [self._held(entity, now, HOLD_SECONDS)
                  for entity in dict.fromkeys(zone["temperature"] for zone in zones) or [self.control["room"]]]
@@ -163,9 +163,9 @@ class HeatingThermostat:
         return round(sum(found) / len(found), 2) if found else None
 
     def _humidity(self):
-        """The humidity at home: the chosen sensor, else the average of the rooms."""
-        control, found = self.monitor.settings["control"], []
-        for entity in [control["humidity"]] if control["humidity"] else dict.fromkeys(zone["humidity"] for zone in control["zones"]):
+        """The humidity at home: the average of the zones."""
+        found = []
+        for entity in dict.fromkeys(zone["humidity"] for zone in self.monitor.settings["control"]["zones"]):
             state = self.hass.states.get(entity) if entity else None
             value = reading(state.state, state.attributes.get("unit_of_measurement"), "%") if state is not None else None
             if value is not None:

@@ -214,21 +214,18 @@ def test_rooms_drive_the_boiler_only_when_chosen(house):
     zones = [{"name": "Kuchyň", "temperature": "sensor.kitchen", "window": "binary_sensor.kitchen_window", "drives": True},
              {"temperature": "sensor.hall", "drives": True}, {"temperature": "sensor.kids"}, {"name": "Půda", "drives": True}]
     regulated(house, zones=zones).run(120)
-    # The main thermometer (20 °C) steps back for the average of the chosen rooms.
+    # The older field (20 °C) steps back for the average of the chosen rooms.
     assert control(house)["room"] == 20 and house.monitor.entities.get("room") is None
     house.set("binary_sensor.kitchen_window", "on")
     house.run(120)
     # An aired room is left out and the heating goes on.
     assert control(house)["room"] == 18 and control(house)["state"] == "heating"
-    house.monitor.settings["control"]["zones"][1]["window"] = "binary_sensor.kitchen_window"
-    house.set("sensor.room", "19.5")
-    house.run(60)
-    # With every room aired the main thermometer decides; only a window chosen to block the boiler stops it.
-    assert control(house)["room"] == 19.5 and control(house)["state"] == "heating"
     house.monitor.settings["control"]["zones"][1]["window_boiler"] = True
+    house.monitor.settings["control"]["zones"][1]["window"] = "binary_sensor.kitchen_window"
     house.run(60)
+    # A window chosen to block the boiler stops it, and so do all the averaged rooms aired at once.
     assert control(house)["text"].startswith("Otevřené okno") and control(house)["state"] == "idle"
-    house.monitor.settings["control"].update(room="", zones=[{**zone, "window_boiler": False} for zone in house.monitor.settings["control"]["zones"]])
+    house.monitor.settings["control"]["zones"][1]["window_boiler"] = False
     house.run(60)
     assert control(house)["text"].startswith("Otevřené okno")
 
@@ -246,7 +243,24 @@ def test_older_lists_become_rooms(house):
     assert [(zone["temperature"], zone["drives"]) for zone in found["zones"]] == [
         ("sensor.room", True), ("sensor.kitchen", True), ("climate.attic", True)]
     assert house.module.clean({"control": found})["control"] == found
-    assert house.module.clean({"control": {"room": "sensor.room"}})["control"]["zones"] == []
+
+
+def test_the_older_temperature_at_home_becomes_a_zone(house):
+    def cleaned(**control):
+        found = house.module.clean({"control": control})["control"]
+        assert house.module.clean({"control": found})["control"] == found and "humidity" not in found
+        return found["room"], [(zone["name"], zone["temperature"], zone["humidity"], zone["drives"]) for zone in found["zones"]]
+    old = {"room": "sensor.room", "humidity": "sensor.air"}
+    assert cleaned(**old) == ("", [("Doma", "sensor.room", "sensor.air", True)])
+    # The zones that are averaged already, or the zone with the same thermometer, are enough.
+    kitchen = {"name": "Kuchyň", "temperature": "sensor.kitchen", "drives": True}
+    assert cleaned(**old, zones=[kitchen]) == ("", [("Kuchyň", "sensor.kitchen", "", True)])
+    assert cleaned(**old, zones=[{"name": "Hala", "temperature": "sensor.room"}]) == ("", [("Hala", "sensor.room", "", True)])
+    # One with heads has a target of its own, so it does not tell how warm the house is.
+    assert len(cleaned(**old, zones=[{**kitchen, "output": "valve", "heads": ["climate.a"]}])[1]) == 2
+    # A thermostat on the wall goes on until a zone is chosen.
+    assert cleaned(room="climate.wall") == ("climate.wall", [])
+    assert cleaned(room="climate.wall", zones=[kitchen])[0] == ""
 
 
 def test_the_older_list_of_windows_goes_to_the_zones(house):
@@ -553,7 +567,7 @@ def test_the_regulation_waits_for_the_return_of_the_source(house):
 def test_windows_have_a_delay_for_opening_and_for_closing(house):
     house.set("sensor.hall", "20")
     house.set("binary_sensor.window", "off")
-    zones = [{"name": "", "temperature": "sensor.hall", "window": "binary_sensor.window"}, {"id": "7", "name": "Sklep"}]
+    zones = [{"name": "", "temperature": "sensor.hall", "window": "binary_sensor.window", "drives": True}, {"id": "7", "name": "Sklep"}]
     regulated(house, zones=zones, window_open=2, window_closed=5).run(60)
 
     def window():
@@ -571,13 +585,10 @@ def test_windows_have_a_delay_for_opening_and_for_closing(house):
     assert window()["1"] == "closed"
 
 
-def test_the_humidity_at_home_is_the_chosen_sensor_or_the_average_of_the_rooms(house):
-    for entity, value in (("sensor.a", "60"), ("sensor.b", "71"), ("sensor.c", "unavailable"), ("sensor.d", "50")):
+def test_the_humidity_at_home_is_the_average_of_the_zones(house):
+    for entity, value in (("sensor.a", "60"), ("sensor.b", "71"), ("sensor.c", "unavailable")):
         house.set(entity, value)
         house.states[entity].attributes["unit_of_measurement"] = "%"
     zones = [{"name": name, "humidity": f"sensor.{name}"} for name in "abc"]
     regulated(house, zones=zones).run(60)
     assert control(house)["humidity"] == 66
-    house.monitor.settings["control"]["humidity"] = "sensor.d"
-    house.run()
-    assert control(house)["humidity"] == 50

@@ -283,11 +283,10 @@ class HeatingMonitor:
         """Where the detail finds the history of each figure."""
         if not control["enabled"]:
             return dict(self.entities)
-        own = {field: self.settings["control"][key] for field, key in (("outdoor", "outside"), ("room", "room"))
-               if self.settings["control"][key].startswith("sensor.")}
-        if self.thermostat.zones("sensor"):
-            own.pop("room", None)  # an average of several has no history of its own
-        return {**own, **self.entities}
+        # An average of several has no history of its own.
+        rooms = {zone["temperature"] for zone in self.thermostat.zones("sensor")}
+        own = {"outdoor": self.settings["control"]["outside"], "room": rooms.pop() if len(rooms) == 1 else ""}
+        return {**{field: entity for field, entity in own.items() if entity.startswith("sensor.")}, **self.entities}
 
     def _count(self, now, values, found):
         for field, name in (("heat_energy", "heat"), ("water_energy", "water")):

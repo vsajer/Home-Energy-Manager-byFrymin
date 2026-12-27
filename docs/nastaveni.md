@@ -59,13 +59,13 @@ Na záložce **Topení a bojler** vyber **Sestavu** a potvrď ji. Tím se topen�
 
 ![Regulace v detailu topení](images/topeni-regulace.jpg)
 
-HEM z venkovní teploty a teploty doma počítá, jak teplou vodu má kotel posílat. Potřebuješ kotel s entitou `number` pro požadovanou teplotu vody (v EMS‑ESP `selflowtemp`), teplotu doma (jedno čidlo nebo průměr) a teplotu venku nebo počasí.
+HEM z venkovní teploty a teploty doma počítá, jak teplou vodu má kotel posílat. Potřebuješ kotel s entitou `number` pro požadovanou teplotu vody (v EMS‑ESP `selflowtemp`), aspoň jednu TH zónu s teploměrem a teplotu venku nebo počasí.
 
 1. Jiný regulátor kotle (třeba SAT) v **Nastavení → Zařízení a služby** zakaž nebo odeber, dokud běží, HEM neřídí. SAT mohl v kotli nechat nízkou nejvyšší teplotu topení (`heatingtemp`), zkontroluj ji.
-2. Vyber **Teplotu doma** a **Teplotu venku nebo počasí**. **Vlhkost doma** je jen pro zobrazení na kartě, prázdná znamená průměr TH zón.
+2. Vyber **Teplotu venku nebo počasí**. Teplotu a vlhkost doma počítá HEM sám z TH zón (bod 5), aspoň jednu proto přidej před zapnutím.
 3. Nastav **Teplotu vody při −12 °C venku**. Pro radiátory začni na 50 °C, pro podlahovku na 35 °C. Přesnou hodnotu ti HEM časem navrhne v detailu topení.
 4. Nastav **Nejvyšší teplotu vody**. U podlahovky se řiď tím, co dovolí podlaha.
-5. Na kartě **TH zóny** přidej postupně zóny a u každé vyplň teplotu, vlhkost a okno. Ze zón se zaškrtnutým **TH řídí kotel** počítá HEM průměr, který platí místo Teploty doma. Zónu s otevřeným oknem vynechá. Zóna, která má místo teploměru termostat, má svůj cíl a kotel topí i jen kvůli ní. Okno se zaškrtnutým **Okno blokuje kotel** zastaví celé topení. Stav všech oken počítá HEM sám do `binary_sensor.smart_energy_windows`. V **Počasí a předpověď** vyber počasí s hodinovou předpovědí; HEM pak topí dopředu podle oteplení a ochlazení. V tabulce **Koeficient podle počasí** nastav, o kolik stupňů topit víc (+) nebo míň (−), když prší, svítí slunce nebo fouká.
+5. Na kartě **TH zóny** přidej postupně zóny a u každé vyplň teplotu, vlhkost a okno. Ze zón se zaškrtnutým **TH řídí kotel** počítá HEM průměrnou teplotu doma, vlhkost ze všech zón. Zónu s otevřeným oknem z teploty vynechá, a když jsou otevřená okna ve všech, topení zastaví. Zóna, která má místo teploměru termostat, má svůj cíl a kotel topí i jen kvůli ní. Okno se zaškrtnutým **Okno blokuje kotel** zastaví celé topení. Stav všech oken počítá HEM sám do `binary_sensor.smart_energy_windows`. V **Počasí a předpověď** vyber počasí s hodinovou předpovědí; HEM pak topí dopředu podle oteplení a ochlazení. V tabulce **Koeficient podle počasí** nastav, o kolik stupňů topit víc (+) nebo míň (−), když prší, svítí slunce nebo fouká.
 6. Ve **Výstupu termostatu** nech **Vodu v kotli**, nebo zvol **Jen PWM výstup**, když má termostat řídit něco jiného než kotel. Kotel pak HEM nechá být a `climate.smart_energy_heating` funguje jako samostatný virtuální termostat. Příklad automatizace pro relé:
 
    ```yaml

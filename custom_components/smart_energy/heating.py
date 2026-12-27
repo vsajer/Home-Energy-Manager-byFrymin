@@ -239,6 +239,19 @@ def _windows_to_zones(windows, zones):
     return zones
 
 
+def _home_to_zones(room, humidity, zones):
+    """Until 4.4.9 the temperature at home had a field of its own; now it is the average of the zones. (what is left of the field, zones)"""
+    averaged = any(zone["drives"] and zone["temperature"].startswith("sensor.") and not zone["heads"] for zone in zones)
+    if averaged or not room:
+        return "", zones
+    if not room.startswith("sensor."):
+        return room, zones  # a thermostat in a zone would bring its own target, so it stays until a zone is chosen
+    own = next((zone for zone in zones if zone["temperature"] == room and not zone["heads"]), None)
+    if own:
+        return "", [{**zone, "drives": True} if zone is own else zone for zone in zones]
+    return "", clean_zones({"zones": [*zones, {"name": "Doma", "temperature": room, "humidity": humidity, "drives": True}]})
+
+
 def clean_control(raw, emitter):
     """The settings of HEM's own thermostat; raises ValueError."""
     raw = _dict(raw or {}, "regulace")
@@ -246,9 +259,10 @@ def clean_control(raw, emitter):
     result = {"enabled": raw.get("enabled", False)}
     if type(result["enabled"]) is not bool:
         raise ValueError("Neplatná volba: regulace.")
-    for key, domains in (("room", ("sensor", "climate")), ("humidity", ("sensor",)), ("outside", ("sensor", "weather")), ("weather", ("weather",))):
+    for key, domains in (("room", ("sensor", "climate")), ("outside", ("sensor", "weather")), ("weather", ("weather",))):
         result[key] = _entity(raw[key], domains) if raw.get(key) else ""
-    result["zones"] = _windows_to_zones(raw.get("windows", []), clean_zones(raw))
+    humidity = _entity(raw["humidity"], ("sensor",)) if raw.get("humidity") else ""
+    result["room"], result["zones"] = _home_to_zones(result["room"], humidity, _windows_to_zones(raw.get("windows", []), clean_zones(raw)))
     # Minutes before an opened window counts as open and a closed one as closed.
     for key, default in (("window_open", 1), ("window_closed", 0)):
         result[key] = _number(raw.get(key, default), 0, 120, "prodleva okna")
@@ -267,7 +281,7 @@ def clean_control(raw, emitter):
     result["program"] = clean_program(raw.get("program"))
     measured = result["room"] or any(zone["drives"] and zone["temperature"].startswith("sensor.") for zone in result["zones"])
     if result["enabled"] and not (measured and result["outside"]):
-        raise ValueError("Nejdřív vyber teplotu doma a venku.")
+        raise ValueError("Nejdřív vyber teplotu venku a aspoň u jedné TH zóny teploměr a TH řídí kotel.")
     return result
 
 

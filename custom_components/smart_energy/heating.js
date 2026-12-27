@@ -781,6 +781,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <p class="hint">HEM podle počasí a teploty doma sám počítá, jak teplou vodu má kotel posílat. Do kotle zapisuje jen tuto teplotu.
             Funguje jen se zapnutým Řízením HEM. Termostat na zdi, který kotel také řídí, by se s HEM přetahoval.</p>
           <p class="hint heat-control-now"></p>
+          <p class="hint"><span class="heat-home-now"></span> <a href="/smart-energy/nastaveni/mistnosti">Upravit TH zóny</a></p>
           <div class="entity-lines heat-control-fields"></div>
           <div class="form-grid">
             ${field("Teplota vody při −12 °C venku", '<input type="number" min="25" max="80" step="0.5" data-control="design">')}
@@ -1072,9 +1073,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const degrees = (state) => ["°C", "°F"].includes(state.attributes.unit_of_measurement);
     const of = (domain) => (state) => state.entity_id.startsWith(domain + ".") && state.entity_id !== "climate.smart_energy_heating";
     if (!this.find(".heat-control-fields").contains(typing)) {
-      this.find(".heat-control-fields").replaceChildren(...[["room", "Teplota doma", "climate"], ["humidity", "Vlhkost doma (prázdné = průměr TH zón)", ""], ["outside", "Teplota venku nebo počasí", "weather"], ["weather", "Počasí a předpověď", "weather"]].map(([key, label, domain]) =>
-        this.entityRow({ label, id:control[key], fits:(state) => key === "humidity" ? of("sensor")(state) && state.attributes.unit_of_measurement === "%" && state.attributes.device_class === "humidity"
-          : of(domain)(state) || key !== "weather" && of("sensor")(state) && degrees(state), clear:control[key] && "Bez entity",
+      this.find(".heat-control-fields").replaceChildren(...[["outside", "Teplota venku nebo počasí", "weather"], ["weather", "Počasí a předpověď", "weather"]].map(([key, label, domain]) =>
+        this.entityRow({ label, id:control[key], fits:(state) => of(domain)(state) || key !== "weather" && of("sensor")(state) && degrees(state), clear:control[key] && "Bez entity",
           choose:(entity) => this.save((settings) => { settings.control[key] = entity ?? ""; }) })));
     }
     const now = this.hass.states["sensor.smart_energy_heating"]?.attributes.control;
@@ -1185,8 +1185,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const drivers = zones.filter((zone) => zone.drives && zone.temperature.startsWith("sensor.")), plain = drivers.filter((zone) => !works(zone));
     // A room with heads has its own target, so it is averaged only when nothing else tells the temperature at home.
     const driving = plain.length || control.room ? plain : drivers;
-    this.find(".heat-rooms-now").textContent = !zones.length ? "" : driving.length ? `Teplotu doma počítá HEM ze zón: ${driving.map((zone) => title(zone, zones.indexOf(zone))).join(", ")}.`
-      : control.room ? `Teplotu doma určuje ${name(control.room)}. Zaškrtni TH řídí kotel u zón, ze kterých se má počítat průměr.` : "";
+    const home = driving.length ? `Teplotu doma počítá HEM ze zón: ${driving.map((zone) => title(zone, zones.indexOf(zone))).join(", ")}.`
+      : `${control.room ? `Teplotu doma určuje ${name(control.room)}` : "Teplotu doma HEM nezná"}. Zaškrtni TH řídí kotel u zón, ze kterých se má počítat průměr.`;
+    this.find(".heat-rooms-now").textContent = zones.length ? home : "";
+    this.find(".heat-home-now").textContent = home;
     // A field that is being filled in must not be replaced under the hand.
     const told = () => this.hass.states["sensor.smart_energy_heating"]?.attributes;
     const plans = [...control.enabled && !this.hasAttribute("data-zones") ? [{ key:"home", title:"Dům", room:() => told()?.control?.room, rows:control.program.rows, ...homeBase(control),
