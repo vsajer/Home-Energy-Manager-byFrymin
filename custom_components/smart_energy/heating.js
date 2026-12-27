@@ -536,11 +536,15 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     this.own((input) => this.changed(input));
     this.find(".heat-setup-save").addEventListener("click", () => {
       const wanted = this.setup(this.state.settings);
+      const electric = wanted.coil !== this.state.settings.coil;
       this.draft = {};
       this.save((settings) => {
         // Water for radiators would harm a floor, so another emitter starts from its own numbers.
         if (wanted.emitter !== settings.emitter) Object.assign(settings.control, CONTROL_DEFAULTS[wanted.emitter]);
         for (const [key] of SETUP) settings[key] = wanted[key];
+      }).then(() => {
+        // The setup says as well whether HEM has an electric boiler to control.
+        if (electric && this.state.settings.coil === wanted.coil) this.dispatchEvent(new CustomEvent("hem-electric-boiler", { detail:wanted.coil }));
       });
     });
     this.find(".heat-setup-back").addEventListener("click", () => { this.draft = {}; this.show(); });
@@ -687,8 +691,9 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     };
     const setup = this.setup(settings), changed = SETUP.some(([key]) => setup[key] !== settings[key]);
     this.all(".heat-use").forEach((element) => { element.hidden = !changed; });
-    this.find("p.heat-use").textContent = setup.source === "none" && settings.control.enabled
-      ? "Zatím je to jen náhled. Bez kotle HEM netopí: po uložení se vypne Regulace topení." : "Zatím je to jen náhled, HEM počítá podle uložené sestavy.";
+    this.find("p.heat-use").textContent = ["Zatím je to jen náhled, HEM počítá podle uložené sestavy.",
+      setup.source === "none" && settings.control.enabled && "Bez kotle HEM netopí: po uložení se vypne Regulace topení.",
+      settings.coil && !setup.coil && "Bez spirály přestane HEM po uložení řídit elektrický bojler. Až ji vrátíš, zvol znovu SOLAR nebo NT."].filter(Boolean).join(" ");
     this.find(".heat-choices").replaceChildren(...SETUP.filter(([key]) => key === "coil" ? setup.water === "tank" : key !== "emitter" || setup.source !== "none").map(([key, title, options]) => make("div", { className:"heat-choice" },
       make("span", { textContent:title }), make("div", {}, ...options.filter(([value]) => key !== "water" || setup.source !== "none" || ["none", "electric"].includes(value)).map(([value, label]) => choice(label, setup[key] === value,
         () => { this.draft = { ...this.draft, [key]:value }; this.show(); }))))));

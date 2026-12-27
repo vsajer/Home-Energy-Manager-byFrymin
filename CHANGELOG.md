@@ -1,5 +1,9 @@
 # Změny
 
+## Připravuje se
+
+- Přepínač **Bojler** zmizel z Nastavení systému. Elektrický bojler nebo spirálu zapneš v **Topení a bojler → Sestava**; kdo topení v HEM nezobrazuje, má přepínač v sekci **Teplá voda**.
+
 ## 4.4.0
 
 - Baterie ve schématu stojí na výšku a údaje má vedle sebe, takže se nic nepřekrývá.

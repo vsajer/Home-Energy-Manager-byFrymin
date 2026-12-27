@@ -146,8 +146,9 @@ const layout = `
       border:1px solid var(--energy-accent); border-radius:18px; cursor:pointer; }
     /* The day stands above its switch, so seven of them cannot be mistaken for each other. */
     .day-row { display:flex; flex-direction:column; align-items:center; gap:2px; }
-    .device-rules.absent, .water-fold.absent, .water-coil.absent { display:none; }
-    .card .water-coil > h3 { margin:18px 0 0; }
+    .device-rules.absent, .water-fold.absent, .water-coil.absent, .water-switch.absent { display:none; }
+    .device-switches + .outlet-heading { margin-top:10px; }
+    .card .water-coil > h3 { margin:18px 0 0; } .water-switch:not(.absent) ~ .water-coil > h3 { display:none; }
     /* The rule cards fold away like the other settings groups. */
     .device-rules:is([data-device], [data-fold]) { border:0; padding:0; margin:0; }
     /* The car and the boiler are switched above their rules, in a frame of their own. */
@@ -575,6 +576,7 @@ const layout = `
       <smart-energy-gas-prices data-settings-view="ceny"></smart-energy-gas-prices>
       <smart-energy-heating-settings data-settings-view="topeni"></smart-energy-heating-settings>
       <details class="fold water-fold" data-settings-view="topeni"><summary>Teplá voda</summary>
+        <div class="water-switch"></div>
         <smart-energy-heating-tank hidden></smart-energy-heating-tank>
         <div class="water-coil"><h3>Elektrický bojler nebo spirála</h3>
         <div class="device-rules" data-fold>
@@ -591,7 +593,7 @@ const layout = `
       </details>
       <details class="fold mode-setting" data-settings-view="solar">
           <summary>Nastavení systému</summary>
-        <p class="hint">Které zařízení máš. Vypnuté zařízení zmizí ze záložek a HEM ho neřídí.</p>
+        <p class="hint">Které zařízení máš. Vypnuté zařízení zmizí ze záložek a HEM ho neřídí. Kotel a bojler vybereš v <a href="/smart-energy/nastaveni/topeni">Topení a bojler → Sestava</a>.</p>
         <div class="device-switches setting-switches"></div>
         <div class="outlet-heading">
           <div>
@@ -786,7 +788,7 @@ const inverterGroups = [
 ];
 const inverterRoles = inverterGroups.flatMap(([, roles]) => roles);
 
-const devicePresence = { has_battery: "Domácí baterie", has_ats: "ATS (přepínač zdroje)", has_wallbox: "EV", has_boiler: "Bojler" };
+const devicePresence = { has_battery: "Domácí baterie", has_ats: "ATS (přepínač zdroje)", has_wallbox: "EV", has_boiler: "Elektrický bojler nebo spirála" };
 const deviceViews = { has_wallbox: "wallbox" };
 
 // Entities listed inside the panel of the part of the system they belong to.
@@ -1251,6 +1253,7 @@ class SmartEnergyPanel extends HTMLElement {
         }
       }
     });
+    root.querySelector("smart-energy-heating-settings").addEventListener("hem-electric-boiler", ({ detail }) => this.setElectricBoiler(detail));
     root.querySelector(".heating-coil button").addEventListener("click", () => {
       this.cockpit.dispatchEvent(new CustomEvent("hem-open-detail", { detail: "boiler" }));
     });
@@ -1911,9 +1914,12 @@ class SmartEnergyPanel extends HTMLElement {
       const input = Object.assign(document.createElement("input"), { name: key });
       input.setAttribute("form", this.tuningForm.id);
       toggleButtons(container, caption, input, undefined, undefined, () => this.queueControlsSave(0)).select(values[key]);
-      return container;
+      return { key, container };
     });
-    this.shadowRoot.querySelector(".device-switches").replaceChildren(...switches);
+    // The electric boiler is a part of the hot water.
+    for (const [name, boiler] of [[".device-switches", false], [".water-switch", true]]) {
+      this.shadowRoot.querySelector(name).replaceChildren(...switches.filter(({ key }) => (key === "has_boiler") === boiler).map(({ container }) => container));
+    }
     this.showDevices(values);
   }
 
@@ -1930,11 +1936,20 @@ class SmartEnergyPanel extends HTMLElement {
     this.showWater();
   }
 
-  // The hot water has its fold when something heats it.
+  // Used with the setup of the heating, which knows whether there is a coil.
+  setElectricBoiler(on) {
+    const button = this.shadowRoot.querySelector(".water-switch button");
+    if (button && (button.getAttribute("aria-checked") === "true") !== on) button.click();
+  }
+
+  // The hot water has its fold when something heats it. The switch is for a house without the heating in HEM, or to mend a difference.
   showWater() {
     const fold = this.shadowRoot.querySelector(".water-fold"), electric = this.controlSnapshot?.has_boiler !== false;
     fold.querySelector(".water-coil").classList.toggle("absent", !electric);
-    fold.classList.toggle("absent", !electric && fold.querySelector("smart-energy-heating-tank").hidden);
+    const heating = this.shadowRoot.querySelector("smart-energy-heating-settings").state?.settings ?? this.heatingNow;
+    const agreed = heating?.enabled === true && heating.coil === electric;
+    fold.querySelector(".water-switch").classList.toggle("absent", agreed);
+    fold.classList.toggle("absent", agreed && !electric && fold.querySelector("smart-energy-heating-tank").hidden);
   }
 
   queueControlsSave(delay = 0) {
@@ -2563,6 +2578,7 @@ class SmartEnergyPanel extends HTMLElement {
     const outlets = states[diagnostics.outlets]?.attributes ?? {};
     const heating = states[diagnostics.heating ?? "sensor.smart_energy_heating"]?.attributes ?? {};
     for (const part of ["detail", "program", "tank", "settings"]) this.shadowRoot.querySelector("smart-energy-heating-" + part).update(this.currentHass, heating);
+    this.heatingNow = heating;
     this.shadowRoot.querySelector(".water-fold smart-energy-heating-tank").update(this.currentHass, heating);
     this.showWater();
     this.shadowRoot.querySelector("#heating-detail-title").textContent = ["Topení", heating.model].filter(Boolean).join(" · ");
