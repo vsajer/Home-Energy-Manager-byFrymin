@@ -1,5 +1,14 @@
 # Změny
 
+## 4.4.8
+
+- **Časová osa termostatů:** programy domu a všech zón s hlavicemi jsou na kartě TH zóny pod sebou na jedné ose 0–24 h, s aktuální teplotou a čárou, kolik je hodin. Klepnutím na úsek změníš dny, čas nebo teplotu.
+- **Režimy topení jsou jen DOMA, PRYČ a OFF.** DOMA topí vždy podle časové osy, bez programu drží jednu teplotu. Teplota NOC se jmenuje Základní teplota a platí mimo časy na ose.
+- **Pozor v automatizacích:** `climate.smart_energy_heating` má předvolby už jen `home` a `away`. Místo `program` použij `home`, předvolba `sleep` zanikla.
+- **Regulace hlavic** v okně topení ukazuje, z čeho se skládá povel hlavicím v každé zóně.
+- **Karta topení:** pruh s teplotou a režimem je pod obrázkem, běžící text dole. Dlaždice Kotel a Bojler jsou menší a mají ikonky.
+- Výstup Termohlavice Zigbee se jmenuje **Chytrá hlavice**.
+
 ## 4.4.7
 
 - **Nová baterie u měniče:** tmavý článek s kovovými konci a zářící náplní podle skutečného nabití. Blesk svítí, když baterie pracuje, a při nabíjení pulzuje.
