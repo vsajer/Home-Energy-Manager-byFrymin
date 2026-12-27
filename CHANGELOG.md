@@ -5,7 +5,10 @@
 - Baterie ve schématu stojí na výšku a údaje má vedle sebe, takže se nic nepřekrývá.
 - Karta Topení je nižší. Pod obrázkem je textem **stav kotle**, například „Pauza, kotel šetří starty hořáku“. Dnešní plyn v m³, teplo v kWh a cena jsou v dlaždicích **Kotel** a **Bojler**.
 - V okně bojleru je nová část **Teplá voda v kotli**: teplota vody, zapnutí ohřevu, jednorázový ohřev, režim a pokles, při kterém kotel začne ohřívat. Pod tím je teplo, plyn a cena ohřevu za dnešek a za měsíc.
-- Opraveno přidávání **dalších místností** a **oken** v Regulaci topení. Vybírá se ze seznamu jmen; dřív pole přijalo jen přesné ID entity a jméno zahodilo. Ostatní pole v Topení berou i jméno.
+- Opraveno přidávání **dalších místností** a **oken** v Regulaci topení. Vybírá se ze seznamu jmen; dřív pole přijalo jen přesné ID entity a jméno zahodilo.
+- Entity v Topení se vybírají stejně jako u wallboxu: název, ID, hledání podle jména a aktuální hodnota. Vlastní výběr zruší volba **Najít automaticky**.
+- **Sestava** topení se po klepnutí jen ukáže na obrázku. Uloží se až tlačítkem **Použít tuto sestavu**.
+- Vyplněný ceník plynu zůstává v Cenách vidět, i když je v Sestavě jiný zdroj než plynový kotel. HEM u něj napíše, proč plyn nepočítá.
 
 ## 4.3.0
 

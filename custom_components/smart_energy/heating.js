@@ -7,6 +7,13 @@ const money = (value) => number(value, Math.abs(value) < 10 ? 2 : 0) + " Kč";
 const czechDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("cs-CZ");
 const todayIso = () => new Date().toLocaleDateString("sv-SE");
 
+// Every written word is somewhere in the name or the id, accents aside.
+export function entityMatches(id, name, query) {
+  const normalize = (value) => value.toLocaleLowerCase("cs").normalize("NFD").replace(/\p{M}/gu, "");
+  const searchable = normalize(id + " " + name);
+  return normalize(query.trim()).split(/\s+/).every((part) => searchable.includes(part));
+}
+
 const SETUP = [
   ["source", "Zdroj tepla", [["gas", "Plynový kotel"], ["pump", "Tepelné čerpadlo"], ["electric", "Elektrokotel"],
     ["solid", "Dřevo nebo pelety"], ["district", "Dálkové teplo"]]],
@@ -420,12 +427,6 @@ class HeatingPart extends HTMLElement {
     }));
   }
 
-  // A name written into a field with suggestions counts as its entity.
-  entityOf(input) {
-    const text = input.value.trim(), same = [...input.list?.options ?? []].filter((option) => option.label.trim().toLowerCase() === text.toLowerCase());
-    return same.length === 1 ? same[0].value : text;
-  }
-
   // The panel listens to every field around; these belong here only.
   own(handle) {
     for (const type of ["input", "change"]) {
@@ -452,8 +453,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         .heat-choice > div { display:flex; flex-wrap:wrap; gap:6px; }
         .heat-preview { max-width:420px; margin:12px auto 4px; padding:10px 14px 4px; border:1px solid #456581; border-radius:14px;
           background:radial-gradient(ellipse at 60% 60%,#243f56,#121f30 76%); }
-        .heat-entity { display:grid; gap:3px; min-width:0; } .heat-entity small { color:#8fd3a8; font-variant-numeric:tabular-nums; }
-        .heat-entity small[data-missing] { color:#ffc45e; } .heat-entity small:empty { display:none; }
+        .entity-value[data-lost] { color:#ffc45e; font-weight:400; font-size:12px; }
+        .heat-use[hidden] { display:none; }
         .heat-setup small { margin-inline-start:8px; font-weight:400; opacity:.75; }
         .heat-task { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,1fr) auto; gap:6px; margin-top:6px; }
         @media (max-width:560px) { .heat-task { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } .heat-choice { grid-template-columns:minmax(0,1fr); gap:4px; } }
@@ -462,7 +463,9 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       <p class="hint heat-intro"></p>
       ${tick("enabled", "Zobrazit topení v HEM")}
       <div class="heat-body">
-        <details class="fold"><summary class="heat-setup">Sestava</summary><div class="heat-preview"></div><div class="heat-choices"></div></details>
+        <details class="fold"><summary class="heat-setup">Sestava</summary><div class="heat-preview"></div><div class="heat-choices"></div>
+          <p class="hint heat-use" hidden>Zatím je to jen náhled, HEM počítá podle uložené sestavy.</p>
+          <div class="buttons heat-use" hidden><button type="button" class="action heat-setup-save">Použít tuto sestavu</button><button type="button" class="action heat-setup-back">Vrátit</button></div></details>
         <details class="fold heat-cheaper"><summary>Levnější ohřev vody</summary>
           <p class="hint">Když je v nízkém tarifu teplo z kotle nebo čerpadla levnější, HEM elektrickou spirálu v NT nezapne. SOLAR a ON fungují dál.
             Spirála hřeje jako dřív, když topení neposílá údaje nebo je voda studená.</p>
@@ -474,9 +477,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             Funguje jen se zapnutým Řízením HEM. Termostat na zdi, který kotel také řídí, by se s HEM přetahoval.</p>
           <p class="hint heat-control-now"></p>
           <div class="buttons"><button type="button" class="action heat-sat" hidden>Převzít nastavení ze SAT</button></div>
+          <div class="entity-lines heat-control-fields"></div>
           <div class="form-grid">
-            ${field("Teplota doma", '<input type="text" data-control="room" list="heat-list-room">')}
-            ${field("Teplota venku nebo počasí", '<input type="text" data-control="outside" list="heat-list-outside">')}
             ${field("Teplota vody při −12 °C venku", '<input type="number" min="25" max="80" step="0.5" data-control="design">')}
             ${field("Nejvyšší teplota vody (°C)", '<input type="number" min="25" max="80" step="1" data-control="max_flow">')}
             ${field("DOMA (°C)", '<input type="number" min="5" max="28" step="0.5" data-control="home">')}
@@ -486,13 +488,12 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <div class="heat-choice"><span>Další místnosti</span><div class="heat-rooms"></div></div>
           <div class="heat-choice"><span>Okna</span><div class="heat-windows"></div></div>
           <p class="hint">Další místnosti jsou termostaty s vlastním cílem; kotel topí, když teplo potřebuje aspoň jedna. Otevřené okno topení po minutě zastaví.</p>
-          <datalist id="heat-list-room"></datalist><datalist id="heat-list-outside"></datalist>
           ${field("Řídit topení", '<input type="checkbox" data-control="enabled">')}
         </details>
         <details class="fold heat-meter"><summary>Plynoměr</summary>
           <p class="hint">Máš-li v Home Assistantu stav plynoměru, vyber ho. Když ho nemáš, stačí jazýčkový kontakt na plynoměru: HEM počítá jeho sepnutí sám
             a vytvoří čidlo <b>HEM Gas Meter</b>, které jde použít i v panelu Energie.</p>
-          <div class="form-grid heat-meter-fields"></div>
+          <div class="entity-lines heat-meter-fields"></div>
           <div class="form-grid">
             ${field("m³ na jedno sepnutí", '<input type="number" min="0.0001" max="10" step="any" class="heat-pulse">')}
             ${field("Stav na plynoměru teď (m³)", '<input type="number" min="0" step="any" class="heat-reading">')}
@@ -508,7 +509,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <div class="form-grid">
             ${field("Název", '<input type="text" maxlength="80" data-text="model" placeholder="například Bosch Condens">')}
             ${field("Základ MQTT v EMS‑ESP", '<input type="text" maxlength="100" data-text="mqtt_base">')}
-          </div><div class="form-grid heat-fields"></div></details>
+          </div><div class="entity-lines heat-fields"></div></details>
         <details class="fold"><summary>Upozornění</summary>
           <p class="hint">Posílají se na výstupy vybrané v Oznámeních (Nastavení → EV).</p>
           <div class="form-grid">${tick("notify_fault", "Porucha kotle nebo čerpadla")}${tick("notify_offline", "Topení neposílá údaje")}
@@ -522,6 +523,16 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       </div>
       <p class="message heat-message" role="status"></p>`;
     this.own((input) => this.changed(input));
+    this.find(".heat-setup-save").addEventListener("click", () => {
+      const wanted = this.setup(this.state.settings);
+      this.draft = {};
+      this.save((settings) => {
+        // Water for radiators would harm a floor, so another emitter starts from its own numbers.
+        if (wanted.emitter !== settings.emitter) Object.assign(settings.control, CONTROL_DEFAULTS[wanted.emitter]);
+        for (const [key] of SETUP) settings[key] = wanted[key];
+      });
+    });
+    this.find(".heat-setup-back").addEventListener("click", () => { this.draft = {}; this.show(); });
     this.find(".heat-sat").addEventListener("click", () => this.save((settings) => {
       const { emitter, control } = this.state.sat;
       Object.assign(settings, { emitter:settings.emitter === "both" ? "both" : emitter, control:{ ...control, enabled:settings.control.enabled } });
@@ -533,7 +544,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
 
   changed(input) {
     if (!this.state) return;
-    const { flag, text, field, task, control, list } = input.dataset;
+    const { flag, text, task, control, list } = input.dataset;
     const amount = input.dataset.number;
     if (input.classList.contains("heat-pulse")) return Number(input.value) > 0 ? this.save((settings) => { settings.gas.pulse_m3 = Number(input.value); }) : this.show();
     if (input.classList.contains("heat-reading")) return input.value === "" ? this.show() : this.readMeter(Number(input.value));
@@ -545,7 +556,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     if (control) {
       if (input.type === "number" && input.value === "") return this.show();
       return this.save((settings) => {
-        settings.control[control] = input.type === "checkbox" ? input.checked : input.type === "number" ? Number(input.value) : this.entityOf(input);
+        settings.control[control] = input.type === "checkbox" ? input.checked : Number(input.value);
       });
     }
     if (list) {
@@ -555,12 +566,6 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     }
     if (amount) return this.save((settings) => { settings[amount] = Number(input.value || 0); });
     if (text) return this.save((settings) => { settings[text] = input.value; });
-    if (field) {
-      return this.save((settings) => {
-        if (input.value.trim()) settings.entities[field] = this.entityOf(input);
-        else delete settings.entities[field];
-      });
-    }
     if (task !== undefined && input.value !== "") {
       const [index, key] = task.split(":");
       return this.save((settings) => { settings.tasks[index][key] = key === "months" ? Number(input.value) : input.value; });
@@ -583,15 +588,15 @@ class SmartEnergyHeatingSettings extends HeatingPart {
   }
 
   showValues() {
-    for (const small of this.querySelectorAll("small[data-entity]")) {
+    for (const small of this.querySelectorAll(".entity-value")) {
       const state = this.hass.states[small.dataset.entity];
       const lost = !state || ["unavailable", "unknown"].includes(state.state);
       const word = { on:"Zapnuto", off:"Vypnuto" }[state?.state];
       const plain = state && state.state !== "" && known(Number(state.state));
-      const text = !small.dataset.entity ? "" : !state ? "entita neexistuje" : lost ? "teď bez hodnoty"
+      const text = !small.dataset.entity ? "—" : !state ? "entita neexistuje" : lost ? "teď bez hodnoty"
         : word ?? (plain ? number(Number(state.state), 2) : state.state) + (state.attributes.unit_of_measurement ? " " + state.attributes.unit_of_measurement : "");
       if (small.textContent !== text) small.textContent = text;
-      small.toggleAttribute("data-missing", lost && small.dataset.entity !== "");
+      small.toggleAttribute("data-lost", lost && small.dataset.entity !== "");
     }
     const { settings, gas_total } = this.state;
     const now = this.hass.states["sensor.smart_energy_heating"]?.attributes;
@@ -599,13 +604,55 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     if (reading !== this.getRootNode().activeElement) reading.value = known(now?.gas_total) ? Number(now.gas_total.toFixed(3)) : gas_total ?? "";
   }
 
-  choose(change) {
-    return this.save((settings) => {
-      // Water for radiators would harm a floor, so another emitter starts from its own numbers.
-      if (change.emitter && change.emitter !== settings.emitter) Object.assign(settings.control, CONTROL_DEFAULTS[change.emitter]);
-      Object.assign(settings, change);
-      if (settings.water !== "tank") settings.coil = settings.water === "electric";
+  // The setup being looked at: the saved one with the choices not used yet.
+  setup(settings) {
+    const setup = { ...settings, ...this.draft };
+    if (setup.water !== "tank") setup.coil = setup.water === "electric";
+    return setup;
+  }
+
+  // A row like those of the wallbox: the name with the id, the picker and the value now.
+  entityRow({ label, id = "", fits, clear, choose }) {
+    const name = (entity) => this.hass.states[entity]?.attributes.friendly_name ?? entity;
+    const current = id ? name(id) : "";
+    const input = make("input", { type:"search", value:current, placeholder:current || "Vyber nebo napiš název", ariaLabel:label });
+    const list = make("div", { className:"combo-list", hidden:true });
+    const box = make("div", { className:"combo" }, input, list);
+    const pick = (entity) => {
+      input.value = entity === null ? "" : name(entity);
+      list.hidden = true;
+      input.blur();
+      this.getRootNode().activeElement?.blur();
+      if (entity !== id) choose(entity);
+    };
+    const option = (text, entity) => {
+      const button = make("button", { type:"button", textContent:text });
+      button.setAttribute("aria-pressed", String(entity === id));
+      button.addEventListener("click", () => pick(entity));
+      return button;
+    };
+    const render = (query) => {
+      const found = Object.values(this.hass.states).filter((state) => fits(state) && entityMatches(state.entity_id, name(state.entity_id), query))
+        .map(({ entity_id }) => [name(entity_id), entity_id]).sort(([a, x], [b, y]) => a.localeCompare(b, "cs") || x.localeCompare(y));
+      list.replaceChildren(...clear ? [option(clear, null)] : [],
+        ...found.length ? found.map(([text, entity]) => option(text === entity ? entity : text + " · " + entity, entity))
+          : [make("span", { textContent:query.trim() ? "Nic nenalezeno, zkus jiný výraz" : "Žádné odpovídající entity" })]);
+      list.hidden = false;
+    };
+    input.addEventListener("focus", () => { input.value = ""; render(""); });
+    input.addEventListener("click", () => { if (list.hidden) render(input.value); });
+    input.addEventListener("input", () => render(input.value));
+    list.addEventListener("mousedown", (event) => event.preventDefault());
+    box.addEventListener("focusout", (event) => {
+      if (box.contains(event.relatedTarget)) return;
+      list.hidden = true;
+      input.value = current;
     });
+    box.addEventListener("keydown", (event) => { if (event.key === "Escape") input.blur(); });
+    const value = make("span", { className:"entity-value" });
+    value.dataset.entity = id;
+    return make("div", { className:"entity-line" }, make("div", {}, make("strong", { textContent:label }),
+      make("span", { className:"entity-state", textContent:id || "Nepřiřazeno" })), box, value);
   }
 
   show() {
@@ -626,12 +673,14 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       button.addEventListener("click", run);
       return button;
     };
-    this.find(".heat-choices").replaceChildren(...SETUP.filter(([key]) => key !== "coil" || settings.water === "tank").map(([key, title, options]) => make("div", { className:"heat-choice" },
-      make("span", { textContent:title }), make("div", {}, ...options.map(([value, label]) => choice(label, settings[key] === value,
-        () => this.choose({ [key]:value })))))));
+    const setup = this.setup(settings), changed = SETUP.some(([key]) => setup[key] !== settings[key]);
+    this.querySelectorAll(".heat-use").forEach((element) => { element.hidden = !changed; });
+    this.find(".heat-choices").replaceChildren(...SETUP.filter(([key]) => key !== "coil" || setup.water === "tank").map(([key, title, options]) => make("div", { className:"heat-choice" },
+      make("span", { textContent:title }), make("div", {}, ...options.map(([value, label]) => choice(label, setup[key] === value,
+        () => { this.draft = { ...this.draft, [key]:value }; this.show(); }))))));
     this.find(".heat-setup").replaceChildren("Sestava", make("small", { textContent:SETUP.filter(([key]) => key !== "coil" && !(key === "water" && settings.water === "none"))
       .map(([key, , options]) => options.find(([value]) => value === settings[key])[1]).concat(settings.coil && settings.water === "tank" ? "spirála" : []).join(" · ") }));
-    this.find(".heat-preview").innerHTML = heatingScene(settings);
+    this.find(".heat-preview").innerHTML = heatingScene(setup);
     this.find(".heat-cheaper").hidden = !settings.coil || settings.water !== "tank" || !["gas", "pump"].includes(settings.source);
     const source = settings.source === "pump" ? "čerpadla" : "kotle";
     this.find(".heat-compare").textContent = known(prices.heat_nt) && known(prices.nt)
@@ -657,9 +706,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     });
     const degrees = (state) => ["°C", "°F"].includes(state.attributes.unit_of_measurement);
     const of = (domain) => (state) => state.entity_id.startsWith(domain + ".") && state.entity_id !== "climate.smart_energy_heating";
-    for (const [id, fits] of [["room", (state) => of("climate")(state) || of("sensor")(state) && degrees(state)],
-      ["outside", (state) => of("weather")(state) || of("sensor")(state) && degrees(state)]]) {
-      this.find("#heat-list-" + id).replaceChildren(...states.filter(fits).map((state) => new Option(name(state.entity_id), state.entity_id)));
+    if (!this.find(".heat-control-fields").contains(typing)) {
+      this.find(".heat-control-fields").replaceChildren(...[["room", "Teplota doma", "climate"], ["outside", "Teplota venku nebo počasí", "weather"]].map(([key, label, domain]) =>
+        this.entityRow({ label, id:control[key], fits:(state) => of(domain)(state) || of("sensor")(state) && degrees(state), clear:control[key] && "Bez entity",
+          choose:(entity) => this.save((settings) => { settings.control[key] = entity ?? ""; }) })));
     }
     const gone = (state) => ["unavailable", "unknown"].includes(state.state);
     // A room needs a thermostat that measures; that of the hot water or of a car is none.
@@ -699,27 +749,21 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     this.find(".heat-meter-note").textContent = counted ? "Plyn počítá HEM. Opiš stav z plynoměru a občas ho porovnej."
       : settings.entities.gas_meter && settings.entities.gas_pulse ? "Počítá se podle plynoměru. Jazýček HEM použije, až pole Plynoměr vyprázdníš; naváže na jeho poslední stav." : "";
     if (hosts.some((host) => host.contains(typing))) return this.showValues();
-    const states = this.hass.states;
     const units = { "°C":["°C", "°F"], "%":["%"], W:["W", "kW"], bar:["bar", "mbar", "kPa", "hPa", "psi"], kWh:["kWh", "Wh", "MWh"], gas:["m³", "L", "kWh", "MWh"] };
-    const lists = {};
     const row = ([key, { domains, kind }]) => {
-      const list = "heat-list-" + domains.join("-") + "-" + kind.replace(/\W/g, "");
-      lists[list] ??= make("datalist", { id:list }, ...Object.values(states).filter((state) => domains.includes(state.entity_id.split(".")[0])
-        && (!units[kind] || units[kind].includes(state.attributes.unit_of_measurement))).map((state) =>
-        new Option(state.attributes.friendly_name ?? state.entity_id, state.entity_id)));
       // The regulation has its own outdoor sensor.
-      const used = settings.entities[key] ?? entities[key] ?? (key === "outdoor" && settings.control.enabled ? settings.control.outside : "");
-      const input = make("input", { type:"text", value:settings.entities[key] ?? "", placeholder:used || "nepřiřazeno" });
-      input.dataset.field = key;
-      input.setAttribute("list", list);
-      const value = make("small");
-      value.dataset.entity = used;
-      return make("label", { className:"form-row" }, make("span", { textContent:labelOf(key, settings.source) }), make("span", { className:"heat-entity" }, input, value));
+      const own = settings.entities[key], used = own ?? entities[key] ?? (key === "outdoor" && settings.control.enabled ? settings.control.outside : "");
+      return this.entityRow({ label:labelOf(key, settings.source), id:used || "", clear:own && "Najít automaticky",
+        fits:(state) => domains.includes(state.entity_id.split(".")[0]) && (!units[kind] || units[kind].includes(state.attributes.unit_of_measurement)),
+        choose:(entity) => this.save((settings) => {
+          if (entity) settings.entities[key] = entity;
+          else delete settings.entities[key];
+        }) });
     };
     const meters = ["gas_meter", "gas_pulse"], electric = ["electricity_meter", "power"];
     const entries = Object.entries(fields);
     hosts[1].replaceChildren(...entries.filter(([key]) => meters.includes(key)).map(row));
-    hosts[0].replaceChildren(...entries.filter(([key]) => !meters.includes(key) && !(!takesPower(settings.source) && electric.includes(key))).map(row), ...Object.values(lists));
+    hosts[0].replaceChildren(...entries.filter(([key]) => !meters.includes(key) && !(!takesPower(settings.source) && electric.includes(key))).map(row));
     this.showValues();
   }
 
@@ -810,14 +854,17 @@ class SmartEnergyGasPrices extends HeatingPart {
   show() {
     const { settings, prices } = this.state;
     const { periods, kwh_per_m3 } = settings.gas;
-    this.find(".heat-gas").hidden = !settings.enabled || settings.source !== "gas";
+    // A price list once filled in stays in sight even when the heating burns something else now.
+    const burns = settings.source === "gas";
+    this.find(".heat-gas").hidden = !settings.enabled || !burns && !periods.length;
     if (!periods.some((row) => row.from === this.selected)) {
       this.selected = ([...periods].reverse().find((row) => row.from <= todayIso()) ?? periods[0])?.from ?? null;
     }
     this.find(".heat-gas-now").textContent = known(prices.gas)
       ? `Dnes: ${money(prices.gas)}/kWh · ${money(prices.gas * kwh_per_m3)}/m³${known(prices.gas_month) ? ` · stálé platby ${money(prices.gas_month)}/měsíc (s DPH)` : ""}`
       : "Zatím není zadaný žádný ceník plynu.";
-    this.find(".heat-gas-note").textContent = [known(prices.heat_vt) && `Teplo z kotle vyjde na ${money(prices.heat_vt)}/kWh.`,
+    this.find(".heat-gas-note").textContent = [!burns && `HEM teď plyn nepočítá: v Topení → Sestava je zdroj „${SETUP[0][2].find(([value]) => value === settings.source)[1]}“. Vrať tam Plynový kotel.`,
+      burns && known(prices.heat_vt) && `Teplo z kotle vyjde na ${money(prices.heat_vt)}/kWh.`,
       prices.gas_from_energy && "Cena je z panelu Energie. Stálé platby v ní nejsou, doplníš je v ceníku níže."].filter(Boolean).join(" ");
     this.find(".gas-period").replaceChildren(...periods.map((row) => new Option("od " + czechDate(row.from), row.from, false, row.from === this.selected)));
     const period = periods.find((row) => row.from === this.selected);

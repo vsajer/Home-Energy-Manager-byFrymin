@@ -3,7 +3,7 @@ const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 }
 
 import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=4.3.0";
 import "./prices.js?v=4.3.0";
-import { heatsTank } from "./heating.js?v=4.3.0";
+import { entityMatches, heatsTank } from "./heating.js?v=4.3.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -1080,12 +1080,6 @@ function auditLines(details, device = details?.device) {
 }
 
 const dateFormat = new Intl.DateTimeFormat("cs-CZ", { dateStyle: "short", timeStyle: "medium" });
-
-function entityMatches(id, name, query) {
-  const normalize = (value) => value.toLocaleLowerCase("cs").normalize("NFD").replace(/\p{M}/gu, "");
-  const searchable = normalize(id + " " + name);
-  return normalize(query.trim()).split(/\s+/).every((part) => searchable.includes(part));
-}
 
 function entityOption(id, name) {
   const option = document.createElement("option");
