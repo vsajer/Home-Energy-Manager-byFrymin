@@ -4,6 +4,7 @@
   "after_dependencies": [
     "binary_sensor",
     "climate",
+    "energy",
     "input_boolean",
     "number",
     "sensor",
