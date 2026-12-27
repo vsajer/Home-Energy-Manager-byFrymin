@@ -146,7 +146,7 @@ const layout = `
       border:1px solid var(--energy-accent); border-radius:18px; cursor:pointer; }
     /* The day stands above its switch, so seven of them cannot be mistaken for each other. */
     .day-row { display:flex; flex-direction:column; align-items:center; gap:2px; }
-    .device-rules.absent, .water-fold.absent, .water-coil.absent, .water-rules.absent, .water-main.absent, .water-switch.absent { display:none; }
+    .device-rules.absent, .water-fold.absent, .water-coil.absent, .water-rules.absent, .water-switch.absent { display:none; }
     .device-switches + .outlet-heading { margin-top:10px; }
     /* The rule cards fold away like the other settings groups. */
     .device-rules:is([data-device], [data-fold]) { border:0; padding:0; margin:0; }
@@ -594,8 +594,7 @@ const layout = `
           </details>
         </div></div>
         <div class="water-coil water-groups"></div>
-        <details class="settings-group water-main"><summary>Kotel</summary>
-        <smart-energy-heating-tank hidden></smart-energy-heating-tank></details>
+        <smart-energy-heating-tank hidden></smart-energy-heating-tank>
       </details>
       <details class="fold mode-setting" data-settings-view="solar">
           <summary>Nastavení systému</summary>
@@ -1963,7 +1962,6 @@ class SmartEnergyPanel extends HTMLElement {
     fold.querySelectorAll(".water-coil").forEach((part) => part.classList.toggle("absent", !electric));
     const shared = this.heatingNow?.enabled === true && this.heatingNow.water === "tank";
     fold.querySelector(".water-rules").classList.toggle("absent", !electric && !shared);
-    fold.querySelector(".water-main").classList.toggle("absent", fold.querySelector("smart-energy-heating-tank").hidden);
     fold.querySelectorAll('[data-device="boiler"] [data-source="coil"]').forEach((part) => { part.hidden = !electric; });
     fold.querySelector(".boiler-rules").hidden = !electric;
     const { heat_price_nt:heat, coil_price_nt:coil, source } = this.heatingNow ?? {};

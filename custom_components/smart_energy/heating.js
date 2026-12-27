@@ -730,6 +730,21 @@ class HeatingPart extends HTMLElement {
   }
 }
 
+// Buttons drawn anew keep the focus of the keyboard.
+const redrawn = (host, draw) => {
+  const focused = [...host.querySelectorAll("button")].indexOf(host.getRootNode().activeElement);
+  draw();
+  if (focused >= 0) host.querySelectorAll("button")[focused]?.focus();
+};
+
+const onOff = (ariaLabel, on, run) => {
+  const button = make("button", { type:"button", className:"hem-switch", ariaLabel }, make("span", { className:"hem-switch-state", ariaHidden:"true", textContent:on ? "ON" : "OFF" }));
+  button.setAttribute("role", "switch");
+  button.setAttribute("aria-checked", String(on));
+  button.addEventListener("click", run);
+  return button;
+};
+
 class SmartEnergyHeatingSettings extends HeatingPart {
   connectedCallback() {
     if (this.built) return;
@@ -777,7 +792,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <div class="buttons heat-use" hidden><button type="button" class="action heat-setup-save">Použít tuto sestavu</button><button type="button" class="action heat-setup-back">Vrátit</button></div></details>
         <div class="heat-water"></div>
         <div class="heat-more">
-        <details class="fold heat-control"><summary>Regulace topení</summary>
+        <details class="fold heat-control"><summary class="heat-setup heat-control-title">Regulace topení</summary>
+          <div class="form-row hem-switch-row heat-control-on"></div>
           <p class="hint">HEM podle počasí a teploty doma sám počítá, jak teplou vodu má kotel posílat. Do kotle zapisuje jen tuto teplotu.
             Funguje jen se zapnutým Řízením HEM. Termostat na zdi, který kotel také řídí, by se s HEM přetahoval.</p>
           <p class="hint heat-control-now"></p>
@@ -799,8 +815,6 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             <div class="heat-sky-table">${Object.entries(SKIES).map(([key, name]) =>
               `<label data-kind="${key}"><span>${name}</span><input type="number" min="-2" max="2" step="0.1" data-sky="${key}"><span>°C</span></label>`).join("")}</div>
             <p class="hint">Plus topí víc, minus míň. HEM hodnotu připočte k požadované teplotě doma, skutečný průměr nechá, jak je. Oteplení a ochlazení hlídá sám podle předpovědi.</p></div>
-          <p class="hint">Teploměry, hlavice a okna vyplníš na kartě <a href="/smart-energy/nastaveni/mistnosti">TH zóny</a>. Když v některé zaškrtneš TH řídí kotel, platí místo Teploty doma průměr takových zón.</p>
-          ${field("Řídit topení", '<input type="checkbox" data-control="enabled">')}
         </details>
         <div class="heat-rooms">
           <p class="hint">TH zóna je teploměr s vlhkoměrem, k němu okno a hlavice na radiátorech. Vyplnit stačí jen to, co máš. Ze zón se zaškrtnutým <b>TH řídí kotel</b> počítá HEM průměrnou teplotu doma; tu, kde je otevřené okno, vynechá. Zóna s hlavicemi nebo vlastním termostatem má svůj cíl a kotel topí, i když teplo potřebuje jen ona.</p>
@@ -1074,6 +1088,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       if (input.type === "checkbox") input.checked = control[input.dataset.control];
       else if (input !== typing) input.value = control[input.dataset.control];
     });
+    this.find(".heat-control-title").replaceChildren("Regulace topení", make("small", { textContent:control.enabled ? "HEM topení řídí" : "Vypnuto" }));
+    const main = this.find(".heat-control-on");
+    redrawn(main, () => main.replaceChildren(make("span", { textContent:"Řídit topení" }),
+      onOff("Řídit topení", control.enabled, () => this.save((settings) => { settings.control.enabled = !control.enabled; }))));
     const degrees = (state) => ["°C", "°F"].includes(state.attributes.unit_of_measurement);
     const of = (domain) => (state) => state.entity_id.startsWith(domain + ".") && state.entity_id !== "climate.smart_energy_heating";
     if (!this.find(".heat-control-fields").contains(typing)) {
@@ -2038,29 +2056,33 @@ class SmartEnergyHeatingTank extends HeatingPart {
     this.built = true;
     this.innerHTML = `<style>
         smart-energy-heating-tank { display:block; } smart-energy-heating-tank[hidden] { display:none; }
-        .tank-now { margin:10px 0 0; font-weight:650; } .tank-now:empty { display:none; }
-        .tank-heat { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:6px; margin-top:10px; }
-        .tank-drop .tank-degrees, .tank-least .tank-degrees { width:64px; height:auto; }
-        .tank-aim[hidden], .tank-comfort[hidden], .tank-drop[hidden], .tank-switches[hidden], .tank-hand[hidden], .tank-least[hidden] { display:none; }
-        .tank-table { width:100%; border-collapse:collapse; margin-top:8px; font-size:13px; font-variant-numeric:tabular-nums; }
-        .tank-table th, .tank-table td { padding:5px 4px; text-align:right; border-top:1px solid #456581; } .tank-table th:first-child, .tank-table td:first-child { text-align:left; }
-        .tank-table thead th { border:0; color:#b8cbdc; font-weight:400; font-size:12px; }
+        .tank-now:empty, .tank-row[hidden], .tank-stats[hidden] { display:none; }
+        .tank-table tr > * { white-space:nowrap; } .tank-table th:first-child { min-width:0; }
       </style>
-      <div class="heat-part tank-direct"><h3>Teplá voda v kotli</h3>
-        <div class="heat-aim tank-aim"></div><p class="tank-now"></p>
-        <div class="tank-heat tank-hand" role="group" aria-label="Ohřát vodu hned" hidden></div>
-        <div class="tank-heat tank-switches" role="group" aria-label="Ohřev vody v kotli"></div>
-        <label class="heat-choice tank-least" hidden><span>Nejnižší teplota</span><span>bez pravidla drží kotel aspoň <input class="tank-degrees" type="number" min="30" max="50" step="1" data-tank="minimum"> °C</span></label>
-        <div class="heat-choice tank-comfort"><span>Režim</span><div></div></div>
-        <label class="heat-choice tank-drop"><span>Začít ohřívat</span><span>při poklesu o <input class="tank-degrees" type="number" min="1" max="20" step="1" data-drop> °C</span></label>
+      <details class="settings-group tank-direct"><summary>Kotel</summary>
+        <p class="hint tank-now"></p>
+        <div class="form-grid">
+          <div class="form-row hem-switch-row tank-row tank-switch"></div>
+          <label class="form-row tank-row tank-set"><span>Teplota vody (°C)</span><input type="number" min="30" max="60" step="1" data-set></label>
+          <label class="form-row tank-row tank-least"><span>Nejnižší teplota, když žádné pravidlo neplatí (°C)</span><input type="number" min="30" max="50" step="1" data-tank="minimum"></label>
+          <label class="form-row tank-row tank-drop"><span>Začít ohřívat při poklesu o (°C)</span><input type="number" min="1" max="20" step="1" data-drop></label>
+          <div class="form-row tank-row tank-comfort"><span>Režim</span><div class="mode-buttons"></div></div>
+          <div class="form-row tank-row tank-once"><span>Jednorázový ohřev</span><div class="mode-buttons"></div></div>
+        </div>
         <p class="hint tank-aim-note"></p>
-        <div class="table-wrap"><table class="tank-table"></table></div><p class="hint tank-total"></p></div><p class="message heat-message" role="status"></p>`;
+        <p class="message heat-message" role="status"></p></details>
+      <details class="settings-group tank-stats"><summary>Statistika kotle</summary>
+        <div class="table-wrap"><table class="tank-table"></table></div><p class="hint tank-total"></p></details>`;
     this.own((input) => this.changed(input));
   }
 
   changed(input) {
     if (!this.state) return;
-    if ("drop" in input.dataset) return Number(input.value) > 0 ? this.write("water_drop", "number", "set_value", { value:-Number(input.value) }) : this.direct();
+    if ("set" in input.dataset) {
+      const wish = Math.round(Number(input.value));
+      return wish >= 30 && wish <= 60 ? this.write("water_set", "number", "set_value", { value:wish }) : this.direct(true);
+    }
+    if ("drop" in input.dataset) return Number(input.value) > 0 ? this.write("water_drop", "number", "set_value", { value:-Number(input.value) }) : this.direct(true);
     if (input.value === "") return this.show();
     if (input.dataset.tank) return this.save(({ tank }) => { tank[input.dataset.tank] = Number(input.value); });
   }
@@ -2103,16 +2125,16 @@ class SmartEnergyHeatingTank extends HeatingPart {
     } catch (err) { this.report(err.message || "Kotel povel nepřijal.", true); }
   }
 
-  direct() {
+  direct(again = false) {
     const { entities = {}, tank, today = {} } = this.data ?? {};
     const state = (field) => {
       const found = this.hass.states[entities[field]];
       return found && !["unavailable", "unknown"].includes(found.state) ? found : null;
     };
     const set = state("water_set"), on = state("water_enabled"), once = state("water_once"), comfort = state("water_comfort"), drop = state("water_drop");
-    const month = this.state?.months?.[0];
-    const key = JSON.stringify([set?.state, on?.state, once?.state, comfort?.state, drop?.state, tank?.enabled, this.wish, today, month, this.data?.water_starts, this.data?.water_runtime, this.data?.water_energy]);
-    if (key === this.directDrawn) return;
+    const months = this.state?.months ?? [];
+    const key = JSON.stringify([set?.state, on?.state, once?.state, comfort?.state, drop?.state, tank, today, months, this.data?.water_starts, this.data?.water_runtime, this.data?.water_energy]);
+    if (key === this.directDrawn && !again) return;
     this.directDrawn = key;
     const ruled = tank?.enabled === true;
     const button = (text, run, pressed, label) => {
@@ -2122,29 +2144,21 @@ class SmartEnergyHeatingTank extends HeatingPart {
       element.addEventListener("click", run);
       return element;
     };
-    const aim = this.wish ?? Number(set?.state);
-    // The boiler stores the temperature, so a few quick presses are sent as one.
-    const step = (change) => () => {
-      this.wish = Math.max(30, Math.min(60, Math.round(aim) + change));
-      clearTimeout(this.timer);
-      this.timer = setTimeout(async () => {
-        await this.write("water_set", "number", "set_value", { value:this.wish });
-        this.wish = undefined;
-        this.direct();
-      }, 1200);
-      this.direct();
-    };
-    const active = this.getRootNode().activeElement, box = this.find(".tank-aim");
-    const focused = [...box.querySelectorAll("button")].indexOf(active);
-    box.hidden = !set || ruled;
-    if (!box.hidden) box.replaceChildren(button("−", step(-1), undefined, "Ubrat stupeň"), make("b", { textContent:number(aim, 0) + " °C" }), button("+", step(1), undefined, "Přidat stupeň"));
-    if (focused >= 0) box.querySelectorAll("button")[focused]?.focus();
-    const writable = on && entities.water_enabled.startsWith("switch.");
-    const heatsOnce = once?.state === "on";
-    const buttons = [writable && button(on.state === "on" ? "Ohřev vody ON" : "Ohřev vody OFF", () => this.write("water_enabled", "switch", on.state === "on" ? "turn_off" : "turn_on"), on.state === "on"),
-      once && !ruled && button(heatsOnce ? "Zastavit jednorázový ohřev" : "Ohřát jednou", () => this.write("water_once", "switch", heatsOnce ? "turn_off" : "turn_on"), heatsOnce)].filter(Boolean);
-    this.find(".tank-switches").hidden = !buttons.length;
-    this.find(".tank-switches").replaceChildren(...buttons);
+    const active = this.getRootNode().activeElement, show = (row, on) => { this.find(".tank-" + row).hidden = !on; };
+    const field = this.find("[data-set]");
+    show("set", set && !ruled);
+    if (set && field !== active) field.value = Math.round(Number(set.state));
+    show("switch", on && entities.water_enabled.startsWith("switch."));
+    this.find(".tank-switch").replaceChildren(make("span", { textContent:"Ohřev vody v kotli" }),
+      onOff("Ohřev vody v kotli", on?.state === "on", () => this.write("water_enabled", "switch", on.state === "on" ? "turn_off" : "turn_on")));
+    // With rules HEM heats once by itself, otherwise the boiler does.
+    const heatsOnce = ruled ? tank.hand : once?.state === "on";
+    show("once", ruled ? tank.state !== "blocked" : once);
+    const start = button(heatsOnce ? "Zastavit" : "Ohřát jednou", () => ruled ? this.heat(!heatsOnce) : this.write("water_once", "switch", heatsOnce ? "turn_off" : "turn_on"), Boolean(heatsOnce));
+    start.disabled = ruled && !tank.ready;
+    this.find(".tank-once > div").replaceChildren(start);
+    show("least", ruled);
+    this.find(".tank-now").textContent = ruled ? tank.text ?? "" : "";
     const options = comfort?.attributes.options ?? [];
     this.find(".tank-comfort").hidden = !options.length;
     this.find(".tank-comfort > div").replaceChildren(...options.map((option) => button(option[0].toUpperCase() + option.slice(1),
@@ -2154,29 +2168,21 @@ class SmartEnergyHeatingTank extends HeatingPart {
     if (drop && input !== active) input.value = Math.abs(Number(drop.state));
     this.find(".tank-aim-note").textContent = !set ? "Kotel nenabízí nastavení teploty vody."
       : ruled ? `Kotel má teď nastaveno ${number(Number(set.state), 0)} °C, teplotu určují pravidla ohřevu.` : `Kotel si ohřívá vodu sám na ${number(Number(set.state), 0)} °C. Řídit ho začne první pravidlo s kotlem.`;
-    const gas = this.data?.source === "gas", field = gas ? "gas_water" : "kwh_water", unit = gas ? this.data.gas_unit ?? "m³" : "kWh";
+    const gas = this.data?.source === "gas", spent = gas ? "gas_water" : "kwh_water", unit = gas ? this.data.gas_unit ?? "m³" : "kWh";
     const { water_starts:starts, water_runtime:minutes, water_energy:heat } = this.data ?? {};
     const each = starts > 0 ? [known(heat) && number(heat / starts, 1) + " kWh", known(minutes) && number(minutes / starts, 0) + " min"].filter(Boolean) : [];
     const total = [known(starts) && "ohřevů " + number(starts, 0), known(minutes) && number(minutes / 60, 0) + " h", known(heat) && number(heat, 0) + " kWh"].filter(Boolean);
     this.find(".tank-total").textContent = total.length ? "Celkem od začátku kotle: " + total.join(" · ") + (each.length ? ". Jeden ohřev průměrně " + each.join(" a ") + "." : ".") : "";
-    const rows = [["Dnes", today], ...month ? [["Tento měsíc", month]] : []];
-    this.find(".tank-table").replaceChildren(make("thead", {}, make("tr", {}, ...["Ohřev kotlem", "Teplo", gas ? "Plyn" : "Elektřina", "Cena"].map((textContent) => make("th", { textContent })))),
-      make("tbody", {}, ...rows.map(([name, row]) => make("tr", {}, ...[name, number(row.water ?? 0) + " kWh", number(row[field] ?? 0, 2) + " " + unit,
-        known(row.kc) ? money(row.kc_water ?? 0) : "—"].map((textContent) => make("td", { textContent }))))));
+    const values = (row) => [number(row.water ?? 0) + " kWh", number(row[spent] ?? 0, 2) + " " + unit, known(row.kc) ? money(row.kc_water ?? 0) : "—"];
+    const line = (cells, tag) => make("tr", {}, ...cells.map((textContent) => make(tag, { textContent })));
+    const sum = (name) => months.some((row) => known(row[name])) ? months.reduce((all, row) => all + (row[name] ?? 0), 0) : undefined;
+    this.find(".tank-table").replaceChildren(line(["Měsíc", "Teplo", gas ? "Plyn" : "Elektřina", "Cena"], "th"), line(["Dnes", ...values(today)], "td"),
+      ...months.map((row) => line([row.month, ...values(row)], "td")),
+      line(["Celkem", ...values(Object.fromEntries(["water", spent, "kc", "kc_water"].map((name) => [name, sum(name)])))], "th"));
   }
 
   live() {
-    this.direct();
-    const tank = this.data?.tank ?? {}, box = this.find(".tank-hand");
-    const key = JSON.stringify(tank);
-    if (key === this.drawn) return;
-    this.drawn = key;
-    this.find(".tank-now").textContent = tank.enabled ? tank.text ?? "" : "";
-    this.find(".tank-least").hidden = !tank.enabled;
-    box.hidden = !tank.enabled || tank.state === "blocked";
-    const button = make("button", { type:"button", className:"action", textContent:tank.hand ? "Zastavit jednorázový ohřev" : "Ohřát jednou", disabled:!tank.ready });
-    button.addEventListener("click", () => this.heat(!tank.hand));
-    box.replaceChildren(button);
+    redrawn(this.find(".tank-direct"), () => this.direct());
   }
 
   show() {

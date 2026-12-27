@@ -48,7 +48,7 @@ Na záložce **Topení a bojler** vyber **Sestavu** a potvrď ji. Tím se topen�
 - **EMS‑ESP:** kotel připojený přes EMS‑ESP a MQTT najde HEM sám. Načte i počítadla teplé vody a termín servisu nastavený v kotli. Jiný kotel, čerpadlo nebo čidlo přiřaď v části **Odkud se berou údaje**. Co nemáš, to se neukáže.
 - **Přehled topení (ems-esp-boiler-monitor):** při prvním zapnutí HEM převezme sestavu, meze tlaku, plynoměr a termíny údržby. Pak můžeš starou integraci odebrat.
 - **Elektrická spirála:** s volbou **Ano** ukazuje bojler na kartě Topení režim spirály z kroku 3. Klepnutím na bojler otevřeš tlačítka ON, SOLAR, NT a OFF. Zároveň samostatná karta Bojler z přehledu zmizí.
-- **Teplá voda v kotli:** je v **Topení a bojler → Teplá voda → Kotel**. U kotle s EMS‑ESP tu zapneš nebo vypneš ohřev, spustíš jednorázový ohřev a vybereš režim. Hodnoty se zapisují přímo do kotle. Dokud kotel neřídí žádné pravidlo, nastavíš tu i teplotu vody.
+- **Ohřev vody kotlem:** je v **Topení a bojler → Teplá voda → Kotel**. U kotle s EMS‑ESP tu zapneš nebo vypneš ohřev, spustíš jednorázový ohřev a vybereš režim. Hodnoty se zapisují přímo do kotle. Dokud kotel neřídí žádné pravidlo, nastavíš tu i teplotu vody. Spotřebu a cenu po měsících ukazuje **Statistika kotle**.
 - **Kotel a spirála společně:** v Sestavě vyber **Bojler** a El. spirála **Ano**. Spirála i kotel pak berou každý první pravidlo, které pro něj platí. Kotel počká, když vodu ohřívá spirála podle pravidla nad ním. **Neohřívej** zastaví všechna pravidla pod sebou. Od prvního pravidla s kotlem mu HEM nastavuje teplotu vody (entita `dhw_seltemp` z EMS‑ESP). Když žádné pravidlo neplatí, drží kotel aspoň nejnižší teplotu z části **Kotel**. Po smazání posledního takového pravidla dostane kotel zpátky původní teplotu. Vypni vlastní automatizace, které řídí stejný bojler. Ochranný ohřev proti legionele zůstává na kotli.
 - **Plyn:** ceník a přepočet m³ na kWh zadej v **Nastavení → Ceny → Plyn**.
 - **Když přebytek ze solárů nestačí:** přidej pravidlo KOTEL nebo spirála kdykoli s podmínkami „čas je mezi 17:00 a 23:59“ a „teplota vody < 50 °C“ a s koncem „voda nemá“.
@@ -78,7 +78,7 @@ HEM z venkovní teploty a teploty doma počítá, jak teplou vodu má kotel pos�
        target:
          entity_id: switch.moje_rele
    ```
-7. Zapni **Řídit topení** a **Řízení HEM**. První den kontroluj teplotu vody i doma.
+7. Zapni **Řídit topení** (hned nahoře v části Regulace topení) a **Řízení HEM**. První den kontroluj teplotu vody i doma.
 
 Podlahovku chraň i mechanicky (termostatický ventil, havarijní termostat). HEM ji nenahrazuje.
 
