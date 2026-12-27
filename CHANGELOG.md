@@ -1,5 +1,13 @@
 # Změny
 
+## 4.4.9
+
+- **Okno TH zóny a hlavice:** otevře se klepnutím na radiátor v kartě Topení. Ukazuje teplotu, vlhkost a okno každé zóny, u zón s hlavicemi i termostat (−, +, DOMA, OFF). Je v něm i časová osa, výběr čidel a hlavic.
+- Termostaty zón (`climate.hem_…`) mají předvolbu `home`, která po ruční změně vrátí zónu k jejímu programu.
+- Regulace hlavic už není v okně Topení.
+- **Karta Topení:** dlaždice Kotel a Bojler ukazují jen dnešní hodnoty, bez nadpisů a stavů.
+- **Oprava:** klepnutí na kotel v kartě na vlastní nástěnce otevře okno Topení, dřív přeskočilo do HEM.
+
 ## 4.4.8
 
 - **Časová osa termostatů:** programy domu a všech zón s hlavicemi jsou na kartě TH zóny pod sebou na jedné ose 0–24 h, s aktuální teplotou a čárou, kolik je hodin. Klepnutím na úsek změníš dny, čas nebo teplotu.
