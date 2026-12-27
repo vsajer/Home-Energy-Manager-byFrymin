@@ -16,6 +16,7 @@ Integrace pro Home Assistant, která řídí nabíjení auta, bojler a spotřebi
 - Nabíjení auta ze soláru nebo v nízkém tarifu, předehřev a statistiky.
 - Ohřev bojleru podle pravidel.
 - Přehled topení: plynový kotel, tepelné čerpadlo nebo elektrokotel, teplá voda, spotřeba plynu a cena tepla.
+- Regulace topení podle počasí a teploty v pokoji pro kotel s nastavitelnou teplotou vody (například přes EMS‑ESP). Princip vychází z integrace [Smart Autotune Thermostat](https://github.com/Alexwijn/SAT).
 - Spotřebiče řízené pravidly skládanými z vět, včetně termostatů a hygrostatů.
 - Nabíjení domácí baterie ze sítě, ochrana měniče (EPS) a přepínání ATS.
 - Oznámení na telefon i reproduktor a protokol povelů a změn.
@@ -38,7 +39,7 @@ Vyžaduje Home Assistant 2026.11.0 nebo novější. Postup je v [návodu k insta
 
 ## Upozornění
 
-HEM spíná elektrická zařízení. Před zapnutím řízení si ověř přiřazené entity a limity. Nenahrazuje jističe, ochrany měniče ani hardwarové blokování zdrojů. Software je poskytován bez záruky.
+HEM spíná elektrická zařízení a po zapnutí regulace nastavuje teplotu vody v kotli. Před zapnutím řízení si ověř přiřazené entity a limity. Nenahrazuje jističe, ochrany měniče ani hardwarové blokování zdrojů. Software je poskytován bez záruky.
 
 ## Přispění a podpora
 

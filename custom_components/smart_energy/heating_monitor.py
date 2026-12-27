@@ -16,6 +16,7 @@ from .costs import period_for
 from .heating import (FIELDS, METERS, MODE_FIELDS, HeatingCounters, clean, error_code, find_entities, gas_factor, gas_price, heat_price,
                       imported, main_source_wins, mode, reading, water_cold)
 from .notify_out import send_notice
+from .thermostat import HeatingThermostat, from_sat
 
 _LOGGER = logging.getLogger(__name__)
 TICK_SECONDS = 30
@@ -32,7 +33,10 @@ SHOWN = ("burner", "modulation", "heating", "hot_water", "pump", "supply", "targ
 
 
 class HeatingMonitor:
-    """Only reads. The controller asks it one question: whether the coil may leave the water to the main source."""
+    """Reads the heating. The controller asks it one question: whether the coil may leave the water to the main source.
+
+    The thermostat beside it is the only part that writes, and only once the user has turned it on.
+    """
 
     def __init__(self, hass, entry, controller):
         self.hass = hass
@@ -54,6 +58,7 @@ class HeatingMonitor:
         self._unsubscribe_states = None
         self._unsubscribe_tick = None
         self._next_save = 0
+        self.thermostat = HeatingThermostat(hass, entry, controller, self)
 
     def _stored(self):
         try:
@@ -67,9 +72,11 @@ class HeatingMonitor:
         self.counters = HeatingCounters(data.get("counters"))
         self.messages = data.get("messages") or []
         self.memory = data.get("memory") or {}
+        self.thermostat.load(data.get("control"))
 
     def _snapshot(self):
-        return {"counters": self.counters.data, "messages": self.messages, "memory": self.memory}
+        return {"counters": self.counters.data, "messages": self.messages, "memory": self.memory,
+                "control": self.thermostat.regulation.snapshot()}
 
     async def flush(self):
         await self.store.async_save(self._snapshot())
@@ -85,6 +92,16 @@ class HeatingMonitor:
             if unsubscribe:
                 unsubscribe()
         self._unsubscribe_states = self._unsubscribe_tick = None
+
+    async def release(self):
+        """Before HEM or Home Assistant stops."""
+        await self.thermostat.close()
+
+    @callback
+    def refresh(self):
+        """The user has changed something and does not want to wait for the next look."""
+        if self._unsubscribe_tick is not None:
+            self._tick()
 
     @callback
     def apply(self):
@@ -108,15 +125,16 @@ class HeatingMonitor:
             if found:
                 self._unsubscribe_states = async_track_state_change_event(
                     self.hass, sorted(set(found.values())), self._changed)
-        self._changed()
+        self._changed(regulate=True)
 
     @callback
-    def _changed(self, _event=None):
+    def _changed(self, _event=None, regulate=False):
         # The heating is an addition; a mistake in it must never stop the control of the car and the boiler.
         try:
-            self._update()
+            self._update(regulate)
         except Exception:
             self._coil_waits = False
+            self.thermostat.failed()
             _LOGGER.exception("Reading of the heating failed")
 
     def _read(self, field):
@@ -141,10 +159,11 @@ class HeatingMonitor:
         """True when the main source heats the water cheaper than the coil would in the low tariff."""
         return self._coil_waits
 
-    def _update(self):
+    def _update(self, regulate=False):
         now = dt_util.now()
         if not self.settings["enabled"]:
             self.values, self._coil_waits, self._usable = {}, False, None
+            self.thermostat.look(None, None)
             self.controller._publish("heating", {"state": "off", "enabled": False})
             return
         values = self.values = {field: self._read(field) for field in FIELDS}
@@ -155,7 +174,13 @@ class HeatingMonitor:
         self._cold = water_cold(values, self._cold)
         self._coil_waits = main_source_wins(self.settings, values, self._usable, self._cold,
                                             self.heat_price(True), self.controller.price(True))
-        warnings = self._watch(now, values, found)
+        if regulate:
+            self.thermostat.look(values, found)
+        control = self.thermostat.published
+        warnings = [*self._watch(now, values, found), *self.thermostat.warnings]
+        if control["enabled"]:
+            found_outside = values["outdoor"] if values["outdoor"] is not None else control["outside"]
+            values = {**values, "outdoor": found_outside}
         today = self.counters.today(now)
         meter = self.hass.states.get(self.entities.get("gas_meter", ""))
         self.controller._publish("heating", {
@@ -171,11 +196,20 @@ class HeatingMonitor:
             "heat_price": self.heat_price(),
             "heat_price_nt": self.heat_price(True),
             "coil_price_nt": self.controller.price(True),
-            "entities": dict(self.entities),
+            "entities": self._shown_entities(control),
+            "control": control,
         })
         if now.timestamp() >= self._next_save:
             self._next_save = now.timestamp() + SAVE_SECONDS
             self.store.async_delay_save(self._snapshot, 2)
+
+    def _shown_entities(self, control):
+        """Where the detail finds the history of each figure."""
+        if not control["enabled"]:
+            return dict(self.entities)
+        own = {field: self.settings["control"][key] for field, key in (("outdoor", "outside"), ("room", "room"))
+               if self.settings["control"][key].startswith("sensor.")}
+        return {**own, **self.entities}
 
     def _count(self, now, values):
         for field, name in (("heat_energy", "heat"), ("water_energy", "water")):
@@ -292,6 +326,11 @@ class HeatingMonitor:
                 await send_notice(self.hass, target, "🔥 Topení", text, {"url": "/smart-energy", "clickAction": "/smart-energy"})
         except (HomeAssistantError, TimeoutError):
             self.controller.audit.record("automatic", "appliance_notification", None, error="Oznámení se nepodařilo odeslat.")
+
+    def sat(self):
+        """Settings of Smart Autotune Thermostat ready to be taken over, or None."""
+        entry = next((entry for entry in self.hass.config_entries.async_entries("sat") if entry.source != "ignore"), None)
+        return None if entry is None else from_sat(entry)
 
     async def suggestion(self):
         """Settings to start with: from the older integration, else from what Home Assistant already knows."""

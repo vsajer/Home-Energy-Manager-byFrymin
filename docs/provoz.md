@@ -37,6 +37,13 @@
 - Spotřeba se počítá od zapnutí topení z přírůstku plynoměru (u čerpadla a elektrokotle elektroměru). Krátký pokles nebo výpadek měřiče nic nepřičte. Nový měřič, který začíná od nuly, HEM přijme po hodině.
 - Cena tepla je cena plynu za kWh dělená účinností, u čerpadla cena elektřiny dělená topným faktorem (COP). Stálé platby v ní nejsou.
 - **Levnější ohřev vody** ovlivňuje jen spirálu a jen v pravidle NT. Spirála v NT dál hřeje, když topení neposílá údaje, příprava teplé vody v kotli je vypnutá, voda je studená (pod 40 °C nebo 12 °C pod cílem), chybí ceník nebo je elektřina levnější. Voda se pak musí ohřát blízko k cíli, než spirála zase počká. **SOLAR** a **ON** fungují beze změny.
+- **Regulace:** základ je topná křivka: čím větší zima, tím teplejší voda. K ní HEM přičte opravu podle pokoje: jak daleko je od cíle, co se naučil za poslední hodiny a tlumení, aby pokoj nepřetopil. Vše vidíš v detailu v bloku Regulace.
+- **Malá potřeba tepla:** když kotel přehřívá vodu i na nejnižší výkon, HEM přejde na delší zátopy s přestávkami, nejvýš tři za hodinu (čerpadlo jeden).
+- **Další pokoje:** každý má svůj cíl na vlastním termostatu a rozhoduje ten, který potřebuje nejteplejší vodu. Tlačítka DOMA, NOC a PRYČ mění jen hlavní pokoj.
+- **OFF** na řádku Pokoj znamená netopit. HEM dál hlídá mráz: pod 6 °C v pokoji zatopí. Teplou vodu regulace nemění.
+- **Výpadky:** bez teploty v pokoji topí HEM podle počasí, bez venkovní teploty počítá po 6 hodinách s 0 °C. Když 10 minut chybí obojí, přestane topit a upozorní. Čidlo, které se 6 hodin neozvalo, se bere jako chybějící.
+- **Vypnutí:** při vypnutí regulace nebo Řízení HEM, zastavení Home Assistantu a chybě HEM zruší svůj povel (pošle 0). Bez termostatu na zdi pak kotel netopí. Při náhlém pádu Home Assistantu HEM povel zrušit nestihne, jeho konec pak záleží na kotli.
+- **Termostat na zdi**, který kotel také řídí, povel HEM přepíše. HEM na to po pár minutách upozorní.
 - Porucha se oznámí při novém kódu. Kód bez označení na displeji (například `--(2964)`) je jen informace a zapíše se do událostí. Výpadek údajů se oznámí po 10 minutách.
 - Senzory: `sensor.smart_energy_heating` (stav), `sensor.smart_energy_heat_price` (Kč za kWh tepla) a `sensor.smart_energy_heating_cost` (Kč za palivo od zapnutí).
 - Události posílá HEM na sběrnici jako `smart_energy_heating_message` s poli `kind` a `text`. Dokud není načtená stará integrace, posílá je i pod jejím názvem `ems_esp_boiler_monitor_message`, takže tvoje automatizace fungují dál.

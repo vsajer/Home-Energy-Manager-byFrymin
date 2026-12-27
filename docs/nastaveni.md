@@ -40,7 +40,7 @@ Ohřev má stejná pevná pravidla jako auto: **SOLAR** ohřívá z přebytku, *
 
 ![Karta Topení](images/topeni.jpg)
 
-Na záložce **Topení** zapni **Zobrazit topení v HEM**. Kotel nebo čerpadlo HEM jen sleduje, nic v něm nepřepíná.
+Na záložce **Topení** zapni **Zobrazit topení v HEM**. Kotel nebo čerpadlo HEM jen sleduje. Řídit topení začne, až zapneš [Regulaci topení](#regulace-topení).
 
 ![Nastavení topení](images/topeni-nastaveni.jpg)
 
@@ -51,6 +51,21 @@ Na záložce **Topení** zapni **Zobrazit topení v HEM**. Kotel nebo čerpadlo 
 - **Plyn:** ceník a přepočet m³ na kWh zadej v **Nastavení → Ceny → Plyn**.
 - **Levnější ohřev vody:** se zapnutou volbou **Ohřívat vodu levnějším zdrojem** HEM v nízkém tarifu nezapne spirálu, když je teplo z kotle nebo čerpadla levnější.
 - **Upozornění a údržba:** porucha, výpadek údajů, tlak mimo meze a termín údržby chodí na výstupy vybrané v Oznámeních.
+
+### Regulace topení
+
+![Regulace v detailu topení](images/topeni-regulace.jpg)
+
+HEM z venkovní teploty a teploty v pokoji počítá, jak teplou vodu má kotel posílat. Potřebuješ kotel s entitou `number` pro požadovanou teplotu vody (v EMS‑ESP `selflowtemp`), teplotu v pokoji a teplotu venku nebo počasí.
+
+1. Používáš-li SAT, otevři **Regulace topení** a klepni na **Převzít nastavení ze SAT**. Pak SAT v **Nastavení → Zařízení a služby** zakaž. Dva regulátory by se o kotel přetahovaly, proto HEM do té doby neřídí.
+2. Vyber **Teplotu v pokoji** a **Teplotu venku nebo počasí**.
+3. Nastav **Teplotu vody při −12 °C venku**. Pro radiátory začni na 50 °C, pro podlahovku na 35 °C. Přesnou hodnotu ti HEM časem navrhne v detailu topení.
+4. Nastav **Nejvyšší teplotu vody**. U podlahovky se řiď tím, co dovolí podlaha.
+5. Podle potřeby přidej další pokoje s vlastním termostatem a okna.
+6. Zapni **Řídit topení** a **Řízení HEM**. První den kontroluj teplotu vody a pokoje.
+
+Podlahovku chraň i mechanicky (termostatický ventil, havarijní termostat). HEM ji nenahrazuje.
 
 ### Záloha a obnova
 

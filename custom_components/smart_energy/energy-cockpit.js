@@ -1,5 +1,5 @@
 import { describeRule } from "./appliance-editor.js?v=4.0.0";
-import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES } from "./heating.js?v=4.0.0";
+import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, thermostatButtons } from "./heating.js?v=4.0.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -1585,6 +1585,11 @@ class SmartEnergyHeating extends HTMLElement {
       .note[data-warning] { color:#ffc45e; font-weight:650; }
       .note:empty { display:none; }
       .card .charge-profiles[hidden] { display:none; }
+      .stats[data-pairs] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .stats .step { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:4px; }
+      :host(:not([panel-controls])) .stats .step { display:none; }
+      .stats .step .card-button { min-height:26px; padding:0; font-weight:700; }
+      [data-two-rows] .charge-profiles::before { content:attr(data-name); align-self:center; font-size:11px; color:#b8cbdc; text-align:center; }
       @media (prefers-reduced-motion: reduce) { .power-track > span { transition:none; } }
       </style><section class="card heating-card" aria-label="Topení">
       <div class="garage" data-detail="heating" tabindex="0" role="button" aria-label="Topení, otevřít detail">
@@ -1597,7 +1602,8 @@ class SmartEnergyHeating extends HTMLElement {
         </div>
       </div>
       <dl class="stats"></dl>
-      <div class="charge-profiles" role="group" aria-label="Ovládání elektrické spirály v bojleru">
+      <div class="charge-profiles thermostat" data-name="Pokoj" role="group" aria-label="Teplota v pokoji" hidden></div>
+      <div class="charge-profiles coil" data-name="Spirála" role="group" aria-label="Ovládání elektrické spirály v bojleru">
         <button type="button" class="card-button" aria-pressed="false" data-boiler="on" title="Spirála ohřívá hned">ON</button>
         <button type="button" class="card-button" aria-pressed="false" data-boiler="solar" title="Spirála ohřívá z přebytku FVE">SOLAR</button>
         <button type="button" class="card-button" aria-pressed="false" data-boiler="night" title="Spirála ohřívá v nízkém tarifu">NT</button>
@@ -1629,7 +1635,23 @@ class SmartEnergyHeating extends HTMLElement {
       button.disabled = !chargeProfiles?.available || Boolean(chargeProfiles.pending);
       button.setAttribute("aria-pressed", String(boilerPressed(ev)[button.dataset.boiler]));
     }
-    root.querySelector(".charge-profiles").hidden = !shared;
+    root.querySelector(".coil").hidden = !shared;
+    const { steps, modes } = thermostatButtons(data.control);
+    const thermostat = root.querySelector(".thermostat");
+    thermostat.hidden = !modes.length;
+    root.querySelector(".card").toggleAttribute("data-two-rows", shared && modes.length > 0);
+    const buttons = (list) => (box) => {
+      const focused = [...box.children].indexOf(root.activeElement);
+      box.replaceChildren(...list.map(({ text, label, pressed, service, data:values }) => {
+        const button = Object.assign(document.createElement("button"), { type:"button", className:"card-button", textContent:text, title:label });
+        if (pressed === undefined) button.setAttribute("aria-label", label);
+        else button.setAttribute("aria-pressed", String(pressed));
+        button.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hem-ev-climate", { detail:{ service, data:values }, bubbles:true, composed:true })));
+        return button;
+      }));
+      box.children[focused]?.focus();
+    };
+    this.draw(".thermostat", modes, buttons(modes));
     const setup = { source:data.source, water:data.water, emitter:data.emitter, coil:data.coil };
     this.draw(".picture", [setup, facts.live], (box) => { box.innerHTML = heatingScene(setup, facts.live); });
     const list = (rows) => (box) => box.replaceChildren(...rows.map(([name, value, detail]) => {
@@ -1640,7 +1662,16 @@ class SmartEnergyHeating extends HTMLElement {
       return tile;
     }));
     this.draw(".charge-stats", facts.stats, list(facts.stats));
-    this.draw(".stats", facts.tiles, list(facts.tiles));
+    root.querySelector(".stats").toggleAttribute("data-pairs", facts.tiles.length === 4);
+    this.draw(".stats", [facts.tiles, steps], (box) => {
+      const focused = box.querySelector(".step") ? [...box.querySelectorAll(".step button")].indexOf(root.activeElement) : -1;
+      list(facts.tiles)(box);
+      if (!steps.length) return;
+      const row = Object.assign(document.createElement("div"), { className:"step" });
+      buttons(steps)(row);
+      box.firstChild.append(row);
+      row.children[focused]?.focus();
+    });
     const track = root.querySelector(".power-track");
     track.hidden = facts.power === null;
     track.style.setProperty("--power", (facts.power ?? 0) + "%");

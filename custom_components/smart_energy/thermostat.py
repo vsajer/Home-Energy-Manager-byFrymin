@@ -1,0 +1,316 @@
+"""HEM's own heating thermostat: it reads the rooms and the weather and tells the boiler how warm the water should be.
+
+Off until the user turns it on. It writes one thing only, the requested water temperature. Whenever it stops, it takes
+its request back (0), so nothing HEM asked for is left behind in the boiler.
+"""
+
+import asyncio
+import logging
+
+from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
+
+from .const import DOMAIN
+from .heating import PRESETS, clean_control, clean_thermostat, reading
+from .heating_control import Regulation
+
+_LOGGER = logging.getLogger(__name__)
+SAT = "sat"
+REPEAT_SECONDS = 60  # a boiler forgets a request that is not repeated
+HOLD_SECONDS = 600  # a sensor that drops out is replaced by its last value for this long
+STALE_SECONDS = 6 * 3600
+WINDOW_SECONDS = 60
+MILD = 0  # °C assumed outside once the weather has been unknown for hours
+CLIMATE = f"climate.{DOMAIN}_heating"
+
+
+def from_sat(entry):
+    """HEM's settings in the place of those of Smart Autotune Thermostat, or None when they make no sense here."""
+    stored = {**entry.data, **entry.options}
+
+    def first(value):
+        return (value[0] if value else "") if isinstance(value, list) else value or ""
+
+    emitter = "floor" if stored.get("heating_system") == "underfloor" else "radiator"
+    raw = {"room": first(stored.get("inside_sensor_entity_id")), "outside": first(stored.get("outside_sensor_entity_id")),
+           "rooms": stored.get("secondary_climates") or [], "windows": stored.get("window_sensors") or []}
+    numbers = {"max_flow": stored.get("maximum_setpoint"),
+               # Both curves meet at -12 °C outside and 20 °C inside.
+               "design": (20 if emitter == "floor" else 27.2) + 10.88 * float(stored.get("heating_curve_coefficient") or 2),
+               **{key: stored.get(f"{key}_temperature") for key in PRESETS}}
+    try:
+        limits = clean_control({}, emitter)
+        raw.update({key: round(float(value) * 2) / 2 for key, value in numbers.items() if value is not None})
+        raw["design"] = max(25, min(raw["design"], 45 if emitter == "floor" else 80))
+        raw["max_flow"] = max(25, min(raw.get("max_flow", limits["max_flow"]), 50 if emitter == "floor" else 80))
+        return {"emitter": emitter, "control": clean_control(raw, emitter)}
+    except (TypeError, ValueError):
+        return None
+
+
+class HeatingThermostat:
+    def __init__(self, hass, entry, controller, monitor):
+        self.hass = hass
+        self.entry = entry
+        self.controller = controller
+        self.monitor = monitor
+        self.regulation = Regulation()
+        self.published = {"enabled": False}
+        self.warnings = []
+        self._seen = {}  # the last good reading of each entity and when it was
+        self._started = None
+        self._sent = None  # what the boiler was last asked for; None while HEM asks for nothing
+        self._entity = None
+        self._sent_at = 0
+        self._sending = None
+        self._lock = asyncio.Lock()
+        self._failures = self._overruled = 0
+        self._told = set()
+        self._demand = False
+        self._closed = False
+
+    def load(self, data):
+        self.regulation = Regulation(data)
+
+    @property
+    def control(self):
+        return self.monitor.settings["control"]
+
+    @property
+    def stored(self):
+        try:
+            return clean_thermostat(self.entry.options.get("heating_thermostat"))
+        except ValueError:
+            return clean_thermostat(None)
+
+    def sat_entry(self):
+        """Smart Autotune Thermostat, unless the user has disabled it. Two regulators would fight over the boiler."""
+        return next((entry for entry in self.hass.config_entries.async_entries(SAT)
+                     if entry.disabled_by is None and entry.source != "ignore"), None)
+
+    async def async_set(self, *, target=None, on=None):
+        async with self.controller.action_lock:
+            stored = self.stored
+            changes = {key: value for key, value in (("target", target), ("on", on)) if value is not None}
+            settings = clean_thermostat({**stored, **changes})
+            if self.hass.config_entries.async_update_entry(
+                    self.entry, options={**self.entry.options, "heating_thermostat": settings}):
+                self.controller.audit.record("settings", "heating_target", CLIMATE, details=settings)
+        self.monitor.refresh()
+
+    # Reading
+
+    def _temperature(self, entity):
+        """(temperature, target) of a sensor, a thermostat or the weather; None for what is missing or too old."""
+        state = self.hass.states.get(entity) if entity else None
+        if state is None or state.state in ("unavailable", "unknown"):
+            return None, None
+        if (dt_util.utcnow() - state.last_reported).total_seconds() > STALE_SECONDS:
+            return None, None
+        domain, attributes = entity.partition(".")[0], state.attributes
+        if domain == "sensor":
+            return reading(state.state, attributes.get("unit_of_measurement"), "°C"), None
+        unit = attributes.get("temperature_unit") or self.hass.config.units.temperature_unit
+        if domain == "weather":
+            return reading(attributes.get("temperature"), unit, "°C"), None
+        target = None if state.state == "off" else reading(attributes.get("temperature"), unit, "°C")
+        return reading(attributes.get("current_temperature"), unit, "°C"), target
+
+    def _held(self, entity, now, seconds):
+        value, _target = self._temperature(entity)
+        if value is not None:
+            self._seen[entity] = (now, value)
+            return value
+        at, value = self._seen.get(entity, (None, None))
+        return value if at is not None and now - at < seconds else None
+
+    def _window(self):
+        for entity in self.control["windows"]:
+            state = self.hass.states.get(entity)
+            if state and state.state == "on" and (dt_util.utcnow() - state.last_changed).total_seconds() >= WINDOW_SECONDS:
+                return state.attributes.get("friendly_name") or entity
+        return None
+
+    def _blocked(self, values):
+        """(why HEM must not regulate, whether to take its request back)."""
+        if self.sat_entry() is not None:
+            return "Kotel řídí SAT. V Nastavení → Zařízení a služby ho zakaž, pak převezme řízení HEM.", False
+        if not self.controller.active:
+            return "Řízení HEM je vypnuté.", True
+        entity = self.monitor.entities.get("target", "")
+        if not entity.startswith("number."):
+            return "Kotel nemá entitu number pro požadovanou teplotu vody.", True
+        state = self.hass.states.get(entity)
+        if state is None or state.state == "unavailable" or values["supply"] is None:
+            return "Kotel neodpovídá.", False
+        if values["heating_enabled"] is False:
+            return "Vytápění je vypnuté přímo v kotli.", True
+        return None, False
+
+    # Regulation
+
+    @callback
+    def look(self, values, found):
+        """Once per tick. A mistake here must not leave the boiler with an old request."""
+        try:
+            self._look(values, found)
+        except Exception:
+            _LOGGER.exception("The heating thermostat failed")
+            self.failed()
+
+    @callback
+    def failed(self):
+        self._withdraw()
+        if self.published.get("enabled"):
+            self.published = {**self.published, "state": "blocked", "text": "Regulace selhala, podrobnosti jsou v logu.", "setpoint": None}
+
+    def _look(self, values, found):
+        now = dt_util.utcnow().timestamp()
+        self.warnings = []
+        control = self.control
+        if values is None or not control["enabled"]:
+            self._withdraw()
+            self._started = None
+            self.published = {"enabled": False}
+            return
+        self._started = self._started or now
+        stored = self.stored
+        shown = {"enabled": True, "entity": CLIMATE, **stored, "presets": {key: control[key] for key in PRESETS},
+                 "max_flow": control["max_flow"], "design": control["design"]}
+        room = self._held(control["room"], now, HOLD_SECONDS)
+        outside = self._held(control["outside"], now, STALE_SECONDS)
+        shown.update(room=room, outside=outside)
+        reason, withdraw = self._blocked(values)
+        waiting = now - self._started < HOLD_SECONDS
+        if reason is None and (room is None or outside is None) and waiting and self._sent is None:
+            self.published = {**shown, "state": "waiting", "text": "Čekám na teploty."}
+            return
+        lost = room is None and outside is None
+        self._trouble("sensors", lost, "Chybí teplota v pokoji i venku, HEM přestal topit.")
+        self._trouble("room", room is None and not lost, "Chybí teplota v pokoji, HEM topí jen podle počasí.")
+        self._trouble("outside", outside is None and not lost, "Chybí venkovní teplota, HEM počítá s 0 °C.")
+        if reason is None and lost:
+            reason, withdraw = "Chybí teplota v pokoji i venku.", True
+        if reason is not None:
+            self.regulation.rest(now, room)
+            if withdraw:
+                self._withdraw()
+            else:
+                self._sent = None
+            self._demand = False
+            self.published = {**shown, "state": "blocked", "text": reason, "setpoint": None}
+            return
+        rooms = {control["room"]: (room, stored["target"])}
+        for entity in control["rooms"]:
+            temperature, target = self._temperature(entity)
+            if temperature is not None and target is not None:
+                rooms.setdefault(entity, (temperature, target))
+        window = self._window()
+        water = found == "water"
+        sun = self.hass.states.get("sun.sun")
+        settings = self.monitor.settings
+        answer = self.regulation.step(
+            now, control, settings["source"], settings["emitter"], rooms, MILD if outside is None else outside,
+            values["supply"], values["burner"], water, allowed=stored["on"] and window is None,
+            day=dt_util.now().date().isoformat(), dark=sun is not None and sun.state == "below_horizon")
+        self._trouble("too_hot", answer["state"] == "too_hot", "Voda v topení je teplejší, než smí být. HEM topení na 10 minut zastavil.")
+        self._check(values, answer, now, water)
+        self._ask(answer["setpoint"], now)
+        demand = answer["state"] in ("heating", "frost")
+        if demand != self._demand:
+            self._demand = demand
+            self.controller.audit.record("automatic", "heating_start" if demand else "heating_stop", self._entity, details={
+                "value": round(answer["request"]) if demand else 0})
+        lead = self.hass.states.get(answer["lead"])
+        self.published = {
+            **shown, "state": answer["state"], "text": self._text(answer, window, stored["on"]), "cycling": answer["cycling"],
+            "setpoint": self._sent, "duty": None if answer["duty"] is None else round(answer["duty"] * 100),
+            "lead": None if len(rooms) == 1 or lead is None else lead.attributes.get("friendly_name") or answer["lead"],
+            **{key: None if answer[key] is None else round(answer[key], 1) for key in ("request", "curve", "error", "p", "i", "d")}}
+
+    @staticmethod
+    def _text(answer, window, on):
+        if answer["state"] == "frost":
+            return "Chrání dům před mrazem."
+        if answer["state"] == "too_hot":
+            return "Voda je moc horká, topení chvíli stojí."
+        if not on:
+            return "Topení je vypnuté, hlídá se jen mráz."
+        if window:
+            return f"Otevřené okno: {window}."
+        if answer["state"] == "idle":
+            return "Teplo teď není potřeba."
+        if answer["cycling"] and not answer["setpoint"]:
+            return "Malá potřeba tepla, kotel mezi zátopy odpočívá."
+        return "Malá potřeba tepla, kotel topí v delších zátopech." if answer["cycling"] else "Topí podle počasí a pokoje."
+
+    def _check(self, values, answer, now, water):
+        limit = values["supply_limit"]
+        if limit and answer["request"] and answer["request"] > limit + 1:
+            self.warnings.append(f"Kotel dovolí vodu jen do {limit:.0f} °C, HEM chce {answer['request']:.0f} °C")
+        # Compared just before the next repeat, when the boiler has had time to report the last one.
+        if self._sent is not None and values["target"] is not None and now - self._sent_at >= REPEAT_SECONDS - 5 and not water:
+            self._overruled = self._overruled + 1 if abs(values["target"] - self._sent) > 1 else 0
+        self._trouble("overruled", self._overruled >= 5, "Teplotu vody v kotli mění i něco jiného, třeba termostat na zdi.")
+        self._trouble("refused", self._failures >= 5, "Kotel nepřijímá požadovanou teplotu vody.")
+
+    def _trouble(self, key, holds, text):
+        if holds:
+            self.warnings.append(text.rstrip("."))
+            if key not in self._told:
+                self._told.add(key)
+                self.monitor.record("control", text, notify="notify_fault")
+        else:
+            self._told.discard(key)
+
+    # Commands
+
+    def _ask(self, setpoint, now):
+        self._entity = self.monitor.entities["target"]
+        attributes = self.hass.states.get(self._entity).attributes
+        step = attributes.get("step") or 1
+        value = round(setpoint / step) * step
+        if value:
+            value = max(attributes.get("min", 0), min(attributes.get("max", 100), value))
+        sent = self._sent
+        # A request on the edge between two degrees does not jump there and back.
+        if sent and value and abs(setpoint - sent) < .7 * step:
+            value = sent
+        if value != sent or now - self._sent_at >= REPEAT_SECONDS:
+            self._sent, self._sent_at = value, now
+            self._send(value)
+
+    def _withdraw(self):
+        """Take the request back, once."""
+        if self._sent is None:
+            return
+        self._sent, self._demand, self._overruled = None, False, 0
+        self.controller.audit.record("automatic", "heating_release", self._entity)
+        self._send(0)
+
+    def _send(self, value):
+        if self._closed:
+            return
+        self._sending = self.entry.async_create_background_task(self.hass, self._write(self._entity, value), "HEM heating request")
+
+    async def _write(self, entity, value):
+        async with self._lock:
+            try:
+                async with asyncio.timeout(8):
+                    await self.hass.services.async_call("number", "set_value", {"entity_id": entity, "value": value}, blocking=True)
+                self._failures = 0
+            except (HomeAssistantError, TimeoutError, ValueError) as err:
+                self._failures += 1
+                if self._failures in (1, 5):
+                    self.controller.audit.record("automatic", "set_value", entity, details={"value": value},
+                                                 error=str(err) or type(err).__name__)
+
+    async def close(self):
+        """HEM or Home Assistant is going down: nobody would look after the request any more."""
+        if self._closed:
+            return
+        self._closed = True
+        if self._sent is not None:
+            self._sent = None
+            await self._write(self._entity, 0)

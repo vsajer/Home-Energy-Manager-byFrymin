@@ -7,7 +7,7 @@ from .appliance_rules import DOMAINS
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS
 from .costs import clean as clean_prices
 from .device_rules import DEVICES, valid_device_rules
-from .heating import clean as clean_heating
+from .heating import clean as clean_heating, clean_thermostat
 
 FORMAT = "hem-backup"
 SCHEMA = 1
@@ -17,7 +17,8 @@ LISTS = ("watched_entities", "discovery_ignored")
 
 def export(data, options, statistics, history, version, created, costs=None, heating=None):
     """The document; running state such as a charge plan or a preheat is left out."""
-    keys = (*CONTROL_DEFAULTS, *SWITCHES, *LISTS, "interventions_active", "outlets", "device_rules", "prices", "heating")
+    keys = (*CONTROL_DEFAULTS, *SWITCHES, *LISTS, "interventions_active", "outlets", "device_rules", "prices", "heating",
+            "heating_thermostat")
     return {
         "format": FORMAT, "schema": SCHEMA, "version": version, "created": created,
         "entities": {role: data.get(role) for role in ENTITY_DOMAINS},
@@ -91,6 +92,8 @@ def parse(document, check_controls, check_outlet):
         options["prices"] = clean_prices(saved["prices"])
     if "heating" in saved:
         options["heating"] = clean_heating(saved["heating"])
+    if "heating_thermostat" in saved:
+        options["heating_thermostat"] = clean_thermostat(saved["heating_thermostat"])
     # A restored setup never starts switching by itself.
     options.update(interventions_active=False, control_outlets=True)
     return data, options

@@ -1,0 +1,175 @@
+"""HEM's heating thermostat against a simulated house, boiler and radiators."""
+
+import pytest
+
+from hem.heating_control import Advice, Cycling, Regulation, Room, curve, implied_design
+
+SETTINGS = {"design": 50, "max_flow": 65}
+
+
+class House:
+    """A house that loses heat, water in the radiators and a boiler that cannot burn below its lowest power."""
+
+    def __init__(self, outside, room=20.0, lowest=3500, loss=160, design=48, emitter="radiator", settings=SETTINGS):
+        self.outside, self.room, self.water, self.now = outside, room, 25.0, 0
+        self.lowest, self.loss, self.emitter, self.settings = lowest, loss, emitter, settings
+        # Radiators that just heat this house at -12 °C with the design water.
+        self.size = loss * 32 / (design - 20) ** 1.3
+        self.burning, self.starts, self.target = False, 0, 21
+        self.regulation = Regulation()
+        self.locked = 0
+        self.rooms = []
+        self.last = {}
+
+    def boiler(self, setpoint, seconds):
+        if self.burning and (setpoint == 0 or self.water > setpoint + 5):
+            self.burning, self.locked = False, self.now + 120
+        elif not self.burning and setpoint > 0 and self.water < setpoint - 4 and self.now >= self.locked:
+            self.burning = True
+            self.starts += 1
+        power = min(20000, max(self.lowest, (setpoint - self.water) * 1500)) if self.burning else 0
+        given = self.size * max(0, self.water - self.room) ** 1.3
+        self.water += (power - given) * seconds / 200000
+        self.room += (given - self.loss * (self.room - self.outside)) * seconds / 1.2e7
+
+    def run(self, hours, read=lambda room: round(room, 1)):
+        self.starts, self.rooms = 0, []
+        for _ in range(int(hours * 120)):
+            self.last = self.regulation.step(self.now, self.settings, "gas", self.emitter, {"main": (read(self.room), self.target)},
+                                             self.outside, self.water, self.burning, False)
+            for _ in range(6):
+                self.boiler(self.last["setpoint"], 5)
+                self.now += 5
+            self.rooms.append(self.room)
+
+
+def test_curve_follows_the_weather():
+    assert curve(50, 20, -12, "radiator") == pytest.approx(50)
+    assert curve(50, 20, 20, "radiator") == 20 and curve(50, 20, 30, "radiator") == 20
+    assert 20 < curve(50, 20, 10, "radiator") < curve(50, 20, 0, "radiator") < 50
+    assert implied_design(curve(47, 21, -3, "floor"), 21, -3, "floor") == pytest.approx(47)
+    assert implied_design(30, 21, 17, "floor") is None
+
+
+@pytest.mark.parametrize("outside", [-12, -5, 0])
+def test_the_room_is_brought_to_the_target_and_held(outside):
+    house = House(outside, room=19)
+    house.run(12)
+    assert max(house.rooms) < 21.6
+    house.run(24)
+    assert 20.7 < min(house.rooms) and max(house.rooms) < 21.3
+
+
+@pytest.mark.parametrize("outside", [4, 9, 13])
+def test_low_demand_runs_in_planned_cycles(outside):
+    house = House(outside)
+    house.run(12)
+    house.run(24)
+    assert house.starts <= 24 * 3 + 1
+    assert 20.6 < min(house.rooms) and max(house.rooms) < 21.4
+
+
+def test_a_boiler_that_can_burn_low_is_not_cycled():
+    house = House(-5, lowest=1000)
+    house.run(24)
+    assert not house.last["cycling"] and house.starts <= 3
+
+
+@pytest.mark.parametrize("design", [40, 60])
+def test_a_wrong_curve_is_corrected(design):
+    house = House(-5, settings={"design": design, "max_flow": 65})
+    house.run(24)
+    house.run(24)
+    assert 20.7 < min(house.rooms) and max(house.rooms) < 21.3
+
+
+def test_a_night_setback_turns_the_heating_off_and_the_morning_does_not_overshoot():
+    house = House(0)
+    house.run(24)
+    house.target = 18
+    house.run(1)
+    assert house.last["setpoint"] == 0 and house.last["state"] == "idle"
+    house.run(7)
+    house.target = 21
+    house.run(12)
+    assert max(house.rooms) < 21.6 and house.rooms[-1] > 20.7
+
+
+def test_without_the_room_the_curve_heats():
+    room = Room(3)
+    answer = room.update(0, None, 21, 0, SETTINGS, "radiator")
+    assert answer["request"] == pytest.approx(curve(50, 21, 0, "radiator") + 3)
+
+
+def test_a_new_curve_does_not_move_the_water():
+    room = Room(6)
+    before = room.update(0, 21, 21, -5, {"design": 45, "max_flow": 65}, "radiator")["request"]
+    after = room.update(30, 21, 21, -5, {"design": 50, "max_flow": 65}, "radiator")["request"]
+    assert after == pytest.approx(before, abs=.3)
+
+
+def test_the_neediest_room_decides():
+    result = Regulation().step(0, SETTINGS, "gas", "radiator", {"main": (22, 21), "attic": (18, 20)}, 0, 30, False, False)
+    assert result["lead"] == "attic" and result["state"] == "heating"
+
+
+def test_a_window_stops_the_heating_but_not_the_frost_protection():
+    regulation = Regulation()
+    step = lambda now, room: regulation.step(now, SETTINGS, "gas", "radiator", {"main": (room, 21)}, -5, 30, False, False, allowed=False)
+    assert step(0, 19)["setpoint"] == 0
+    assert step(30, 5.5)["state"] == "frost" and step(60, 6.5)["setpoint"] == 32
+    assert step(90, 7.1)["setpoint"] == 0
+
+
+def test_water_is_never_asked_over_the_limit():
+    for supply in (30, 48, 60):
+        result = Regulation().step(0, {"design": 45, "max_flow": 40}, "gas", "floor", {"main": (10, 22)}, -20, supply, False, False)
+        assert 0 < result["setpoint"] <= 40
+
+
+def test_a_source_that_overheats_a_floor_is_stopped():
+    regulation = Regulation()
+    settings = {"design": 38, "max_flow": 40}
+    states = [regulation.step(now, settings, "gas", "floor", {"main": (19, 21)}, -5, 55, True, False)["state"] for now in range(0, 300, 30)]
+    assert states[0] == "heating" and states[-1] == "too_hot"
+
+
+def test_hot_water_does_not_start_the_cycling():
+    cycling = Cycling()
+    for now in range(0, 1200, 30):
+        assert cycling.update(now, 35, 21, 70, True, True, 65, "gas") == 35
+    for now in range(1200, 1470, 30):
+        cycling.update(now, 35, 21, 60, True, False, 65, "gas")
+    assert not cycling.active
+
+
+def test_a_heat_pump_gets_long_runs():
+    cycling = Cycling(True, 40)
+    _duty, run, pause = cycling.times(27, 21, "pump")
+    assert run >= 900 and pause >= 900 and run + pause >= 2700
+
+
+def test_advice_needs_evenings_that_agree():
+    advice = Advice()
+    def evening(day, design):
+        start = day * 86400
+        for now in range(start, start + 7200, 30):
+            advice.add(now, f"2026-01-{day:02}", True, True, curve(design, 21, -2, "radiator"), 21, -2, "radiator")
+    for day in range(1, 5):
+        evening(day, 44)
+    assert advice.result(50)["suggested"] is None
+    evening(5, 44)
+    assert advice.result(50)["suggested"] == 45 and advice.result(44)["suggested"] == 44
+    again = Advice(advice.days)
+    assert again.result(46)["suggested"] == 44
+    for day in range(6, 11):
+        evening(day, 56)
+    assert again.result(50)["suggested"] == 45 and advice.result(50)["suggested"] == 50
+
+
+def test_what_was_learned_survives_a_restart():
+    house = House(-5, settings={"design": 42, "max_flow": 65})
+    house.run(24)
+    house.regulation = Regulation(house.regulation.snapshot())
+    house.run(12)
+    assert 20.7 < min(house.rooms) and max(house.rooms) < 21.3

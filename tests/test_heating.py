@@ -175,3 +175,17 @@ def test_import_from_the_older_integration():
     assert settings["entities"] == {"gas_meter": "sensor.gas"} and settings["low_pressure"] == 1
     assert settings["tasks"] == [{"label": "Revize", "due": "2027-09-01", "months": 0}]
     assert imported({}, None)["source"] == "gas"
+
+
+def test_the_thermostat_needs_its_sensors_and_spares_a_floor():
+    from hem.heating import clean, clean_thermostat
+    assert clean({})["control"]["enabled"] is False
+    with pytest.raises(ValueError):
+        clean({"control": {"enabled": True, "room": "sensor.a"}})
+    with pytest.raises(ValueError):
+        clean({"control": {"room": "climate.smart_energy_heating"}})
+    floor = clean({"emitter": "floor", "control": {"design": 70, "max_flow": 75}})["control"]
+    assert floor["design"] == 45 and floor["max_flow"] == 50
+    assert clean_thermostat(None) == {"target": 21, "on": True}
+    with pytest.raises(ValueError):
+        clean_thermostat({"target": 60})

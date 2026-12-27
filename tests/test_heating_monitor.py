@@ -39,9 +39,11 @@ class House:
     def __init__(self, module):
         self.module, self.now, self.states, self.published = module, START, {}, {}
         module.dt_util.now = module.dt_util.utcnow = lambda: self.now
+        self.sat, self.refuse, self.options = [], False, {}
         self.settings = {"enabled": True, "water": "tank", "coil": True, "cheaper_source": True, "entities": ENTITIES,
                          "low_pressure": 1, "gas": {"periods": [{"from": "2026-01-01", "supply": 1000}]}}
         self.controller = SimpleNamespace(
+            active=True, action_lock=asyncio.Lock(),
             config={"ev_notify_service": "notify.phone", "has_boiler": True}, audit=MagicMock(),
             price=lambda low=None: 3.0, supply_price=lambda: 3.0,
             _publish=lambda key, values: self.published.update(values))
@@ -57,7 +59,16 @@ class House:
         hass = MagicMock()
         hass.states.get = self.states.get
         hass.config.components = set()
-        entry = MagicMock(options={"heating": self.settings}, entry_id="x")
+        hass.config_entries.async_entries = lambda domain: self.sat if domain == "sat" else []
+        self.sent = []
+
+        async def call(_domain, _service, data, blocking):
+            self.sent.append(data["value"])
+            if self.refuse:
+                raise ValueError("no")
+            self.set(data["entity_id"], data["value"])
+        hass.services.async_call = call
+        entry = MagicMock(options={"heating": self.settings, **self.options}, entry_id="x")
         entry.async_create_background_task = lambda _hass, job, _name: asyncio.run(job)
         self.monitor = self.module.HeatingMonitor(hass, entry, self.controller)
         self.monitor.memory = memory or {}
@@ -65,7 +76,8 @@ class House:
 
     def set(self, entity, value):
         unit = {"sensor.gas": "m³", "sensor.pressure": "bar"}.get(entity, "°C")
-        self.states[entity] = SimpleNamespace(state=value, attributes={"unit_of_measurement": unit})
+        self.states[entity] = SimpleNamespace(state=value, attributes={"unit_of_measurement": unit},
+                                              last_reported=self.now, last_changed=self.now)
 
     def run(self, seconds=30, step=30):
         for _ in range(max(1, seconds // step)):
@@ -162,3 +174,146 @@ def test_switched_off_does_nothing(house):
     house.start()
     house.run()
     assert house.monitor.coil_waits() is False and house.monitor.entities == {} and house.published["enabled"] is False
+
+
+def regulated(house, **control):
+    """The house with the thermostat on, a cold room and a boiler that takes requests."""
+    house.settings = {"enabled": True, "entities": {**ENTITIES, "target": "number.flow"},
+                      "control": {"enabled": True, "room": "sensor.room", "outside": "sensor.outside", **control}}
+    for entity, value in (("sensor.room", "20"), ("sensor.outside", "0"), ("number.flow", "0"), ("sensor.supply", "30")):
+        house.set(entity, value)
+    house.start()
+    return house
+
+
+def control(house):
+    return house.published["control"]
+
+
+def test_nothing_is_written_until_the_thermostat_is_on(house):
+    regulated(house, enabled=False).run(600)
+    assert house.sent == [] and control(house) == {"enabled": False}
+
+
+def test_a_cold_room_asks_for_water_again_and_again(house):
+    regulated(house).run(300)
+    assert control(house)["state"] == "heating" and 35 < house.sent[-1] <= 60
+    assert 5 <= len(house.sent) <= 8 and house.published["warnings"] == []
+
+
+@pytest.mark.parametrize("stop", ["master", "settings", "close", "mistake"])
+def test_the_request_is_taken_back_when_hem_stops(house, stop):
+    regulated(house)
+    assert house.sent[-1] > 0
+    if stop == "master":
+        house.controller.active = False
+        house.run(120)
+    elif stop == "settings":
+        house.settings["control"]["enabled"] = False
+        house.monitor.apply()
+        house.run(120)
+    elif stop == "mistake":
+        house.monitor.thermostat.regulation.step = MagicMock(side_effect=RuntimeError)
+        house.run(120)
+    else:
+        asyncio.run(house.monitor.release())
+        house.run(120)
+    assert house.sent[-1] == 0 and house.sent.count(0) == 1
+
+
+def test_sat_has_the_boiler_for_itself(house):
+    house.sat = [SimpleNamespace(disabled_by=None, source="user", data={}, options={})]
+    regulated(house).run(300)
+    assert house.sent == [] and "SAT" in control(house)["text"]
+    house.sat[0].disabled_by = "user"
+    house.run()
+    assert house.sent[-1] > 0
+    # Once SAT is back, its request must not be overwritten, not even by a farewell.
+    house.sat[0].disabled_by, before = None, len(house.sent)
+    house.run(300)
+    assert len(house.sent) == before
+
+
+def test_a_lost_room_sensor_leaves_the_weather_and_both_stop_the_heating(house):
+    regulated(house).run(60)
+    house.set("sensor.room", "unavailable")
+    house.run(300)
+    assert house.kinds == [] and control(house)["room"] == 20
+    house.run(600)
+    assert house.kinds == ["control"] and house.sent[-1] > 0 and control(house)["error"] is None
+    house.set("sensor.outside", "unavailable")
+    house.run(6 * 3600 + 60, step=60)
+    assert house.sent[-1] == 0 and control(house)["state"] == "blocked" and house.notices == 2
+
+
+def test_a_sensor_that_froze_is_not_trusted(house):
+    regulated(house)
+    for _ in range(7 * 60):
+        house.set("sensor.outside", "0")
+        house.set("sensor.supply", "40")
+        house.run(60, step=60)
+    assert control(house)["room"] is None and "Chybí teplota v pokoji" in house.published["warnings"][0]
+
+
+def test_after_a_start_the_thermostat_waits_for_the_sensors(house):
+    regulated(house)
+    house.set("sensor.room", "unknown")
+    house.start()
+    house.run(120)
+    assert house.sent == [] and control(house)["state"] == "waiting"
+    house.set("sensor.room", "20")
+    house.run()
+    assert house.sent[-1] > 0
+
+
+def test_an_open_window_and_the_switch_stop_the_heating(house):
+    house.set("binary_sensor.window", "off")
+    regulated(house, windows=["binary_sensor.window"]).run(60)
+    house.set("binary_sensor.window", "on")
+    house.run(120)
+    assert house.sent[-1] == 0 and "okno" in control(house)["text"]
+    house.set("binary_sensor.window", "off")
+    house.run()
+    assert house.sent[-1] > 0
+    house.options = {"heating_thermostat": {"on": False, "target": 21}}
+    house.start()
+    house.run(60)
+    assert set(house.sent) == {0} and control(house)["state"] == "idle"
+
+
+def test_a_boiler_that_refuses_or_is_overruled_is_told_once(house):
+    regulated(house)
+    house.refuse = True
+    house.run(900)
+    assert house.kinds == ["control"] and len(house.published["warnings"]) == 1
+    house.refuse = False
+    house.run(180)
+    assert house.published["warnings"] == []
+    for _ in range(20):
+        house.set("number.flow", "70")
+        house.run()
+    assert house.kinds == ["control", "control"] and "něco jiného" in house.published["warnings"][0]
+
+
+def test_other_rooms_can_ask_for_heat(house):
+    regulated(house, rooms=["climate.attic"])
+    house.set("sensor.room", "23")
+    house.states["climate.attic"] = SimpleNamespace(state="heat", last_reported=house.now, last_changed=house.now, attributes={
+        "current_temperature": 18, "temperature": 20, "temperature_unit": "°C", "friendly_name": "Attic"})
+    house.run(60)
+    assert control(house)["lead"] == "Attic" and house.sent[-1] > 0
+    house.states["climate.attic"].state = "off"
+    house.run(60)
+    assert house.sent[-1] == 0
+
+
+def test_settings_of_sat_are_taken_over(house):
+    entry = SimpleNamespace(data={"inside_sensor_entity_id": "sensor.room", "outside_sensor_entity_id": ["weather.home"],
+                                  "heating_system": "radiators", "secondary_climates": ["climate.attic"]},
+                            options={"heating_curve_coefficient": 1.5, "maximum_setpoint": 55, "home_temperature": 20.5})
+    found = house.module.from_sat(entry)
+    assert found["emitter"] == "radiator"
+    assert found["control"] | {"room": "sensor.room", "outside": "weather.home", "rooms": ["climate.attic"], "design": 43.5,
+                               "max_flow": 55, "home": 20.5, "enabled": False} == found["control"]
+    entry.data["inside_sensor_entity_id"] = "input_number.room"
+    assert house.module.from_sat(entry) is None

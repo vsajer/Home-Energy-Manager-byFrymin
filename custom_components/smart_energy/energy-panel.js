@@ -1006,6 +1006,8 @@ const auditActions = {
   watch_change: "Změna sledované entity", watch_remove: "Odebrání sledované entity",
   controls_save: "Změna nastavení regulátoru", outlet_add: "Přidání zásuvky",
   heating_save: "Změna nastavení topení",
+  heating_start: "Topení: začátek", heating_stop: "Topení: konec", heating_target: "Cílová teplota v pokoji",
+  heating_release: "Topení: povel kotli zrušen",
   backup_restore: "Obnovení ze zálohy", outlet_edit: "Úprava zásuvky", outlet_remove: "Odebrání zásuvky",
   mode_change: "Změna režimu", departure_start: "Povolena příprava před jízdou",
   departure_cancel: "Zrušeno povolení odběru", departure_finished: "Příprava před jízdou ukončena",

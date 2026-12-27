@@ -19,7 +19,7 @@ from .panel_api import async_register_commands
 from .priority import migrate_priorities, migrate_priority_range
 from .statistics import EnergyStatistics
 
-PLATFORMS = [Platform.NUMBER, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.CLIMATE, Platform.NUMBER, Platform.SENSOR, Platform.SWITCH]
 PANEL_PATH = "smart-energy"
 PANEL_ASSET = "/smart_energy_assets/energy-panel.js"
 CARD_ASSET = "/smart_energy_assets/energy-cockpit.js"
@@ -126,6 +126,7 @@ async def async_setup_entry(hass, entry):
 
     # Home Assistant stops without unloading entries, and the counters are otherwise saved once a minute.
     async def save_counters(_event):
+        await controller.heating.release()
         await _flush(controller)
 
     entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, save_counters))

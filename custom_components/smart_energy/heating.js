@@ -28,14 +28,30 @@ const PRESETS = [
   ["Elektrokotel + bojler", "electric", "tank", "radiator", false],
 ];
 const LABELS = {
+  room:"Pokoj",
   burner:"Hořák", modulation:"Výkon hořáku", heating:"Vytápění", hot_water:"Ohřev vody", water_charging:"Nabíjení bojleru",
   water_enabled:"Příprava teplé vody povolená", pump:"Oběhové čerpadlo", supply:"Výstup", target:"Požadovaný výstup",
   return:"Zpátečka", outdoor:"Venku", pressure:"Tlak vody", water_temperature:"Teplá voda", water_target:"Cíl teplé vody",
   water_flow:"Průtok teplé vody", exhaust:"Spaliny", starts:"Starty hořáku", runtime:"Hořák celkem",
+  supply_limit:"Nejvyšší výstup v kotli", heating_enabled:"Vytápění povolené v kotli",
   service_code:"Provozní kód", service_number:"Číslo kódu", last_error:"Poslední hlášení", heat_energy:"Teplo do topení",
   water_energy:"Teplo do vody", gas_meter:"Plynoměr", electricity_meter:"Elektroměr topení" };
 const UNITS = { modulation:"%", supply:"°C", target:"°C", return:"°C", outdoor:"°C", pressure:"bar", water_temperature:"°C",
-  water_target:"°C", water_flow:"l/min", exhaust:"°C" };
+  room:"°C", water_target:"°C", water_flow:"l/min", exhaust:"°C" };
+const PRESET_NAMES = { home:"DOMA", sleep:"NOC", away:"PRYČ" };
+const CONTROL_DEFAULTS = { radiator:{ design:50, max_flow:60 }, both:{ design:45, max_flow:50 }, floor:{ design:35, max_flow:40 } };
+
+// Buttons of the card: half a degree less or more in the tile of the room; the remembered temperatures and off under it.
+export function thermostatButtons(control) {
+  if (!control?.enabled) return { steps:[], modes:[] };
+  const call = (service, data = {}) => ({ service, data:{ entity_id:control.entity, ...data } });
+  const step = (change) => call("set_temperature", { temperature:Math.max(5, Math.min(28, Math.round((control.target + change) * 2) / 2)), hvac_mode:"heat" });
+  return { steps:[{ text:"−", label:"Ubrat půl stupně", ...step(-.5) }, { text:"+", label:"Přidat půl stupně", ...step(.5) }], modes:[
+    ...Object.entries(control.presets).map(([key, value]) => ({ text:PRESET_NAMES[key], label:`${number(value)} °C v pokoji`,
+      pressed:control.on && control.target === value, ...call("set_preset_mode", { preset_mode:key }) })),
+    { text:"OFF", label:"Netopit, hlídat jen mráz", pressed:!control.on, ...call("set_hvac_mode", { hvac_mode:"off" }) },
+  ] };
+}
 const PUMP_LABELS = { burner:"Kompresor", modulation:"Výkon čerpadla", starts:"Starty kompresoru", runtime:"Kompresor celkem" };
 const ELECTRIC_LABELS = { burner:"Topné těleso", modulation:"Výkon kotle", starts:"Starty kotle", runtime:"Kotel celkem" };
 const labelOf = (field, source) => (source === "pump" ? PUMP_LABELS : source === "electric" ? ELECTRIC_LABELS : {})[field] ?? LABELS[field];
@@ -176,7 +192,10 @@ export function heatingFacts(data, shared, boiler = {}, tank = {}) {
   if (shared && known(boiler.statistics?.today_kwh)) stats.push(["Spirála dnes", number(boiler.statistics.today_kwh, 2) + " kWh"]);
   if (known(data.heat_price)) stats.push(["Cena tepla", money(data.heat_price) + "/kWh"]);
   if (made.length) stats.push(["Teplo dnes", number(made.reduce((sum, value) => sum + value, 0)) + " kWh"]);
+  const control = data.control?.enabled ? data.control : null;
   const tiles = [["Topení", off ? "—" : heating ? "Topí" : "Stojí", ran(today.heating_s)]];
+  if (control) tiles.unshift(["Pokoj", (known(control.room) ? number(control.room) : "—") + (control.on ? " → " + number(control.target) : "") + " °C",
+    control.on ? (control.state === "blocked" ? "HEM neřídí" : "řídí HEM") : "vypnuto"]);
   if (data.water === "tank") {
     tiles.push(["Teplá voda", waterNow === null ? "—" : Math.round(waterNow) + (known(data.water_target) && data.water_target > 0
       ? " → " + Math.round(data.water_target) : "") + " °C", coil ? "hřeje spirála" : water ? "ohřívá se" : off ? "" : "neohřívá se"]);
@@ -296,6 +315,27 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <div class="form-grid">${tick("cheaper_source", "Ohřívat vodu levnějším zdrojem")}</div>
           <p class="hint heat-compare"></p>
         </details>
+        <details class="fold heat-control"><summary>Regulace topení</summary>
+          <p class="hint">HEM podle počasí a teploty v pokoji sám počítá, jak teplou vodu má kotel posílat. Do kotle zapisuje jen tuto teplotu.
+            Funguje jen se zapnutým Řízením HEM. Termostat na zdi, který kotel také řídí, by se s HEM přetahoval.</p>
+          <p class="hint heat-control-now"></p>
+          <div class="buttons"><button type="button" class="action heat-sat" hidden>Převzít nastavení ze SAT</button></div>
+          <div class="form-grid">
+            ${field("Teplota v pokoji", '<input type="text" data-control="room" list="heat-list-room">')}
+            ${field("Teplota venku nebo počasí", '<input type="text" data-control="outside" list="heat-list-outside">')}
+            ${field("Teplota vody při −12 °C venku", '<input type="number" min="25" max="80" step="0.5" data-control="design">')}
+            ${field("Nejvyšší teplota vody (°C)", '<input type="number" min="25" max="80" step="1" data-control="max_flow">')}
+            ${field("DOMA (°C)", '<input type="number" min="5" max="28" step="0.5" data-control="home">')}
+            ${field("NOC (°C)", '<input type="number" min="5" max="28" step="0.5" data-control="sleep">')}
+            ${field("PRYČ (°C)", '<input type="number" min="5" max="28" step="0.5" data-control="away">')}
+          </div>
+          <div class="heat-choice"><span>Další pokoje</span><div class="heat-rooms"></div></div>
+          <div class="heat-choice"><span>Okna</span><div class="heat-windows"></div></div>
+          <p class="hint">Další pokoje jsou termostaty s vlastním cílem; kotel topí, když teplo potřebuje aspoň jeden. Otevřené okno topení po minutě zastaví.</p>
+          <datalist id="heat-list-room"></datalist><datalist id="heat-list-outside"></datalist>
+          <datalist id="heat-list-climates"></datalist><datalist id="heat-list-openings"></datalist>
+          ${field("Řídit topení", '<input type="checkbox" data-control="enabled">')}
+        </details>
         <details class="fold"><summary>Účinnost</summary><div class="form-grid">
           ${field("Účinnost kotle (%)", amount("efficiency", 50, 110, 1))}
           ${field("Topný faktor čerpadla (COP)", amount("cop", 1, 8, .1))}</div>
@@ -319,6 +359,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       </div>
       <p class="message heat-message" role="status"></p>`;
     this.own((input) => this.changed(input));
+    this.find(".heat-sat").addEventListener("click", () => this.save((settings) => {
+      const { emitter, control } = this.state.sat;
+      Object.assign(settings, { emitter:settings.emitter === "both" ? "both" : emitter, control:{ ...control, enabled:settings.control.enabled } });
+    }));
     this.find(".heat-task-add").addEventListener("click", () => this.save((settings) => {
       settings.tasks.push({ label:"Roční prohlídka", due:todayIso().replace(/^\d+/, (year) => Number(year) + 1).replace("-02-29", "-02-28"), months:12 });
     }));
@@ -326,13 +370,24 @@ class SmartEnergyHeatingSettings extends HeatingPart {
 
   changed(input) {
     if (!this.state) return;
-    const { flag, text, field, task } = input.dataset;
+    const { flag, text, field, task, control, list } = input.dataset;
     const amount = input.dataset.number;
     if (flag === "enabled" && input.checked && this.state.suggestion) {
       // The first switch-on takes over what was found.
       return this.save((settings) => Object.assign(settings, this.state.suggestion.settings, { enabled:true }));
     }
     if (flag) return this.save((settings) => { settings[flag] = input.checked; });
+    if (control) {
+      if (input.type === "number" && input.value === "") return this.show();
+      return this.save((settings) => {
+        settings.control[control] = input.type === "checkbox" ? input.checked : input.type === "number" ? Number(input.value) : input.value.trim();
+      });
+    }
+    if (list) {
+      const value = input.value.trim();
+      input.value = "";
+      return value ? this.save((settings) => { settings.control[list].push(value); }) : undefined;
+    }
     if (amount) return this.save((settings) => { settings[amount] = Number(input.value || 0); });
     if (text) return this.save((settings) => { settings[text] = input.value; });
     if (field) {
@@ -349,6 +404,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
 
   choose(change) {
     return this.save((settings) => {
+      // Water for radiators would harm a floor, so another emitter starts from its own numbers.
+      if (change.emitter && change.emitter !== settings.emitter) Object.assign(settings.control, CONTROL_DEFAULTS[change.emitter]);
       Object.assign(settings, change);
       if (settings.water !== "tank") settings.coil = false;
     });
@@ -357,7 +414,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
   show() {
     const { settings, suggestion, prices, efficiency } = this.state;
     const typing = this.getRootNode().activeElement;
-    this.find(".heat-intro").textContent = settings.enabled ? "HEM kotel nebo čerpadlo jen sleduje, nic v něm nepřepíná."
+    this.find(".heat-intro").textContent = settings.enabled ? settings.control.enabled ? "HEM topení řídí: nastavuje teplotu topné vody." : "HEM kotel nebo čerpadlo jen sleduje. Řídit ho začne, až zapneš Regulaci topení."
       : suggestion?.imported ? "Našel jsem integraci Přehled topení. Zapnutím převezmu její nastavení."
         : Object.keys(suggestion?.found ?? {}).length ? "Našel jsem kotel připojený přes EMS‑ESP. Zapnutím ho přidáš do přehledu."
           : "Karta s kotlem nebo tepelným čerpadlem v přehledu. HEM ho jen sleduje.";
@@ -392,8 +449,41 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     this.find('[data-number="cop"]').closest("label").hidden = settings.source !== "pump";
     this.find(".heat-efficiency").textContent = settings.source === "gas" && known(efficiency)
       ? `Podle plynoměru a tepla z kotle vychází ${efficiency} %.` : "Používá se pro cenu tepla.";
+    this.showControl(typing);
     this.showFields(typing);
     this.showTasks();
+  }
+
+  showControl(typing) {
+    const { settings:{ control }, sat } = this.state;
+    const states = Object.values(this.hass.states);
+    const name = (id) => this.hass.states[id]?.attributes.friendly_name ?? id;
+    this.querySelectorAll("[data-control]").forEach((input) => {
+      if (input.type === "checkbox") input.checked = control[input.dataset.control];
+      else if (input !== typing) input.value = control[input.dataset.control];
+    });
+    const degrees = (state) => ["°C", "°F"].includes(state.attributes.unit_of_measurement);
+    const of = (domain) => (state) => state.entity_id.startsWith(domain + ".") && state.entity_id !== "climate.smart_energy_heating";
+    for (const [id, fits] of [["room", (state) => of("climate")(state) || of("sensor")(state) && degrees(state)],
+      ["outside", (state) => of("weather")(state) || of("sensor")(state) && degrees(state)], ["climates", of("climate")],
+      ["openings", (state) => of("binary_sensor")(state) && ["window", "door", "opening", "garage_door"].includes(state.attributes.device_class)]]) {
+      this.find("#heat-list-" + id).replaceChildren(...states.filter(fits).map((state) => new Option(name(state.entity_id), state.entity_id)));
+    }
+    for (const [key, list, box] of [["rooms", "climates", ".heat-rooms"], ["windows", "openings", ".heat-windows"]]) {
+      if (this.find(box).contains(typing) && typing.value) continue;
+      const add = make("input", { type:"text", placeholder:"přidat entitu", ariaLabel:key === "rooms" ? "Přidat pokoj" : "Přidat okno" });
+      add.dataset.list = key;
+      add.setAttribute("list", "heat-list-" + list);
+      this.find(box).replaceChildren(...control[key].map((id) => {
+        const button = make("button", { type:"button", className:"action", textContent:name(id) + " ✕", title:"Odebrat " + id });
+        button.addEventListener("click", () => this.save((settings) => { settings.control[key] = settings.control[key].filter((item) => item !== id); }));
+        return button;
+      }), add);
+    }
+    this.find(".heat-sat").hidden = !sat || control.enabled;
+    const now = this.hass.states["sensor.smart_energy_heating"]?.attributes.control;
+    this.find(".heat-control-now").textContent = control.enabled ? (now?.text ? "Teď: " + now.text : "")
+      : sat ? "Našel jsem SAT. Jeho nastavení můžeš převzít. HEM začne řídit, až SAT v Zařízení a službách zakážeš." : "";
   }
 
   showFields(typing) {
@@ -543,9 +633,18 @@ class SmartEnergyHeatingDetail extends HeatingPart {
         .heat-scroll :is(th,td) { padding:4px 12px 4px 0; white-space:nowrap; text-align:start; }
         .heat-log { margin:0; padding:0; list-style:none; max-height:220px; overflow:auto; font-size:13px; } .heat-log li { padding:4px 0; }
         .heat-log time { color:#b8cbdc; margin-inline-end:8px; }
+        .heat-scale { position:relative; height:12px; margin:26px 6px 22px; border-radius:6px; background:linear-gradient(90deg,#3d7fb5,#e8b04b 55%,#e2573b); }
+        .heat-scale i { position:absolute; top:-5px; width:3px; height:22px; margin-inline-start:-1px; border-radius:2px; background:#fff; transition:inset-inline-start .4s; }
+        .heat-scale i::before { content:attr(data-text); position:absolute; bottom:23px; inset-inline-start:50%; transform:translateX(-50%); font:600 11px Roboto,system-ui,sans-serif; white-space:nowrap; }
+        .heat-scale i.curve { background:#9fe3ff; } .heat-scale i.curve::before { bottom:auto; top:23px; color:#9fe3ff; }
+        .heat-terms { display:grid; grid-template-columns:repeat(auto-fit,minmax(105px,1fr)); gap:8px; margin:0; }
+        .heat-terms dt { font-size:11px; color:#b8cbdc; } .heat-terms dd { margin:2px 0 0; font-weight:650; font-variant-numeric:tabular-nums; }
         .heat-due { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:4px 0; font-size:13px; }
       </style>
-      <div class="heat-warnings"></div><div class="heat-readings"></div>
+      <div class="heat-warnings"></div>
+      <div class="heat-box heat-regulation" hidden><h3>Regulace</h3><p class="heat-regulation-text"></p><div class="heat-scale" role="img"></div>
+        <dl class="heat-terms"></dl><div class="heat-advice"></div></div>
+      <div class="heat-readings"></div>
       <div class="heat-box"><h3 class="heat-chart-title"></h3><div class="buttons heat-ranges"></div>
         <svg class="heat-chart" viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="Průběh hodnoty"><polyline/></svg>
         <p class="hint heat-chart-note"></p></div>
@@ -570,7 +669,8 @@ class SmartEnergyHeatingDetail extends HeatingPart {
   }
 
   live() {
-    const data = this.data ?? {};
+    const data = { ...this.data, ...(this.data?.control?.enabled && known(this.data.control.room) ? { room:this.data.control.room } : {}) };
+    this.regulation(data.control);
     this.find(".heat-warnings").replaceChildren(...(data.warnings ?? []).map((text) => make("p", { className:"heat-warning", textContent:"⚠ " + text })));
     const fields = Object.keys(LABELS).filter((key) => data[key] !== undefined && typeof data[key] !== "object" && !(key === "target" && data[key] === 0)
       && !(key === "water_target" && data[key] === 0));
@@ -591,6 +691,7 @@ class SmartEnergyHeatingDetail extends HeatingPart {
 
   show() {
     this.live();
+    this.advise();
     const { settings, months, messages, prices } = this.state;
     const parts = [known(prices.heat_vt) && settings.source === "gas" ? "plynový kotel " + money(prices.heat_vt) : "",
       settings.source !== "gas" && known(prices.heat_vt) ? (settings.source === "pump" ? "čerpadlo" : "elektrokotel") + ` ${money(prices.heat_vt)} ve VT a ${money(prices.heat_nt)} v NT` : "",
@@ -622,6 +723,45 @@ class SmartEnergyHeatingDetail extends HeatingPart {
       make("time", { textContent:new Date(item.time).toLocaleString("cs-CZ", { day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit" }) }),
       item.text)) : [make("li", { textContent:"Zatím žádné." })]));
     this.chart();
+  }
+
+  // Where the water is on the way from cold to the limit, and what the request is made of.
+  regulation(control) {
+    this.find(".heat-regulation").hidden = !control?.enabled;
+    if (!control?.enabled) return;
+    const key = JSON.stringify([control, this.data.supply]);
+    if (key === this.regulated) return;
+    this.regulated = key;
+    this.find(".heat-regulation-text").textContent = control.text + (control.lead ? ` Rozhoduje ${control.lead}.` : "");
+    const place = (value) => Math.max(0, Math.min(100, (value - 20) / (control.max_flow - 20) * 100)) + "%";
+    const marks = [["curve", "křivka", control.curve], ["", "voda", this.data.supply]].filter(([, , value]) => known(value));
+    this.find(".heat-scale").hidden = !known(control.curve);
+    this.find(".heat-scale").setAttribute("aria-label", marks.map(([, name, value]) => `${name} ${number(value)} °C`).join(", "));
+    this.find(".heat-scale").replaceChildren(...marks.map(([className, name, value]) => {
+      const mark = make("i", { className });
+      mark.dataset.text = `${name} ${number(value, 0)} °C`;
+      mark.style.insetInlineStart = place(value);
+      return mark;
+    }));
+    const signed = (value) => Math.abs(value) < .05 ? "0 °C" : (value > 0 ? "+" : "") + number(value) + " °C";
+    const rows = [["Podle počasí", control.curve, (value) => number(value) + " °C"], ["Pokoj proti cíli", control.p, signed], ["Naučená oprava", control.i, signed],
+      ["Tlumení", control.d, signed], ["Potřebná voda", control.request, (value) => number(value) + " °C"], ["Povel kotli", control.setpoint, (value) => value ? number(value) + " °C" : "netopit"],
+      ["Podíl zátopu", control.duty, (value) => value + " %"]].filter(([, value]) => known(value));
+    this.find(".heat-terms").replaceChildren(...rows.map(([name, value, text]) => make("div", {}, make("dt", { textContent:name }), make("dd", { textContent:text(value) }))));
+  }
+
+  advise() {
+    const { advice, settings:{ control } } = this.state;
+    const box = this.find(".heat-advice");
+    const evenings = Object.entries(advice?.days ?? {});
+    const text = !control.enabled ? "" : advice.suggested === null ? `Doporučení křivky: zatím ${evenings.length} z ${advice.needed} klidných večerů.`
+      : advice.suggested === control.design ? `Křivka sedí (${number(control.design)} °C při −12 °C venku).`
+        : `Křivka by měla být ${advice.suggested > control.design ? "teplejší" : "chladnější"}: ${number(advice.suggested)} °C místo ${number(control.design)} °C při −12 °C venku.`;
+    box.replaceChildren(make("p", { className:"hint", textContent:text, title:evenings.map(([day, value]) => `${czechDate(day)}: ${number(value)} °C`).join("\n") }));
+    if (!control.enabled || advice.suggested === null || advice.suggested === control.design) return;
+    const use = make("button", { type:"button", className:"action", textContent:"Použít" });
+    use.addEventListener("click", () => this.save((settings) => { settings.control.design = advice.suggested; }));
+    box.append(use);
   }
 
   async chart() {

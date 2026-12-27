@@ -588,6 +588,7 @@ class EnergyController:
         self._running = False
         if self.heating is not None:
             self.heating.stop()
+            await self.heating.release()
         if self._unsubscribe_states is not None:
             self._unsubscribe_states()
             self._unsubscribe_states = None

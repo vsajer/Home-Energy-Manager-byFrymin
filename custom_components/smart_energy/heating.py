@@ -1,6 +1,6 @@
 """What HEM knows about the heating: its setup, the entities it reads, counters and the price of heat.
 
-The boiler or the heat pump is only watched. Nothing here switches it.
+Nothing here talks to the boiler: heating_monitor.py reads it and thermostat.py, once turned on, asks it for warm water.
 """
 
 from datetime import date
@@ -12,6 +12,7 @@ WATERS = ("none", "flow", "tank")
 EMITTERS = ("radiator", "floor", "both")
 SWITCHES = {"enabled": False, "coil": False, "cheaper_source": False,
             "notify_fault": True, "notify_offline": True, "notify_pressure": True, "notify_task": True}
+PRESETS = ("home", "sleep", "away")
 NUMBERS = {"efficiency": (90, 50, 110), "cop": (3, 1, 8), "low_pressure": (0, 0, 10), "high_pressure": (0, 0, 10)}
 DEFAULT_BASE = "ems-esp"
 # Kč per MWh and Kč per month, both without VAT, as the gas supplier prints them.
@@ -32,6 +33,8 @@ FIELDS = {
     "supply": (("sensor",), "°C", ("curflowtemp",)),
     "target": (("sensor", "number"), "°C", ("selflowtemp",)),
     "return": (("sensor",), "°C", ("rettemp",)),
+    "supply_limit": (("number", "sensor"), "°C", ("heatingtemp",)),
+    "heating_enabled": (("switch", "binary_sensor"), "bool", ("heatingactivated",)),
     "outdoor": (("sensor",), "°C", ("outdoortemp",)),
     "pressure": (("sensor",), "bar", ("syspress",)),
     "water_temperature": (("sensor",), "°C", ("dhw_curtemp", "dhw1_curtemp", "wwcurtemp")),
@@ -104,6 +107,45 @@ def clean_gas(raw):
             "kwh_per_m3": _number(raw.get("kwh_per_m3", KWH_PER_M3), 5, 15, "kWh z m³")}
 
 
+def _entity(value, domains):
+    if (not isinstance(value, str) or not fullmatch(r"[a-z_]+\.[a-z0-9_]+", value) or value.partition(".")[0] not in domains
+            or value == "climate.smart_energy_heating"):
+        raise ValueError(f"Neplatná entita: {str(value)[:80]}.")
+    return value
+
+
+def clean_control(raw, emitter):
+    """The settings of HEM's own thermostat; raises ValueError."""
+    raw = _dict(raw or {}, "regulace")
+    floor = emitter == "floor"
+    result = {"enabled": raw.get("enabled", False)}
+    if type(result["enabled"]) is not bool:
+        raise ValueError("Neplatná volba: regulace.")
+    for key, domains in (("room", ("sensor", "climate")), ("outside", ("sensor", "weather"))):
+        result[key] = _entity(raw[key], domains) if raw.get(key) else ""
+    for key, domains in (("rooms", ("climate",)), ("windows", ("binary_sensor",))):
+        rows = raw.get(key, [])
+        if not isinstance(rows, list) or len(rows) > 20:
+            raise ValueError("Neplatný seznam: místnosti nebo okna.")
+        result[key] = list(dict.fromkeys(_entity(item, domains) for item in rows))
+    # Too warm water would harm a floor, so its limits are lower.
+    result["design"] = min(_number(raw.get("design", 35 if floor else 50), 25, 80, "teplota vody při mrazu"), 45 if floor else 80)
+    result["max_flow"] = min(_number(raw.get("max_flow", 40 if floor else 60), 25, 80, "nejvyšší teplota vody"), 50 if floor else 80)
+    for key, default in zip(PRESETS, (21, 19, 16)):
+        result[key] = _number(raw.get(key, default), 5, 28, "teplota režimu")
+    if result["enabled"] and not (result["room"] and result["outside"]):
+        raise ValueError("Nejdřív vyber teplotu v pokoji a venku.")
+    return result
+
+
+def clean_thermostat(raw):
+    """What the user turns every day: the target of the room and on or off."""
+    raw = _dict(raw or {}, "termostat")
+    if type(raw.get("on", True)) is not bool:
+        raise ValueError("Neplatná volba: termostat.")
+    return {"target": _number(raw.get("target", 21), 5, 28, "cílová teplota"), "on": raw.get("on", True)}
+
+
 def clean(raw):
     """The heating settings in their stored shape; raises ValueError."""
     raw = _dict(raw or {}, "topení")
@@ -145,6 +187,7 @@ def clean(raw):
                       "months": int(_number(item.get("months", 0), 0, 120, "opakování"))})
     result["tasks"] = tasks
     result["gas"] = clean_gas(raw.get("gas"))
+    result["control"] = clean_control(raw.get("control"), result["emitter"])
     return result
 
 

@@ -1,5 +1,18 @@
 # Změny
 
+## Připravuje se
+
+**Regulace topení**
+- HEM umí topení nejen sledovat, ale i řídit: z počasí a teploty v pokoji počítá, jak teplou vodu má kotel posílat. Do kotle zapisuje jen tuto teplotu. Volba **Řídit topení** je ve výchozím stavu vypnutá.
+- Zisky regulátoru si HEM nastavuje sám podle topné křivky. Po pěti klidných večerech navrhne lepší křivku, použiješ ji jedním tlačítkem.
+- Když je potřeba tepla menší než nejnižší výkon kotle, HEM topí v delších zátopech s přestávkami místo častého zapalování.
+- Na kartě Topení je cílová teplota s − a + a tlačítka DOMA, NOC, PRYČ a OFF. V detailu je blok Regulace.
+- Nový termostat `climate.smart_energy_heating` pro dashboardy, hlas a automatizace.
+- Další pokoje s vlastním termostatem, okna, ochrana před mrazem a strop teploty vody (pro podlahovku nejvýš 50 °C).
+- Dokud je v Home Assistantu zapnutý SAT, HEM kotel neřídí. Nastavení ze SAT převezmeš tlačítkem.
+
+Princip vychází z integrace [Smart Autotune Thermostat](https://github.com/Alexwijn/SAT), výpočet je vlastní.
+
 ## 4.0.0
 
 Do HEM přibylo topení. Nahrazuje samostatnou integraci Přehled topení (ems-esp-boiler-monitor).
