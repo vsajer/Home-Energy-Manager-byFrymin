@@ -22,6 +22,7 @@ from .const import (
     CONTROL_DEFAULTS, CONTROL_RANGES, DEVICE_CONTROLS, DOMAIN, ENTITY_DOMAINS, INDICATOR_OUTLET_RANGES, OPTIONAL_ENTITIES,
     OUTLET_DEFAULTS, OUTLET_RANGES, VERSION, valid_control_limits,
 )
+from .heating import FIELDS as HEATING_FIELDS, clean as clean_heating, gas_monthly, next_due
 from .entity_roles import QUANTITIES, ROLE_QUANTITIES, quantity_spec, unit_factor
 from .outlets import discoverable, NON_OUTLET_METERS, valid_outlet_meter
 from .appliance_rules import DOMAINS, validate_automation
@@ -67,6 +68,9 @@ def async_register_commands(hass):
     websocket_api.async_register_command(hass, import_backup)
     websocket_api.async_register_command(hass, read_prices)
     websocket_api.async_register_command(hass, write_prices)
+    websocket_api.async_register_command(hass, read_heating)
+    websocket_api.async_register_command(hass, write_heating)
+    websocket_api.async_register_command(hass, finish_heating_task)
 
 
 def _check_controls(settings):
@@ -562,7 +566,8 @@ def export_backup(hass, connection, msg):
     controller = entry.runtime_data
     connection.send_result(msg["id"], export(
         entry.data, entry.options, controller.statistics.records, controller.history.data,
-        VERSION, datetime.now(timezone.utc).isoformat(timespec="seconds"), controller.costs.data))
+        VERSION, datetime.now(timezone.utc).isoformat(timespec="seconds"), controller.costs.data,
+        controller.heating.counters.data))
 
 
 @websocket_api.require_admin
@@ -590,6 +595,7 @@ async def import_backup(hass, connection, msg):
         # Unloading flushes both stores, so the merged counters are written before the reload.
         merge_counters(msg["backup"], controller.statistics.records, controller.history.data)
         controller.costs.merge((msg["backup"].get("counters") or {}).get("costs"))
+        controller.heating.counters.merge((msg["backup"].get("counters") or {}).get("heating"))
         hass.config_entries.async_update_entry(entry, data={**entry.data, **data}, options=options)
         controller.apply_outlets(options["outlets"])
         controller.audit.record("settings", "backup_restore", details={"created": str(msg["backup"].get("created"))[:40]})
@@ -649,3 +655,89 @@ async def write_prices(hass, connection, msg):
                 update()
     connection.send_result(msg["id"], _prices(hass, entry))
 
+
+
+async def _heating(entry):
+    """The heating settings with everything the panel shows around them."""
+    heating = entry.runtime_data.heating
+    period = heating.gas_period()
+    return {
+        "settings": heating.settings,
+        # Offered until the heating is saved for the first time.
+        "suggestion": None if "heating" in entry.options else await heating.suggestion(),
+        "fields": {key: {"domains": domains, "kind": kind} for key, (domains, kind, _names) in HEATING_FIELDS.items()},
+        "entities": heating.entities,
+        "messages": heating.messages,
+        "months": heating.counters.months(),
+        "efficiency": heating.counters.efficiency(),
+        "prices": {"gas": heating.gas_kwh_price(), "gas_month": None if period is None else gas_monthly(period),
+                   "heat_vt": heating.heat_price(False), "heat_nt": heating.heat_price(True),
+                   "vt": entry.runtime_data.price(False), "nt": entry.runtime_data.price(True)},
+    }
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({"type": "smart_energy/heating", vol.Required("entry_id"): str})
+@websocket_api.async_response
+async def read_heating(hass, connection, msg):
+    if (entry := _loaded_entry(hass, connection, msg)) is not None:
+        connection.send_result(msg["id"], await _heating(entry))
+
+
+async def _save_heating(hass, connection, msg, change):
+    """Store what change() makes of the current settings, unless somebody else was faster."""
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    controller = entry.runtime_data
+    async with controller.action_lock:
+        if entry.state is not ConfigEntryState.LOADED or entry.runtime_data is not controller:
+            connection.send_error(msg["id"], "conflict", "Integrace se právě načítá. Zkus to znovu.")
+            return
+        previous = controller.heating.settings
+        try:
+            settings = clean_heating(change(previous))
+        except ValueError as err:
+            connection.send_error(msg["id"], "invalid_format", str(err))
+            return
+        if hass.config_entries.async_update_entry(entry, options={**entry.options, "heating": settings}):
+            controller.audit.record("settings", "heating_save", details={"changed": changed(previous, settings)})
+            controller.heating.apply()
+    connection.send_result(msg["id"], await _heating(entry))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/heating/save", vol.Required("entry_id"): str,
+    vol.Required("expected"): dict, vol.Required("settings"): dict,
+})
+@websocket_api.async_response
+async def write_heating(hass, connection, msg):
+    def change(previous):
+        if msg["expected"] != previous:
+            raise ValueError("Nastavení se mezitím změnilo. Otevři ho znovu.")
+        return msg["settings"]
+
+    await _save_heating(hass, connection, msg, change)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/heating/task_done", vol.Required("entry_id"): str,
+    vol.Required("label"): str, vol.Required("due"): str,
+})
+@websocket_api.async_response
+async def finish_heating_task(hass, connection, msg):
+    """A repeated task moves to its next date after today, a single one is gone."""
+    today = dt_util.now().date().isoformat()
+
+    def change(previous):
+        tasks = []
+        for task in previous["tasks"]:
+            if (task["label"], task["due"]) == (msg["label"], msg["due"]):
+                if not task["months"]:
+                    continue
+                task = {**task, "due": next_due(max(today, task["due"]), task["months"])}
+            tasks.append(task)
+        return {**previous, "tasks": tasks}
+
+    await _save_heating(hass, connection, msg, change)

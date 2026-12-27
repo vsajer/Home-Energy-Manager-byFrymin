@@ -7,6 +7,7 @@ from .appliance_rules import DOMAINS
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS
 from .costs import clean as clean_prices
 from .device_rules import DEVICES, valid_device_rules
+from .heating import clean as clean_heating
 
 FORMAT = "hem-backup"
 SCHEMA = 1
@@ -14,9 +15,9 @@ SWITCHES = ("ev_solar", "ev_night", "boiler_solar", "boiler_night")
 LISTS = ("watched_entities", "discovery_ignored")
 
 
-def export(data, options, statistics, history, version, created, costs=None):
+def export(data, options, statistics, history, version, created, costs=None, heating=None):
     """The document; running state such as a charge plan or a preheat is left out."""
-    keys = (*CONTROL_DEFAULTS, *SWITCHES, *LISTS, "interventions_active", "outlets", "device_rules", "prices")
+    keys = (*CONTROL_DEFAULTS, *SWITCHES, *LISTS, "interventions_active", "outlets", "device_rules", "prices", "heating")
     return {
         "format": FORMAT, "schema": SCHEMA, "version": version, "created": created,
         "entities": {role: data.get(role) for role in ENTITY_DOMAINS},
@@ -26,6 +27,7 @@ def export(data, options, statistics, history, version, created, costs=None):
             "history": {key: history[key] for key in ("total", "months", "estimates", "runtime", "cycles")
                         if key in history},
             **({"costs": costs} if costs else {}),
+            **({"heating": {key: heating[key] for key in ("total", "months") if key in heating}} if heating else {}),
         },
     }
 
@@ -87,6 +89,8 @@ def parse(document, check_controls, check_outlet):
     options["device_rules"] = rules
     if "prices" in saved:
         options["prices"] = clean_prices(saved["prices"])
+    if "heating" in saved:
+        options["heating"] = clean_heating(saved["heating"])
     # A restored setup never starts switching by itself.
     options.update(interventions_active=False, control_outlets=True)
     return data, options

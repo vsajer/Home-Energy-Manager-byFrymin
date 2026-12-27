@@ -15,5 +15,6 @@ Ovládací tlačítka vidí jen správce. Zdroj karty, který jsi dřív přidá
 | Solár | `type: custom:smart-energy-solar-card` |
 | Auto a wallbox | `type: custom:smart-energy-vehicle-card` |
 | Bojler | `type: custom:smart-energy-boiler-card` |
+| Topení | `type: custom:smart-energy-heating-card` |
 
 Pokud se diagnostický senzor jmenuje jinak, použij jeho skutečné ID. Ovládání je v postranním panelu **HEM**. Ukázka celého dashboardu je v souboru [dashboard.example.yaml](https://github.com/vsajer/Home-Energy-Manager-byFrymin/blob/main/dashboard.example.yaml).

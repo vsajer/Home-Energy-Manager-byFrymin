@@ -1,4 +1,5 @@
-import { describeRule } from "./appliance-editor.js?v=3.2.0";
+import { describeRule } from "./appliance-editor.js?v=4.0.0";
+import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES } from "./heating.js?v=4.0.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -499,7 +500,7 @@ class SmartEnergySolar extends HTMLElement {
     this.wires = Object.fromEntries([...root.querySelectorAll("[data-wire]")].map((item) => [item.dataset.wire, item]));
   }
 
-  set readings({ ev, boiler, outlets, states = {}, powerEntities = {}, hass }) {
+  set readings({ ev, boiler, outlets, heating, states = {}, powerEntities = {}, hass }) {
     const data = ev ?? {};
     const root = this.shadowRoot;
     this.ha = hass;
@@ -697,7 +698,7 @@ class SmartEnergySolar extends HTMLElement {
         ? (eps > limit ? "Překročen limit EPS" : "") : "",
     });
     this.newsFacts = [data, boiler, outlets, states[powerEntities.thermostat]?.attributes,
-      { sun:states["sun.sun"], states }];
+      { sun:states["sun.sun"], states, heating }];
     this.readForecast(hass);
     this.drawNews();
   }
@@ -1012,6 +1013,7 @@ export function newsLines(data, boiler, outlets, tank = {}, around = {}, now = D
   const lowEnd = low === true && plan?.low === true ? plan.until : null;
 
   if (data.inverter_alarm_status === "fault") warnings.push("⚠ Porucha měniče, automatika je omezená");
+  for (const text of around.heating?.warnings ?? []) warnings.push("⚠ " + text);
   if (plan?.state === "expired") warnings.push("⚠ Rozvrh nízkého tarifu neplatí");
   if (data.interventions_active === false) warnings.push("HEM je vypnutý a sám nic nespíná");
 
@@ -1092,10 +1094,16 @@ export function newsLines(data, boiler, outlets, tank = {}, around = {}, now = D
     if (boiler.heating === true) text += (water === null ? "" : " a") + " hřeje" + (aim > water ? " na " + aim + " °C" : "");
     else if (off) text += ", ohřev je vypnutý";
     else {
-      if (data.boiler_night === true && nextLow) event(nextLow, "bojler se může ohřát v nízkém tarifu");
+      if (data.boiler_night === true && nextLow && !around.heating?.coil_waits) event(nextLow, "bojler se může ohřát v nízkém tarifu");
       if (data.boiler_solar === true) text += ", z přebytku ze soláru se ohřeje sám";
     }
     if (text !== "Bojler") state.push(text);
+  }
+
+  const heating = around.heating;
+  if (heating?.mode === "heating" || heating?.mode === "water") {
+    state.push(SOURCE_NAMES[heating.source] + (heating.mode === "water" ? " ohřívá vodu" : " topí")
+      + (number(heating.supply) ? ", výstup " + Math.round(heating.supply) + " °C" : ""));
   }
 
   if (has("has_battery") && number(data.battery_soc)) {
@@ -1218,7 +1226,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=3.2.0" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=4.0.0" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -1544,14 +1552,122 @@ class SmartEnergyBoiler extends HTMLElement {
 }
 
 
+class SmartEnergyHeating extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode:"open" }).innerHTML = `<style>
+      ${cardSurface}
+      ${sceneStyles}
+      .garage { position:relative; display:flex; flex-direction:column; border-radius:14px; padding:9px 10px 0;
+        background:radial-gradient(ellipse at 60% 60%,#243f56, #121f30 76%); border:1px solid #456581; box-shadow:inset 0 0 22px #09131fb0; }
+      .heating-card { min-height:365px; }
+      .picture { flex:1 0 auto; display:grid; align-items:center; }
+      .picture .heat-scene { max-height:165px; }
+      .soc { display:grid; gap:8px; font-size:12px; color:#c1d9e8; padding:4px 5px 10px; }
+      .soc-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+      .soc strong { color:#f0ffe7; }
+      .power-track { height:16px; padding:3px; border:1px solid #87a7ae; border-radius:7px;
+        background:linear-gradient(#263b48,#0a1926 35%,#102631); box-shadow:inset 0 1px 2px #cce5e544,0 2px 4px #07111b99; }
+      .power-track[hidden] { display:none; }
+      .power-track > span { display:block; height:100%; width:var(--power,0%); border-radius:4px; transition:width .4s ease;
+        background:linear-gradient(#ffffff60,transparent 55%,#0003),linear-gradient(90deg,#ffc45e,#ff7a3d); }
+      dt,dd { margin:0; overflow-wrap:anywhere; }
+      dt { font-size:11px; color:#b8cbdc; }
+      dd { font-size:13px; margin-top:3px; font-weight:650; }
+      .charge-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin:0; }
+      .charge-stats dd { color:#f0ffe7; }
+      .stats { margin:11px 0 0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,92px),1fr)); gap:7px; }
+      .stats > div { min-width:0; }
+      .card .stats dt { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; line-height:16px; }
+      .card .stats dd { display:block; font-size:15px; line-height:19px; font-weight:700; min-height:0; }
+      .stats small { display:block; min-height:14px; }
+      .note { margin:0; color:#c1d9e8; font-size:11px; }
+      .note[data-warning] { color:#ffc45e; font-weight:650; }
+      .note:empty { display:none; }
+      .card .charge-profiles[hidden] { display:none; }
+      @media (prefers-reduced-motion: reduce) { .power-track > span { transition:none; } }
+      </style><section class="card heating-card" aria-label="Topení">
+      <div class="garage" data-detail="heating" tabindex="0" role="button" aria-label="Topení, otevřít detail">
+        <div class="picture"></div>
+        <div class="soc">
+          <div class="soc-heading"><span data-field="power-name"></span><strong data-field="power"></strong></div>
+          <div class="power-track" role="progressbar" aria-label="Výkon topení" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+          <dl class="charge-stats"></dl>
+          <p class="note"></p>
+        </div>
+      </div>
+      <dl class="stats"></dl>
+      <div class="charge-profiles" role="group" aria-label="Ovládání elektrické spirály v bojleru">
+        <button type="button" class="card-button" aria-pressed="false" data-boiler="on" title="Spirála ohřívá hned">ON</button>
+        <button type="button" class="card-button" aria-pressed="false" data-boiler="solar" title="Spirála ohřívá z přebytku FVE">SOLAR</button>
+        <button type="button" class="card-button" aria-pressed="false" data-boiler="night" title="Spirála ohřívá v nízkém tarifu">NT</button>
+        <button type="button" class="card-button" aria-pressed="false" data-boiler="off" title="Spirála neohřívá">OFF</button>
+      </div>
+      </section>`;
+    bindCardDetail(this, "heating");
+    for (const button of this.shadowRoot.querySelectorAll("[data-boiler]")) {
+      button.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hem-boiler-mode",
+        { detail:button.dataset.boiler, bubbles:true, composed:true })));
+    }
+  }
+
+  // Rebuilt only when something in it has changed, so the animations run on.
+  draw(selector, facts, build) {
+    const key = JSON.stringify(facts);
+    this.drawn ??= {};
+    if (this.drawn[selector] === key) return;
+    this.drawn[selector] = key;
+    build(this.shadowRoot.querySelector(selector));
+  }
+
+  set readings({ ev, boiler, heating, chargeProfiles, states = {}, powerEntities = {} }) {
+    const root = this.shadowRoot;
+    const data = heating?.enabled ? heating : { source:"gas", water:"none", emitter:"radiator" };
+    const shared = heatsTank(data, ev);
+    const facts = heatingFacts(data, shared, boiler, states[powerEntities.thermostat]?.attributes);
+    for (const button of root.querySelectorAll("[data-boiler]")) {
+      button.disabled = !chargeProfiles?.available || Boolean(chargeProfiles.pending);
+      button.setAttribute("aria-pressed", String(boilerPressed(ev)[button.dataset.boiler]));
+    }
+    root.querySelector(".charge-profiles").hidden = !shared;
+    const setup = { source:data.source, water:data.water, emitter:data.emitter, coil:data.coil };
+    this.draw(".picture", [setup, facts.live], (box) => { box.innerHTML = heatingScene(setup, facts.live); });
+    const list = (rows) => (box) => box.replaceChildren(...rows.map(([name, value, detail]) => {
+      const tile = document.createElement("div");
+      tile.append(Object.assign(document.createElement("dt"), { textContent:name }),
+        Object.assign(document.createElement("dd"), { textContent:value }));
+      if (detail !== undefined) tile.lastChild.append(Object.assign(document.createElement("small"), { textContent:detail }));
+      return tile;
+    }));
+    this.draw(".charge-stats", facts.stats, list(facts.stats));
+    this.draw(".stats", facts.tiles, list(facts.tiles));
+    const track = root.querySelector(".power-track");
+    track.hidden = facts.power === null;
+    track.style.setProperty("--power", (facts.power ?? 0) + "%");
+    track.setAttribute("aria-valuenow", String(Math.round(facts.power ?? 0)));
+    const note = root.querySelector(".note");
+    const warning = data.warnings?.[0];
+    const text = !heating?.enabled ? "Topení zapneš v HEM: Nastavení → Topení." : warning ? "⚠ " + warning
+      : data.coil_waits && shared && ev?.boiler_night === true ? "Vodu levněji ohřívá " + (data.source === "pump" ? "čerpadlo" : "kotel") + ", spirála v NT čeká." : "";
+    if (note.textContent !== text) note.textContent = text;
+    note.toggleAttribute("data-warning", Boolean(warning));
+    updateFields(root, { "power-name":facts.powerName, power:facts.powerText });
+  }
+}
+
 // The order of the overview cards is a personal choice of this browser.
 const CARD_ORDER_KEY = "hem-card-order";
-const CARD_IDS = ["solar", "vehicle", "boiler", "extra"];
+const CARD_IDS = ["solar", "vehicle", "boiler", "heating", "extra"];
 
 function storedCardOrder() {
   try {
     const saved = JSON.parse(localStorage.getItem(CARD_ORDER_KEY));
-    if (Array.isArray(saved)) return [...new Set([...saved.filter((id) => CARD_IDS.includes(id)), ...CARD_IDS])];
+    if (Array.isArray(saved)) {
+      const order = saved.filter((id) => CARD_IDS.includes(id));
+      // The heating takes the place of the boiler it may replace, also in an order stored before it existed.
+      if (order.includes("boiler") && !order.includes("heating")) order.splice(order.indexOf("boiler") + 1, 0, "heating");
+      return [...new Set([...order, ...CARD_IDS])];
+    }
   } catch { /* Storage may be blocked; the default order then applies. */ }
   return [...CARD_IDS];
 }
@@ -1576,6 +1692,7 @@ class SmartEnergyCockpit extends HTMLElement {
       <div data-card="solar"><smart-energy-solar></smart-energy-solar></div>
       <div data-card="vehicle"><smart-energy-vehicle></smart-energy-vehicle></div>
       <div data-card="boiler"><smart-energy-boiler></smart-energy-boiler></div>
+      <div data-card="heating"><smart-energy-heating hidden></smart-energy-heating></div>
       <div data-card="extra" class="extra"><slot name="extra"></slot></div>
 </div>`;
     const slot = this.shadowRoot.querySelector("slot");
@@ -1634,9 +1751,11 @@ class SmartEnergyCockpit extends HTMLElement {
     root.querySelector("smart-energy-solar").readings = readings;
     root.querySelector("smart-energy-vehicle").readings = readings;
     root.querySelector("smart-energy-boiler").readings = readings;
+    root.querySelector("smart-energy-heating").readings = readings;
     const devices = readings.ev?.devices;
     root.querySelector("smart-energy-vehicle").hidden = devices?.has_wallbox === false;
-    root.querySelector("smart-energy-boiler").hidden = devices?.has_boiler === false;
+    root.querySelector("smart-energy-boiler").hidden = devices?.has_boiler === false || heatsTank(readings.heating, readings.ev);
+    root.querySelector("smart-energy-heating").hidden = readings.heating?.enabled !== true;
   }
 }
 
@@ -1647,6 +1766,7 @@ function diagnosticsReadings(hass, config) {
     ev: states[config?.entity ?? "sensor.smart_energy_ev"]?.attributes,
     boiler: states[config?.boiler_entity ?? "sensor.smart_energy_boiler"]?.attributes,
     outlets: states[config?.outlets_entity ?? "sensor.smart_energy_outlets"]?.attributes,
+    heating: states[config?.heating_entity ?? "sensor.smart_energy_heating"]?.attributes,
     states,
   };
 }
@@ -1712,7 +1832,7 @@ class SmartEnergyCard extends HTMLElement {
     holder.style.cssText = "position:fixed; width:0; height:0; overflow:hidden";
     this.detail = holder;
     try {
-      await import("./energy-panel.js?v=3.2.0");
+      await import("./energy-panel.js?v=4.0.0");
       const panel = document.createElement("smart-energy-panel");
       panel.route = { path: "/" };
       panel.narrow = window.matchMedia("(max-width: 870px)").matches;
@@ -1794,9 +1914,10 @@ class SmartEnergyCard extends HTMLElement {
       entity: this.config.entity ?? panel?.diagnostics?.ev,
       boiler_entity: this.config.boiler_entity ?? panel?.diagnostics?.boiler,
       outlets_entity: this.config.outlets_entity ?? panel?.diagnostics?.outlets,
+      heating_entity: panel?.diagnostics?.heating,
     });
     // Buttons are offered to whoever may use them; the server refuses everybody else anyway.
-    const inner = this.view.shadowRoot?.querySelectorAll("smart-energy-solar, smart-energy-vehicle, smart-energy-boiler") ?? [];
+    const inner = this.view.shadowRoot?.querySelectorAll("smart-energy-solar, smart-energy-vehicle, smart-energy-boiler, smart-energy-heating") ?? [];
     for (const part of inner.length ? inner : [this.view]) {
       part.toggleAttribute("panel-controls", this.config.controls !== false && Boolean(panel?.entry_id)
         && this.currentHass.user?.is_admin !== false);
@@ -1839,6 +1960,7 @@ const cardFields = {
   "smart-energy-solar-card": ["title"],
   "smart-energy-vehicle-card": ["title", "controls", "stats", "tiles"],
   "smart-energy-boiler-card": ["title", "controls", "tiles"],
+  "smart-energy-heating-card": ["title", "controls", "tiles"],
   "smart-energy-appliances-card": ["title", "header", "entities", "hide", "active_only", "sort", "columns", "tile_width"],
   "smart-energy-card": ["title", "controls"],
 };
@@ -1905,6 +2027,11 @@ class SmartEnergyBoilerCard extends SmartEnergyCard {
   getCardSize() { return 4; }
 }
 
+class SmartEnergyHeatingCard extends SmartEnergyCard {
+  static viewTag = "smart-energy-heating";
+  getCardSize() { return 5; }
+}
+
 for (const [view, viewClass, type, cardClass, name, description] of [
   ["smart-energy-solar", SmartEnergySolar, "smart-energy-solar-card", SmartEnergySolarCard,
     "HEM · Solár, měnič a ATS", "Toky FVE, baterie, sítě a bypassu celého domu."],
@@ -1912,6 +2039,8 @@ for (const [view, viewClass, type, cardClass, name, description] of [
     "HEM · Auto a wallbox", "Stav baterie auta, kabel, tok energie a údaje wallboxu."],
   ["smart-energy-boiler", SmartEnergyBoiler, "smart-energy-boiler-card", SmartEnergyBoilerCard,
     "HEM · Bojler", "Teplota vody, příkon a animace ohřevu."],
+  ["smart-energy-heating", SmartEnergyHeating, "smart-energy-heating-card", SmartEnergyHeatingCard,
+    "HEM · Topení", "Kotel nebo tepelné čerpadlo, teplá voda a topení."],
 ]) {
   if (!customElements.get(view)) customElements.define(view, viewClass);
   if (!customElements.get(type)) {

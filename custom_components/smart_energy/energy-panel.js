@@ -1,8 +1,9 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=3.2.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=4.0.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=3.2.0";
-import "./prices.js?v=3.2.0";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=4.0.0";
+import "./prices.js?v=4.0.0";
+import { heatsTank } from "./heating.js?v=4.0.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -529,6 +530,13 @@ const layout = `
         </div>
       </section>
     </dialog>
+    <dialog class="detail-dialog" data-detail="heating" aria-labelledby="heating-detail-title">
+      <section class="card" id="heating">
+        <div class="panel-heading"><ha-icon icon="mdi:radiator"></ha-icon><h2 id="heating-detail-title">Topení</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
+        <div class="buttons heating-coil" hidden><button type="button" class="action">Elektrická spirála: pravidla a ruční ovládání</button></div>
+        <smart-energy-heating-detail></smart-energy-heating-detail>
+      </section>
+    </dialog>
   </main>
     <div class="settings-top" hidden>
       <div class="top-row"><span class="autosave-status message" role="status" aria-live="polite"></span></div>
@@ -536,6 +544,7 @@ const layout = `
         <a class="settings" href="/smart-energy/nastaveni/solar" data-settings-link="solar">Solární systém</a>
         <a class="settings" href="/smart-energy/nastaveni/wallbox" data-settings-link="wallbox">EV</a>
         <a class="settings" href="/smart-energy/nastaveni/bojler" data-settings-link="bojler">Bojler</a>
+        <a class="settings" href="/smart-energy/nastaveni/topeni" data-settings-link="topeni">Topení</a>
         <a class="settings" href="/smart-energy/nastaveni/spotrebice" data-settings-link="spotrebice">Spotřebiče</a>
         <a class="settings" href="/smart-energy/nastaveni/ceny" data-settings-link="ceny">Ceny</a>
         <a class="settings" href="/smart-energy/protokol" data-settings-link="protokol">Protokol</a>
@@ -543,8 +552,10 @@ const layout = `
     </div>
   <main class="settings-page" hidden>
     <div class="detail">
-      <section class="card full tuning" data-settings-view="solar wallbox bojler spotrebice ceny">
+      <section class="card full tuning" data-settings-view="solar wallbox bojler topeni spotrebice ceny">
       <smart-energy-prices data-settings-view="ceny"></smart-energy-prices>
+      <smart-energy-gas-prices data-settings-view="ceny"></smart-energy-gas-prices>
+      <smart-energy-heating-settings data-settings-view="topeni"></smart-energy-heating-settings>
       <details class="fold mode-setting" data-settings-view="solar">
           <summary>Nastavení systému</summary>
         <p class="hint">Které zařízení máš. Vypnuté zařízení zmizí ze záložek a HEM ho neřídí.</p>
@@ -726,7 +737,7 @@ const applianceModes = { monitor: "Jen sledovat", manual: "Ručně", solar: "Pod
 const applianceModeKeys = { ...Object.fromEntries(Object.entries(applianceModes).map(([key, label]) => [label, key])),
   "Auto z FVE": "solar" };
 const outletNumbers = ["watts", "min_on_s", "min_off_s"];
-const settingsTitles = { solar: "Solární systém", wallbox: "EV", bojler: "Bojler",
+const settingsTitles = { solar: "Solární systém", wallbox: "EV", bojler: "Bojler", topeni: "Topení",
   spotrebice: "Spotřebiče", notifikace: "Oznámení", ceny: "Ceny" };
 const viewAliases = { auto: "wallbox", notifikace: "wallbox", limity: "solar", kokpit: "spotrebice", entity: "spotrebice" };
 const deviceRoles = {
@@ -994,6 +1005,7 @@ const auditActions = {
   entity_assign: "Změna základní entity", watch_add: "Přidání sledované entity",
   watch_change: "Změna sledované entity", watch_remove: "Odebrání sledované entity",
   controls_save: "Změna nastavení regulátoru", outlet_add: "Přidání zásuvky",
+  heating_save: "Změna nastavení topení",
   backup_restore: "Obnovení ze zálohy", outlet_edit: "Úprava zásuvky", outlet_remove: "Odebrání zásuvky",
   mode_change: "Změna režimu", departure_start: "Povolena příprava před jízdou",
   departure_cancel: "Zrušeno povolení odběru", departure_finished: "Příprava před jízdou ukončena",
@@ -1200,7 +1212,7 @@ class SmartEnergyPanel extends HTMLElement {
       Array.from(root.querySelectorAll("[data-field]"), (el) => [el.dataset.field, el])
     );
     this.cockpit = root.querySelector("smart-energy-cockpit");
-    for (const card of this.cockpit.shadowRoot.querySelectorAll("smart-energy-solar, smart-energy-vehicle, smart-energy-boiler")) {
+    for (const card of this.cockpit.shadowRoot.querySelectorAll("smart-energy-solar, smart-energy-vehicle, smart-energy-boiler, smart-energy-heating")) {
       card.setAttribute("panel-controls", "");
     }
     const detailDialogs = new Map([...root.querySelectorAll(".detail-dialog")].map((dialog) => [dialog.dataset.detail, dialog]));
@@ -1211,8 +1223,12 @@ class SmartEnergyPanel extends HTMLElement {
       const dialog = detailDialogs.get(event.detail);
       if (dialog && !dialog.open) {
         dialog.showModal();
-        this.loadDetailRules();
+        if (event.detail === "heating") this.openHeating("detail");
+        else this.loadDetailRules();
       }
+    });
+    root.querySelector(".heating-coil button").addEventListener("click", () => {
+      this.cockpit.dispatchEvent(new CustomEvent("hem-open-detail", { detail: "boiler" }));
     });
     this.bindChargePlan(root.querySelector(".charge-plan"));
     for (const button of root.querySelectorAll(".detail-modes button")) {
@@ -1440,7 +1456,9 @@ class SmartEnergyPanel extends HTMLElement {
     if (page === 1 && this.settingsView === "ceny" && this.currentHass && this.panelConfig) {
       this.shadowRoot.querySelector("smart-energy-prices").open(this.currentHass,
         (type, changes) => this.callSettings(type, changes));
+      this.openHeating("prices");
     }
+    if (page === 1 && this.settingsView === "topeni" && this.currentHass && this.panelConfig) this.openHeating("settings");
     if (page === 1 && this.currentHass && this.panelConfig && !this.controlSnapshot && !this.loadingControls) {
       this.loadControls();
     }
@@ -1455,6 +1473,11 @@ class SmartEnergyPanel extends HTMLElement {
     } else {
       this.unsubscribe("audit");
     }
+  }
+
+  openHeating(part) {
+    const element = this.shadowRoot.querySelector(part === "prices" ? "smart-energy-gas-prices" : "smart-energy-heating-" + part);
+    element.open(this.currentHass, (type, changes) => this.callSettings(type, changes));
   }
 
   bindBackup() {
@@ -2498,7 +2521,11 @@ class SmartEnergyPanel extends HTMLElement {
     const ev = states[diagnostics.ev]?.attributes ?? {};
     const boiler = states[diagnostics.boiler]?.attributes ?? {};
     const outlets = states[diagnostics.outlets]?.attributes ?? {};
-    this.cockpit.readings = { ev, boiler, outlets, states, hass: this.currentHass, powerEntities: { thermostat: entities.boiler, climate: entities.vehicle_climate }, chargeProfiles: {
+    const heating = states[diagnostics.heating ?? "sensor.smart_energy_heating"]?.attributes ?? {};
+    this.shadowRoot.querySelector("smart-energy-heating-detail").update(this.currentHass, heating);
+    this.shadowRoot.querySelector("#heating-detail-title").textContent = ["Topení", heating.model].filter(Boolean).join(" · ");
+    this.shadowRoot.querySelector(".heating-coil").hidden = !heatsTank(heating, ev);
+    this.cockpit.readings = { ev, boiler, outlets, heating, states, hass: this.currentHass, powerEntities: { thermostat: entities.boiler, climate: entities.vehicle_climate }, chargeProfiles: {
       available: Boolean(this.entitySettings), pending: this.commandPending,
       message: this.chargeProfileMessage,
     } };

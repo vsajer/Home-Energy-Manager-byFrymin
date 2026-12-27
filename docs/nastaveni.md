@@ -36,11 +36,27 @@ Na záložce **Bojler** přiřaď termostat nebo relé spirály.
 
 Ohřev má stejná pevná pravidla jako auto: **SOLAR** ohřívá z přebytku, **NT** v nízkém tarifu, obě mohou běžet zároveň. **ON** ohřívá hned, **OFF** ohřev vypne. Dokud nezvolíš SOLAR nebo NT, HEM bojler podle přebytku ani tarifu neřídí.
 
+## 4. Topení
+
+![Karta Topení](images/topeni.jpg)
+
+Na záložce **Topení** zapni **Zobrazit topení v HEM**. Kotel nebo čerpadlo HEM jen sleduje, nic v něm nepřepíná.
+
+![Nastavení topení](images/topeni-nastaveni.jpg)
+
+- **Sestava:** vyber zdroj tepla, teplou vodu, topení a elektrickou spirálu, nebo klepni na hotovou sestavu.
+- **EMS‑ESP:** kotel připojený přes EMS‑ESP a MQTT najde HEM sám. Jiný kotel, čerpadlo nebo čidlo přiřaď v části **Odkud se berou údaje**. Co nemáš, to se neukáže.
+- **Přehled topení (ems-esp-boiler-monitor):** při prvním zapnutí HEM převezme sestavu, meze tlaku, plynoměr a termíny údržby. Pak můžeš starou integraci odebrat.
+- **Elektrická spirála:** s volbou **Ano** patří tlačítka ON, SOLAR, NT a OFF na kartě Topení spirále z kroku 3 a samostatná karta Bojler z přehledu zmizí.
+- **Plyn:** ceník a přepočet m³ na kWh zadej v **Nastavení → Ceny → Plyn**.
+- **Levnější ohřev vody:** se zapnutou volbou **Ohřívat vodu levnějším zdrojem** HEM v nízkém tarifu nezapne spirálu, když je teplo z kotle nebo čerpadla levnější.
+- **Upozornění a údržba:** porucha, výpadek údajů, tlak mimo meze a termín údržby chodí na výstupy vybrané v Oznámeních.
+
 ### Záloha a obnova
 
 Na záložce **Solární systém** v bloku **Záloha a obnova** stáhneš nastavení HEM do souboru JSON: přiřazené entity, pravidla, spotřebiče a počítadla. Obnova současné nastavení přepíše a nechá **Řízení HEM** vypnuté. Počítadla se nikdy nesníží. Soubor obsahuje názvy tvých entit, nesdílej ho veřejně.
 
-## 4. Spotřebiče
+## 5. Spotřebiče
 
 ![Seznam spotřebičů](images/spotrebice.jpg)
 
@@ -52,7 +68,7 @@ Klepni na **Přidat spotřebič**, vyber ovládací entitu a typ a zkontroluj pr
 - **Motohodiny a cykly** si zapneš u spotřebiče; stav se drží i po restartu a má vlastní senzor.
 - **Varování:** vyber entitu, stav a text, který se ukáže u ikony (například „Plná nádobka“).
 
-## 5. Zapnutí řízení
+## 6. Zapnutí řízení
 
 1. Vypni vlastní automatizace, které ovládají stejné entity. Jinak se budou s HEM přebíjet.
 2. Zapni **Řízení HEM**.

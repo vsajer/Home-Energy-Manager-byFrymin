@@ -68,11 +68,12 @@ class EnergyController:
         self.statistics = statistics
         self.history = history
         self.costs = costs
+        self.heating = None  # the HeatingMonitor, set by the integration once it is loaded
         self.entities = {role: entry.data.get(role) for role in ENTITY_DOMAINS}
         self.config = {**CONTROL_DEFAULTS, **entry.options, "control_outlets": True}
         self.outlet_settings = self._allowed_outlets(entry.options.get("outlets", []))
         self.listeners = []
-        self.diagnostics = {"ev": {}, "boiler": {}, "outlets": {}}
+        self.diagnostics = {"ev": {}, "boiler": {}, "outlets": {}, "heating": {}}
         self._unsubscribe_states = None
         self._unsubscribe_tick = None
         self._unsubscribe_indicator = None
@@ -158,6 +159,8 @@ class EnergyController:
             "mobile_app_notification_action", self._notifications.handle_action,
         )
         self._unsubscribe_tick = async_track_time_interval(self.hass, self._request, timedelta(seconds=5))
+        if self.heating is not None:
+            self.heating.start()
         self._request()
 
     def _retain_statistics(self):
@@ -583,6 +586,8 @@ class EnergyController:
 
     async def stop(self):
         self._running = False
+        if self.heating is not None:
+            self.heating.stop()
         if self._unsubscribe_states is not None:
             self._unsubscribe_states()
             self._unsubscribe_states = None
@@ -792,6 +797,15 @@ class EnergyController:
         if period is None:
             return None
         return unit_price(period, self._flag("tariff") is True if low is None else low)
+
+    def supply_price(self):
+        """Kč per kWh the house pays just now; from the inverter only for what it takes from the grid itself."""
+        price = self.price()
+        return None if price is None else price * (self._grid_share if self.source_solar() else 1)
+
+    def coil_waits(self):
+        """True when the boiler or the heat pump warms the same water cheaper than the low tariff would."""
+        return self.heating is not None and self.heating.coil_waits()
 
     def _record_costs(self, eps_w, house_on_inverter, house_solar, car_grid_w, grid_w, pv_w):
         """Count what was taken from the grid and what the own supply saved, by tariff."""
@@ -1332,7 +1346,9 @@ class EnergyController:
         boiler_rule = self._device_decision("boiler", data)
         if boiler_rule is not None and boiler_block is None:
             if not boiler_rule.run:
-                boiler_block = {"effect": "resume", "name": "Ručně vypnuto" if boiler_rule.forced else "Pravidla neohřívají"}
+                boiler_block = {"effect": "resume", "name": "Ručně vypnuto" if boiler_rule.forced
+                                else "Vodu levněji ohřívá topení" if data.tariff is True and self.boiler_mode("night")
+                                else "Pravidla neohřívají"}
             elif boiler_mode == "off" and self._restore_mode is None and self._boiler_pending is None:
                 # Hand the start to the normal recovery, which waits for a confirmed reserve.
                 modes = [mode for mode in thermostat.attributes.get("hvac_modes", []) if mode != "off"]
@@ -1967,8 +1983,9 @@ class EnergyController:
             self._device_index[device] = None
             if not self.active:
                 return None
-            return fixed_decision(saved.get("override"), self.boiler_mode("solar"), self.boiler_mode("night"),
-                                  data.tariff)
+            night = self.boiler_mode("night")
+            return fixed_decision(saved.get("override"), self.boiler_mode("solar"),
+                                  False if night and self.coil_waits() else night, data.tariff)
         if device == "ev":
             # The car has fixed rules (SOLAR, NT, ON); only the ON/OFF press is stored here.
             saved = {"override": saved["override"]} if saved.get("override") else {}

@@ -5,7 +5,7 @@
 [![HACS](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Integrace pro Home Assistant, která řídí nabíjení auta, bojler a spotřebiče podle přebytku z fotovoltaiky, tarifu a zatížení měniče.
+Integrace pro Home Assistant, která řídí nabíjení auta, bojler a spotřebiče podle přebytku z fotovoltaiky, tarifu a zatížení měniče a ukazuje, jak běží topení.
 
 *English: Home Energy Manager (HEM) is a Home Assistant integration that manages EV charging, water heating and appliances according to solar surplus, tariff and inverter load. The user interface and documentation are in Czech.*
 
@@ -15,6 +15,7 @@ Integrace pro Home Assistant, která řídí nabíjení auta, bojler a spotřebi
 
 - Nabíjení auta ze soláru nebo v nízkém tarifu, předehřev a statistiky.
 - Ohřev bojleru podle pravidel.
+- Přehled topení: plynový kotel, tepelné čerpadlo nebo elektrokotel, teplá voda, spotřeba plynu a cena tepla.
 - Spotřebiče řízené pravidly skládanými z vět, včetně termostatů a hygrostatů.
 - Nabíjení domácí baterie ze sítě, ochrana měniče (EPS) a přepínání ATS.
 - Oznámení na telefon i reproduktor a protokol povelů a změn.

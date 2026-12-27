@@ -1,0 +1,314 @@
+"""Watch the boiler or the heat pump: publish its state, count what it takes and tell when something is wrong."""
+
+import asyncio
+import logging
+from datetime import timedelta
+
+from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .const import DOMAIN, notify_targets
+from .costs import period_for
+from .heating import (FIELDS, METERS, MODE_FIELDS, HeatingCounters, clean, error_code, find_entities, gas_factor, gas_price, heat_price,
+                      imported, main_source_wins, mode, reading, water_cold)
+from .notify_out import send_notice
+
+_LOGGER = logging.getLogger(__name__)
+TICK_SECONDS = 30
+# A gateway that restarts is not worth a notice, nor a change of what heats the water.
+STEADY_SECONDS = 600
+KEPT_MESSAGES = 100
+# The meters catch up after a crash by themselves, so the disk is spared.
+SAVE_SECONDS = 600
+OLD_DOMAIN = "ems_esp_boiler_monitor"
+EVENT = f"{DOMAIN}_heating_message"
+SHOWN = ("burner", "modulation", "heating", "hot_water", "pump", "supply", "target", "return", "outdoor", "pressure",
+         "water_temperature", "water_target", "water_flow", "exhaust", "starts", "runtime", "service_code",
+         "service_number", "last_error")
+
+
+class HeatingMonitor:
+    """Only reads. The controller asks it one question: whether the coil may leave the water to the main source."""
+
+    def __init__(self, hass, entry, controller):
+        self.hass = hass
+        self.entry = entry
+        self.controller = controller
+        self.store = Store(hass, 1, f"{DOMAIN}.heating.{entry.entry_id}", private=True)
+        self.counters = HeatingCounters()
+        self.messages = []
+        self.memory = {}  # what must not be announced twice, even after a restart
+        self.settings = self._stored()
+        self.entities = {}
+        self.values = {}
+        self._coil_waits = False
+        self._cold = False
+        self._usable = None
+        self._usable_since = None
+        self._previous = {}
+        self._ran = None
+        self._unsubscribe_states = None
+        self._unsubscribe_tick = None
+        self._next_save = 0
+
+    def _stored(self):
+        try:
+            return clean(self.entry.options.get("heating"))
+        except ValueError:
+            _LOGGER.warning("The stored heating settings are not valid, heating is off")
+            return clean(None)
+
+    async def load(self):
+        data = await self.store.async_load() or {}
+        self.counters = HeatingCounters(data.get("counters"))
+        self.messages = data.get("messages") or []
+        self.memory = data.get("memory") or {}
+
+    def _snapshot(self):
+        return {"counters": self.counters.data, "messages": self.messages, "memory": self.memory}
+
+    async def flush(self):
+        await self.store.async_save(self._snapshot())
+
+    @callback
+    def start(self):
+        self._unsubscribe_tick = async_track_time_interval(self.hass, self._tick, timedelta(seconds=TICK_SECONDS))
+        self._tick()
+
+    @callback
+    def stop(self):
+        for unsubscribe in (self._unsubscribe_states, self._unsubscribe_tick):
+            if unsubscribe:
+                unsubscribe()
+        self._unsubscribe_states = self._unsubscribe_tick = None
+
+    @callback
+    def apply(self):
+        """Take over settings saved in the panel."""
+        self.settings = self._stored()
+        self._ran = None
+        self._tick()
+
+    @callback
+    def _tick(self, _now=None):
+        if self.settings["enabled"]:
+            found = {**find_entities(er.async_get(self.hass).entities.values(), self.settings["mqtt_base"]),
+                     **self.settings["entities"]}
+        else:
+            found = {}
+        if found != self.entities:
+            self.entities = found
+            if self._unsubscribe_states:
+                self._unsubscribe_states()
+                self._unsubscribe_states = None
+            if found:
+                self._unsubscribe_states = async_track_state_change_event(
+                    self.hass, sorted(set(found.values())), self._changed)
+        self._changed()
+
+    @callback
+    def _changed(self, _event=None):
+        # The heating is an addition; a mistake in it must never stop the control of the car and the boiler.
+        try:
+            self._update()
+        except Exception:
+            self._coil_waits = False
+            _LOGGER.exception("Reading of the heating failed")
+
+    def _read(self, field):
+        entity = self.entities.get(field)
+        state = self.hass.states.get(entity) if entity else None
+        if state is None:
+            return None
+        return reading(state.state, state.attributes.get("unit_of_measurement"), FIELDS[field][1])
+
+    def gas_period(self):
+        return period_for(self.settings["gas"]["periods"], dt_util.now().date().isoformat())
+
+    def gas_kwh_price(self):
+        period = self.gas_period()
+        return None if period is None else gas_price(period)
+
+    def heat_price(self, low=None):
+        """Kč per kWh of heat from the main source, now or in the given tariff."""
+        return heat_price(self.settings, self.gas_kwh_price(), self.controller.price(low))
+
+    def coil_waits(self):
+        """True when the main source heats the water cheaper than the coil would in the low tariff."""
+        return self._coil_waits
+
+    def _update(self):
+        now = dt_util.now()
+        if not self.settings["enabled"]:
+            self.values, self._coil_waits, self._usable = {}, False, None
+            self.controller._publish("heating", {"state": "off", "enabled": False})
+            return
+        values = self.values = {field: self._read(field) for field in FIELDS}
+        found = mode(values)
+        self._count(now, values)
+        self._run(now, found)
+        self._steady(now, found is not None)
+        self._cold = water_cold(values, self._cold)
+        self._coil_waits = main_source_wins(self.settings, values, self._usable, self._cold,
+                                            self.heat_price(True), self.controller.price(True))
+        warnings = self._watch(now, values, found)
+        today = self.counters.today(now)
+        meter = self.hass.states.get(self.entities.get("gas_meter", ""))
+        self.controller._publish("heating", {
+            "state": found or "unavailable",
+            "enabled": True,
+            "mode": found,
+            **{key: self.settings[key] for key in ("source", "water", "emitter", "coil", "model", "cheaper_source")},
+            "coil_waits": self._coil_waits,
+            "warnings": warnings,
+            **{field: values[field] for field in SHOWN if values[field] is not None},
+            "today": today,
+            "gas_unit": meter.attributes.get("unit_of_measurement") if meter else None,
+            "heat_price": self.heat_price(),
+            "heat_price_nt": self.heat_price(True),
+            "coil_price_nt": self.controller.price(True),
+            "entities": dict(self.entities),
+        })
+        if now.timestamp() >= self._next_save:
+            self._next_save = now.timestamp() + SAVE_SECONDS
+            self.store.async_delay_save(self._snapshot, 2)
+
+    def _count(self, now, values):
+        for field, name in (("heat_energy", "heat"), ("water_energy", "water")):
+            self.counters.meter(now, field, self.entities.get(field), values[field], lambda gained, name=name: {name: gained})
+        field = METERS[self.settings["source"]]
+        entity = self.entities.get(field)
+        state = self.hass.states.get(entity) if entity else None
+        if state is None or values[field] is None:
+            return
+        if field == "gas_meter":
+            factor = gas_factor(state.attributes.get("unit_of_measurement"), self.settings["gas"]["kwh_per_m3"])
+            price = self.gas_kwh_price()
+            if factor is None:
+                return
+
+            def amounts(gained):
+                kwh = gained * factor
+                return {"gas": gained, "gas_kwh": kwh, **({} if price is None else {"kc": kwh * price})}
+        else:
+            price = self.controller.supply_price()
+
+            def amounts(gained):
+                return {"kwh": gained, **({} if price is None else {"kc": gained * price})}
+        self.counters.meter(now, field, entity, values[field], amounts)
+
+    def _run(self, now, found):
+        """Add the time since the last look to what was running then."""
+        stamp = now.timestamp()
+        if self._ran is not None:
+            then, was = self._ran
+            seconds = stamp - then
+            if was in ("heating", "water") and 0 < seconds <= TICK_SECONDS * 4:
+                self.counters.run(now, was, seconds)
+        self._ran = (stamp, found)
+
+    def _steady(self, now, available):
+        """Follow the availability only once it has lasted; the first good reading counts at once."""
+        stamp = now.timestamp()
+        if self._usable is None and available:
+            self._usable = True
+            self.memory.pop("offline", None)
+        if available == self._usable or not any(field in self.entities for field in MODE_FIELDS):
+            self._usable_since = None
+            return
+        self._usable_since = self._usable_since or stamp
+        if stamp - self._usable_since >= STEADY_SECONDS:
+            self._usable, self._usable_since = available, None
+            if available:
+                self.memory.pop("offline", None)
+                self.record("online", "Údaje o topení jsou znovu dostupné.")
+            elif not self.memory.get("offline"):
+                self.memory["offline"] = True
+                self.record("offline", "Topení už 10 minut neposílá údaje.", notify="notify_offline")
+
+    def _watch(self, now, values, found):
+        """Record what has changed and return what is wrong just now."""
+        warnings = []
+        previous, self._previous = self._previous, {"mode": found}
+        if found != previous.get("mode") and previous.get("mode") is not None:
+            text = {"heating": "Začalo topení.", "water": "Začal ohřev teplé vody."}.get(found)
+            if text:
+                self.record(found, text)
+        if self._usable is False:
+            warnings.append("Topení neposílá údaje")
+        code, fault = error_code(values["last_error"])
+        if code is not None and code != self.memory.get("code"):
+            # The code found at the very first look is an old one.
+            if "code" in self.memory:
+                self.record("fault" if fault else "note", f"Topení hlásí {'poruchu' if fault else 'kód'} {code}.",
+                            notify="notify_fault" if fault else None)
+            self.memory["code"] = code
+        pressure, low, high = values["pressure"], self.settings["low_pressure"], self.settings["high_pressure"]
+        before = self.memory.get("pressure")
+        # A reading around the limit does not repeat the notice.
+        margin = {"low": .1 if before == "low" else 0, "high": .1 if before == "high" else 0}
+        if pressure is not None:
+            status = ("low" if low and pressure < low + margin["low"]
+                      else "high" if high and pressure > high - margin["high"] else None)
+            text = f"{pressure:.1f}".replace(".", ",") + " bar"
+            if status and status != before:
+                self.record("pressure", f"Tlak topné vody je {'nízký' if status == 'low' else 'vysoký'}: {text}.",
+                            notify="notify_pressure")
+            self.memory["pressure"] = status
+            if status:
+                warnings.append(f"Tlak vody je {'nízký' if status == 'low' else 'vysoký'} ({text})")
+        today = now.date().isoformat()
+        due = [task for task in self.settings["tasks"] if task["due"] <= today]
+        told = self.memory.get("tasks", [])
+        for task in due:
+            warnings.append(f"Údržba topení: {task['label']}")
+            if [task["label"], task["due"]] not in told:
+                self.record("task", f"Je čas na údržbu: {task['label']}.", notify="notify_task")
+        self.memory["tasks"] = [[task["label"], task["due"]] for task in due]
+        return warnings
+
+    @callback
+    def record(self, kind, text, *, notify=None):
+        message = {"time": dt_util.utcnow().isoformat(), "kind": kind, "text": text}
+        self.messages = [message, *self.messages[:KEPT_MESSAGES - 1]]
+        self.store.async_delay_save(self._snapshot, 5)
+        self.hass.bus.async_fire(EVENT, message)
+        # Automations written for the older integration keep working once it is gone.
+        if OLD_DOMAIN not in self.hass.config.components:
+            self.hass.bus.async_fire(f"{OLD_DOMAIN}_message", message)
+        if notify and self.settings[notify]:
+            for target in notify_targets(self.controller.config["ev_notify_service"]):
+                self.entry.async_create_background_task(self.hass, self._send(target, text), "HEM heating notification")
+
+    async def _send(self, target, text):
+        if not target.startswith("media_player."):
+            text = f"{text}\n{dt_util.now().strftime('%H:%M')}"
+        try:
+            async with asyncio.timeout(8):
+                await send_notice(self.hass, target, "🔥 Topení", text, {"url": "/smart-energy", "clickAction": "/smart-energy"})
+        except (HomeAssistantError, TimeoutError):
+            self.controller.audit.record("automatic", "appliance_notification", None, error="Oznámení se nepodařilo odeslat.")
+
+    async def suggestion(self):
+        """Settings to start with: from the older integration, else from what Home Assistant already knows."""
+        old = next(iter(self.hass.config_entries.async_entries(OLD_DOMAIN)), None)
+        settings, layout = {}, None
+        if old is not None:
+            settings = {**old.data, **old.options}
+            saved = await Store(self.hass, 1, f"{OLD_DOMAIN}.{old.entry_id}.layout").async_load()
+            layout = saved.get("layout") if isinstance(saved, dict) else None
+        result = imported(settings, layout)
+        found = find_entities(er.async_get(self.hass).entities.values(), result["mqtt_base"])
+        if layout is None and "water_temperature" in found:
+            result["water"] = "tank" if "water_energy" in found and self.controller.config["has_boiler"] else "flow"
+        if "gas_meter" not in result["entities"]:
+            meters = [state.entity_id for state in self.hass.states.async_all("sensor")
+                      if state.attributes.get("device_class") == "gas"
+                      and gas_factor(state.attributes.get("unit_of_measurement"), 1)]
+            if len(meters) == 1:
+                result["entities"]["gas_meter"] = meters[0]
+        return {"settings": clean(result), "found": found, "imported": old is not None}

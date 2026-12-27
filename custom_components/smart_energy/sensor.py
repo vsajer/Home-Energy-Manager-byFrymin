@@ -5,6 +5,7 @@ from homeassistant.const import UnitOfEnergy, UnitOfTime
 from homeassistant.core import callback
 
 from .const import DOMAIN, SHORT_NAME
+from .heating_monitor import SHOWN
 from .history import CATEGORIES, counts_hours
 
 DEVICE_NAMES = {"ev": "EV Charging", "boiler": "Water Heater"}
@@ -59,6 +60,16 @@ async def async_setup_entry(hass, entry, async_add_entities):
         if new:
             async_add_entities(new)
 
+    @callback
+    def add_heating():
+        # Only for a house that has turned the heating on.
+        if controller.heating is not None and controller.heating.settings["enabled"] and "heating" not in added:
+            added.add("heating")
+            async_add_entities([HeatingSensor(entry), HeatPriceSensor(entry), HeatingCostSensor(entry)])
+
+    controller.listeners.append(add_heating)
+    entry.async_on_unload(lambda: controller.listeners.remove(add_heating))
+    add_heating()
     controller.listeners.append(add_appliances)
     entry.async_on_unload(lambda: controller.listeners.remove(add_appliances))
     add_appliances()
@@ -100,6 +111,15 @@ class DecisionSensor(SensorEntity):
     def extra_state_attributes(self):
         return {key: value for key, value in self.controller.diagnostics[self.key].items()
                 if key != "state"}
+
+
+class HeatingSensor(DecisionSensor):
+    """What the boiler or the heat pump is doing. The figures have entities of their own, so they are not stored twice."""
+
+    _unrecorded_attributes = frozenset({*SHOWN, "today", "entities", "warnings"})
+
+    def __init__(self, entry):
+        super().__init__(entry, "heating", "Heating", "mdi:radiator")
 
 
 class HistorySensor(SensorEntity):
@@ -300,6 +320,45 @@ class PriceSensor(HistorySensor):
     @property
     def native_value(self):
         return self.controller.price(self.low)
+
+
+class HeatPriceSensor(HistorySensor):
+    """What a kWh of heat from the boiler or the heat pump costs."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:cash"
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, entry):
+        super().__init__(entry, "heat_price", "Heat Price")
+
+    @property
+    def native_unit_of_measurement(self):
+        return f"{self.hass.config.currency}/kWh"
+
+    @property
+    def native_value(self):
+        return self.controller.heating.heat_price()
+
+
+class HeatingCostSensor(HistorySensor):
+    """What the gas or the electricity for heating has cost since HEM counts it."""
+
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_icon = "mdi:cash"
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, entry):
+        super().__init__(entry, "heating_cost", "Heating Cost")
+
+    @property
+    def native_unit_of_measurement(self):
+        return self.hass.config.currency
+
+    @property
+    def native_value(self):
+        return round(self.controller.heating.counters.data["total"].get("kc", 0), 2)
 
 
 class GridEnergySensor(HistorySensor):

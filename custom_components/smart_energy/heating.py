@@ -1,0 +1,425 @@
+"""What HEM knows about the heating: its setup, the entities it reads, counters and the price of heat.
+
+The boiler or the heat pump is only watched. Nothing here switches it.
+"""
+
+from datetime import date
+from math import isfinite
+from re import fullmatch, match
+
+SOURCES = ("gas", "pump", "electric")
+WATERS = ("none", "flow", "tank")
+EMITTERS = ("radiator", "floor", "both")
+SWITCHES = {"enabled": False, "coil": False, "cheaper_source": False,
+            "notify_fault": True, "notify_offline": True, "notify_pressure": True, "notify_task": True}
+NUMBERS = {"efficiency": (90, 50, 110), "cop": (3, 1, 8), "low_pressure": (0, 0, 10), "high_pressure": (0, 0, 10)}
+DEFAULT_BASE = "ems-esp"
+# Kč per MWh and Kč per month, both without VAT, as the gas supplier prints them.
+GAS_PER_MWH = ("supply", "dist", "other")
+GAS_PER_MONTH = ("supply_month", "dist_month")
+KWH_PER_M3 = 10.7
+
+# What is read, the domains it may come from, the kind of value and the EMS-ESP names of it, the preferred first.
+BINARY = ("binary_sensor", "switch")
+FIELDS = {
+    "burner": (BINARY, "bool", ("burngas", "hpcompon")),
+    "modulation": (("sensor",), "%", ("curburnpow", "hpcompspd")),
+    "heating": (BINARY, "bool", ("heatingactive",)),
+    "hot_water": (BINARY, "bool", ("tapwateractive",)),
+    "water_charging": (BINARY, "bool", ("dhw_charging", "dhw1_charging", "wwcharging")),
+    "water_enabled": (BINARY, "bool", ("dhw_activated", "dhw1_activated", "wwactivated")),
+    "pump": (BINARY, "bool", ("heatingpump",)),
+    "supply": (("sensor",), "°C", ("curflowtemp",)),
+    "target": (("sensor", "number"), "°C", ("selflowtemp",)),
+    "return": (("sensor",), "°C", ("rettemp",)),
+    "outdoor": (("sensor",), "°C", ("outdoortemp",)),
+    "pressure": (("sensor",), "bar", ("syspress",)),
+    "water_temperature": (("sensor",), "°C", ("dhw_curtemp", "dhw1_curtemp", "wwcurtemp")),
+    "water_target": (("sensor", "number"), "°C", ("dhw_settemp", "dhw1_settemp", "wwsettemp")),
+    "water_flow": (("sensor",), "l/min", ("dhw_curflow", "dhw1_curflow", "wwcurflow")),
+    "exhaust": (("sensor",), "°C", ("exhausttemp",)),
+    "starts": (("sensor",), "", ("burnstarts",)),
+    "runtime": (("sensor",), "min", ("burnworkmin",)),
+    "service_code": (("sensor",), "text", ("servicecode",)),
+    "service_number": (("sensor",), "text", ("servicecodenumber",)),
+    "last_error": (("sensor",), "text", ("lastcode",)),
+    "heat_energy": (("sensor",), "kWh", ("nrgheat",)),
+    "water_energy": (("sensor",), "kWh", ("dhw_nrg", "dhw1_nrg", "wwnrg")),
+    # Never guessed: the house has its own meters.
+    "gas_meter": (("sensor", "counter", "input_number"), "gas", ()),
+    "electricity_meter": (("sensor",), "kWh", ()),
+}
+# The main thing each source burns.
+METERS = {"gas": "gas_meter", "pump": "electricity_meter", "electric": "electricity_meter"}
+NOTHING = {"", "unknown", "unavailable", "none", "-", "--", "—"}
+
+
+def _number(value, low, high, name):
+    if type(value) not in (int, float) or not isfinite(value) or not low <= value <= high:
+        raise ValueError(f"Neplatné číslo: {name}.")
+    return value
+
+
+def _text(value, limit, name):
+    if not isinstance(value, str) or len(value) > limit:
+        raise ValueError(f"Neplatný text: {name}.")
+    return value.strip()
+
+
+def _day(value, name):
+    try:
+        return date.fromisoformat(value).isoformat()
+    except (TypeError, ValueError):
+        raise ValueError(f"Neplatné datum: {name}.") from None
+
+
+def _dict(value, name):
+    if not isinstance(value, dict):
+        raise ValueError(f"Neplatné nastavení: {name}.")
+    return value
+
+
+def _rows(value, limit, name):
+    if not isinstance(value, list) or len(value) > limit:
+        raise ValueError(f"Neplatný seznam: {name}.")
+    return [_dict(item, name) for item in value]
+
+
+def _choice(value, allowed, name):
+    if value not in allowed:
+        raise ValueError(f"Neplatná volba: {name}.")
+    return value
+
+
+def clean_gas(raw):
+    """The gas price lists in their stored shape."""
+    raw = _dict(raw or {}, "ceny plynu")
+    rows = {}
+    for item in _rows(raw.get("periods", []), 100, "ceníky plynu"):
+        row = {"from": _day(item.get("from"), "platí od")}
+        row.update({key: _number(item.get(key, 0), 0, 100000, key) for key in GAS_PER_MWH + GAS_PER_MONTH})
+        row["vat"] = _number(item.get("vat", 21), 0, 100, "DPH")
+        rows[row["from"]] = row
+    return {"periods": [rows[key] for key in sorted(rows)],
+            "kwh_per_m3": _number(raw.get("kwh_per_m3", KWH_PER_M3), 5, 15, "kWh z m³")}
+
+
+def clean(raw):
+    """The heating settings in their stored shape; raises ValueError."""
+    raw = _dict(raw or {}, "topení")
+    result = {}
+    for key, default in SWITCHES.items():
+        result[key] = raw.get(key, default)
+        if type(result[key]) is not bool:
+            raise ValueError(f"Neplatná volba: {key}.")
+    for key, (default, low, high) in NUMBERS.items():
+        result[key] = _number(raw.get(key, default), low, high, key)
+    if result["low_pressure"] and result["high_pressure"] and result["low_pressure"] >= result["high_pressure"]:
+        raise ValueError("Dolní mez tlaku musí být pod horní.")
+    result["source"] = _choice(raw.get("source", "gas"), SOURCES, "zdroj tepla")
+    result["water"] = _choice(raw.get("water", "none"), WATERS, "teplá voda")
+    result["emitter"] = _choice(raw.get("emitter", "radiator"), EMITTERS, "topení")
+    if result["water"] != "tank":
+        result["coil"] = False
+    if not result["coil"] or result["source"] == "electric":
+        result["cheaper_source"] = False
+    result["model"] = _text(raw.get("model", ""), 80, "název")
+    result["mqtt_base"] = _text(raw.get("mqtt_base", DEFAULT_BASE), 100, "základ MQTT") or DEFAULT_BASE
+    entities = {}
+    for field, entity in _dict(raw.get("entities", {}), "entity").items():
+        if field not in FIELDS:
+            raise ValueError("Neznámý údaj topení.")
+        if not entity:
+            continue
+        if (not isinstance(entity, str) or not fullmatch(r"[a-z_]+\.[a-z0-9_]+", entity)
+                or entity.partition(".")[0] not in FIELDS[field][0]):
+            raise ValueError(f"Neplatná entita: {str(entity)[:80]}.")
+        entities[field] = entity
+    result["entities"] = entities
+    tasks = []
+    for item in _rows(raw.get("tasks", []), 30, "údržba"):
+        label = _text(item.get("label", ""), 80, "název údržby")
+        if not label:
+            raise ValueError("Údržba potřebuje název.")
+        tasks.append({"label": label, "due": _day(item.get("due"), "termín údržby"),
+                      "months": int(_number(item.get("months", 0), 0, 120, "opakování"))})
+    result["tasks"] = tasks
+    result["gas"] = clean_gas(raw.get("gas"))
+    return result
+
+
+def find_entities(entries, mqtt_base):
+    """The EMS-ESP readings among the registry entries, matched by the ID the gateway gives them."""
+    known = [entry for entry in entries if entry.platform == "mqtt" and entry.disabled_by is None and entry.unique_id]
+    base = mqtt_base.strip().lower().replace("/", "_") or DEFAULT_BASE
+
+    def readings(prefix):
+        found = {}
+        for entry in known:
+            uid = entry.unique_id.lower()
+            if uid.startswith(prefix):
+                key = uid[len(prefix):]
+                found.setdefault(key, []).append(entry.entity_id)
+        return found
+
+    found = readings(f"{base}_boiler_")
+    if not found and base == DEFAULT_BASE:
+        found = readings("boiler_")
+    result = {}
+    for field, (domains, _kind, names) in FIELDS.items():
+        for name in names:
+            fitting = sorted(entity for entity in found.get(name, ()) if entity.partition(".")[0] in domains)
+            if fitting:
+                result[field] = fitting[0]
+                break
+    return result
+
+
+def flag(value):
+    """True, False, or None when the state says neither."""
+    return {"on": True, "true": True, "1": True, "off": False, "false": False, "0": False}.get(str(value).lower())
+
+
+def reading(value, unit, kind):
+    """A state as the value HEM works with, or None. Units are converted to those of FIELDS."""
+    if value is None or str(value).strip().lower() in NOTHING:
+        return None
+    if kind == "bool":
+        return flag(value)
+    if kind == "text":
+        return str(value).strip()[:200]
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not isfinite(number):
+        return None
+    if kind == "°C":
+        return round((number - 32) * 5 / 9, 1) if unit == "°F" else number
+    if kind == "kWh":
+        factor = {"kWh": 1, "MWh": 1000, "Wh": .001}.get(unit)
+        return None if factor is None else number * factor
+    if kind == "bar":
+        factor = {"bar": 1, "mbar": .001, "kPa": .01, "hPa": .001, "psi": .0689476}.get(unit, 1 if not unit else None)
+        return None if factor is None else round(number * factor, 2)
+    if kind == "l/min":
+        factor = {"m³/h": 1000 / 60, "L/h": 1 / 60, "l/h": 1 / 60}.get(unit, 1)
+        return round(number * factor, 1)
+    if kind == "min":
+        return number * {"h": 60, "s": 1 / 60}.get(unit, 1)
+    return number
+
+
+def gas_factor(unit, kwh_per_m3):
+    """kWh in one unit of the gas meter; None for a unit HEM cannot price."""
+    return {"m³": kwh_per_m3, "m3": kwh_per_m3, "L": kwh_per_m3 / 1000, "kWh": 1, "MWh": 1000, "Wh": .001}.get(unit)
+
+
+# The readings that tell what the source is doing; without any of them its silence means nothing.
+MODE_FIELDS = ("burner", "heating", "hot_water", "water_charging", "supply")
+
+
+def mode(values):
+    """What the source is doing: water, heating, idle, or None when it does not report."""
+    if all(values.get(key) is None for key in MODE_FIELDS):
+        return None
+    if values.get("hot_water") or values.get("water_charging"):
+        return "water"
+    # Some heat pumps report only the compressor.
+    if values.get("heating") or values.get("heating") is None and values.get("burner"):
+        return "heating"
+    return "idle"
+
+
+def error_code(text):
+    """(code, is it a fault) of an EMS-ESP last error, such as "A01(538) 22.12.2026 20:01" or "--(2964) @uptime 5".
+
+    The time in it changes by itself, so only the code tells a new error from the known one.
+    """
+    if not text:
+        return None, False
+    found = match(r"\s*([^\s(]*)\s*\((\d+)\)", text)
+    if found is None:
+        code = text.split()[0]
+        return (None, False) if code.lower() in NOTHING else (code, True)
+    display, number = found.groups()
+    # Without a display code the boiler only notes something, it has not failed.
+    plain = display.strip("-") == ""
+    return (number if plain else f"{display} ({number})"), not plain
+
+
+def gas_price(period):
+    """Kč per kWh of gas with VAT."""
+    return round(sum(period[key] for key in GAS_PER_MWH) / 1000 * (1 + period["vat"] / 100), 4)
+
+
+def gas_monthly(period):
+    return round(sum(period[key] for key in GAS_PER_MONTH) * (1 + period["vat"] / 100), 2)
+
+
+def heat_price(settings, gas_kwh_price, electricity_price):
+    """Kč per kWh of heat from the main source now, or None without its price."""
+    if settings["source"] == "gas":
+        return None if gas_kwh_price is None else round(gas_kwh_price / (settings["efficiency"] / 100), 3)
+    if electricity_price is None:
+        return None
+    return round(electricity_price / (settings["cop"] if settings["source"] == "pump" else 1), 3)
+
+
+def water_cold(values, before=False):
+    """True while the main source does not keep the tank warm, or nothing says that it does.
+
+    Once cold, the water has to come close to its target again, so the coil does not switch on and off.
+    """
+    water, target = values.get("water_temperature"), values.get("water_target")
+    if water is None:
+        return True
+    aim = target if target is not None else 50
+    return water < min(aim, 50) - 2 if before else water < min(40, aim - 5) or water < aim - 12
+
+
+def main_source_wins(settings, values, usable, cold, heat, coil):
+    """True when the tank is better left to the boiler or the heat pump than to the coil in the low tariff.
+
+    The coil gives way only to a source that works and keeps the water warm; in any doubt it heats as before.
+    """
+    if not (settings["enabled"] and settings["cheaper_source"] and usable) or cold or None in (heat, coil):
+        return False
+    return values.get("water_enabled") is not False and heat < coil
+
+
+COUNTED = ("gas", "gas_kwh", "kwh", "kc", "heat", "water", "heating_s", "water_s")
+# A counter that stays lower for this long has really started over; a shorter drop is a restart of its source.
+LOWER_SECONDS = 3600
+# What a counter gained while HEM was away longer than this belongs to no single day.
+GAP_SECONDS = 6 * 3600
+KEPT_MONTHS = 36
+
+
+class HeatingCounters:
+    """Gas, electricity, heat, money and running time by day and month, from meters that only grow."""
+
+    def __init__(self, data=None):
+        self.data = {"meters": {}, "day": {}, "months": {}, "total": {}}
+        for key, value in (data or {}).items():
+            if key in self.data and isinstance(value, dict):
+                self.data[key] = value
+
+    def _add(self, now, amounts, day=True):
+        today = now.date().isoformat()
+        if self.data["day"].get("date") != today:
+            self.data["day"] = {"date": today}
+        months = self.data["months"]
+        rows = [months.setdefault(today[:7], {}), self.data["total"], *([self.data["day"]] if day else [])]
+        for row in rows:
+            for key, value in amounts.items():
+                row[key] = row.get(key, 0) + value
+        for old in sorted(months)[:-KEPT_MONTHS]:
+            del months[old]
+
+    def grow(self, now, field, entity, value):
+        """(what the meter gained since the last look, whether it belongs to today)."""
+        if value is None:
+            return 0, True
+        stamp = now.timestamp()
+        row = self.data["meters"].get(field)
+        if row is None or row.get("entity") != entity:
+            self.data["meters"][field] = {"entity": entity, "value": value, "at": stamp}
+            return 0, True
+        if value < row["value"]:
+            since = row.setdefault("lower", stamp)
+            if stamp - since >= LOWER_SECONDS:
+                self.data["meters"][field] = {"entity": entity, "value": value, "at": stamp}
+            return 0, True
+        gained, away = value - row["value"], stamp - row["at"]
+        crossed = away > GAP_SECONDS and now.date() != now.fromtimestamp(row["at"], now.tzinfo).date()
+        self.data["meters"][field] = {"entity": entity, "value": value, "at": stamp}
+        return gained, not crossed
+
+    def meter(self, now, field, entity, value, amounts):
+        """Add amounts(gained) for a meter that has moved."""
+        gained, today = self.grow(now, field, entity, value)
+        if gained > 0:
+            self._add(now, amounts(gained), today)
+
+    def run(self, now, what, seconds):
+        self._add(now, {what + "_s": seconds})
+
+    def today(self, now):
+        row = self.data["day"]
+        return {key: round(row[key], 3) for key in COUNTED if key in row} if row.get("date") == now.date().isoformat() else {}
+
+    def months(self):
+        return [{"month": key, **{name: round(row[name], 2) for name in COUNTED if name in row}}
+                for key, row in sorted(self.data["months"].items(), reverse=True)]
+
+    def efficiency(self):
+        """Heat got out of the gas in percent, once there is enough of both to tell."""
+        burnt = made = 0
+        # Only months with both meters say anything.
+        for row in self.data["months"].values():
+            if row.get("gas_kwh") and row.get("heat", 0) + row.get("water", 0):
+                burnt += row["gas_kwh"]
+                made += row.get("heat", 0) + row.get("water", 0)
+        if burnt < 100:
+            return None
+        share = made / burnt * 100
+        # Outside of this one of the meters is wrong, not the boiler.
+        return round(share) if 50 <= share <= 115 else None
+
+    def merge(self, saved):
+        """Take the larger of the stored and the backed-up counters."""
+        if not isinstance(saved, dict):
+            return
+        pairs = [(self.data["total"], saved.get("total"))]
+        months = saved.get("months")
+        for month, row in months.items() if isinstance(months, dict) else ():
+            if isinstance(month, str) and fullmatch(r"\d{4}-\d{2}", month) and isinstance(row, dict):
+                pairs.append((self.data["months"].setdefault(month, {}), row))
+        for target, source in pairs:
+            for key in COUNTED:
+                value = source.get(key) if isinstance(source, dict) else None
+                if type(value) in (int, float) and isfinite(value) and value > target.get(key, 0):
+                    target[key] = value
+
+
+def next_due(due, months):
+    """The next date of a repeated task."""
+    day = date.fromisoformat(due)
+    index = day.year * 12 + day.month - 1 + months
+    year, month = index // 12, index % 12 + 1
+    for last in (day.day, 30, 29, 28):
+        try:
+            return date(year, month, last).isoformat()
+        except ValueError:
+            continue
+    raise ValueError("Neplatný termín.")
+
+
+def imported(settings, layout):
+    """Heating settings taken over from the older integration "Přehled topení"."""
+    result = {"model": settings.get("boiler_model") or "", "mqtt_base": settings.get("mqtt_base") or DEFAULT_BASE}
+    layout = layout if isinstance(layout, dict) else {}
+    kinds = {node.get("type") for node in layout.get("nodes") or [] if isinstance(node, dict)}
+    if kinds & {"heatPump", "heatPumpIndoor"}:
+        result["source"] = "pump"
+    elif "electricBoiler" in kinds and "boiler" not in kinds:
+        result["source"] = "electric"
+    if kinds & {"tank", "tankHybrid", "tankElectric"}:
+        result.update(water="tank", coil=bool(kinds & {"tankHybrid", "tankElectric"}))
+    elif "tap" in kinds:
+        result["water"] = "flow"
+    if "floor" in kinds:
+        result["emitter"] = "both" if "radiator" in kinds else "floor"
+    for old, new in (("lowPressure", "low_pressure"), ("highPressure", "high_pressure")):
+        if type(layout.get(old)) in (int, float):
+            result[new] = layout[old]
+    meter = layout.get("gasMeter")
+    if isinstance(meter, str) and meter.startswith("sensor."):
+        result["entities"] = {"gas_meter": meter}
+    result["tasks"] = [{"label": item["label"], "due": item["due"]} for item in layout.get("tasks") or []
+                       if isinstance(item, dict) and item.get("label") and item.get("due")]
+    try:
+        return clean(result)
+    except ValueError:
+        return clean({key: result[key] for key in ("model", "mqtt_base")} if len(result["model"]) <= 80 else {})

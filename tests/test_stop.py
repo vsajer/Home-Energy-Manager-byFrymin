@@ -11,7 +11,7 @@ def load_setup(monkeypatch):
     """Load the package ``__init__`` with Home Assistant and its own modules replaced."""
     for name in ("", ".components", ".components.http", ".const", ".helpers", ".helpers.start"):
         monkeypatch.setitem(sys.modules, "homeassistant" + name, MagicMock())
-    for name in ("audit", "const", "controller", "costs", "history", "panel_api", "priority", "statistics"):
+    for name in ("audit", "const", "controller", "costs", "heating_monitor", "history", "panel_api", "priority", "statistics"):
         monkeypatch.setitem(sys.modules, "hem_setup." + name, MagicMock())
     spec = importlib.util.spec_from_file_location("hem_setup", ROOT / "__init__.py",
                                                   submodule_search_locations=[str(ROOT)])
@@ -23,11 +23,12 @@ def load_setup(monkeypatch):
 
 def test_stopping_home_assistant_saves_the_counters(monkeypatch):
     module = load_setup(monkeypatch)
-    stores = {name: AsyncMock() for name in ("AuditLog", "EnergyStatistics", "EnergyHistory", "EnergyCosts")}
+    stores = {name: AsyncMock() for name in ("AuditLog", "EnergyStatistics", "EnergyHistory", "EnergyCosts", "HeatingMonitor")}
     for name, store in stores.items():
         setattr(module, name, MagicMock(return_value=store))
     controller = MagicMock(audit=stores["AuditLog"], statistics=stores["EnergyStatistics"],
-                           history=stores["EnergyHistory"], costs=stores["EnergyCosts"])
+                           history=stores["EnergyHistory"], costs=stores["EnergyCosts"],
+                           heating=stores["HeatingMonitor"])
     module.EnergyController = MagicMock(return_value=controller)
     module.panel_custom.async_register_panel = AsyncMock()
     hass = MagicMock()

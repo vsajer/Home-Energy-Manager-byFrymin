@@ -21,7 +21,7 @@
 - Kliknutím na **Sledované** v Přehledu otevřeš spotřebu zařízení: **Dnes** z měření HEM, **Měsíc** a **Rok** z hodnot uložených v Energii Home Assistantu, včetně soláru, baterie a sítě. Křížkem vyřadíš druhé měření téhož spotřebiče a tlačítkem pod seznamem ho vrátíš.
 - Zařízení z Energie, které HEM ještě nezná a má jeden ovládací spínač, se nabídne v **Nastavení → Spotřebiče** mezi nalezenými a přidá se jako **Jen sledovat**.
 
-- V **Přehledu** otevřeš podrobnosti kliknutím na kartu soláru, wallboxu nebo bojleru. Karta bojleru přebírá režim, stav ohřevu a presety z termostatu. Teplotu řídí termostat. Automatika HEM může pozastavit ohřev kvůli prioritám nebo ochraně EPS a následně obnovit režim, který sama přerušila.
+- V **Přehledu** otevřeš podrobnosti kliknutím na kartu soláru, wallboxu, bojleru nebo topení. Karta bojleru přebírá režim, stav ohřevu a presety z termostatu. Teplotu řídí termostat. Automatika HEM může pozastavit ohřev kvůli prioritám nebo ochraně EPS a následně obnovit režim, který sama přerušila.
 - Když v nízkém tarifu bojler opravdu topí (volbou NT nebo tlačítkem ON) a auto se nenabíjí ze slunce, HEM se zapnutým automatickým přepínáním ATS přepne dům na síť. Vrátí ho 10 minut po dotopení nebo s koncem tarifu. Nepřepne, když slunce na bojler stačí, když by dům s bojlerem překročil proudový limit sítě (rezerva se tady nepřičítá) nebo je dům přepnutý ručně.
 - V **Nastavení → Spotřebiče** jsou samostatné skupiny pro wallbox, bojler a zásuvky. **Solár a ATS** obsahuje společné limity, ochranu EPS, přepínání a interpretaci alarmu. **Entity** slouží k přiřazení snímačů.
 - Pro ochranu EPS nastav limit, rezervu a dobu stabilního návratu. Volitelně přiřaď číselný a textový senzor alarmu. Každý seznam kódů nebo přesných textů odděluj středníkem. Namapovaná porucha vyvolá ochranu, neznámý stav blokuje přidání zátěže na EPS. Ochranu domácí baterie zajišťuje měnič. K zobrazení směru toku baterie použij W nebo kW s kladnou hodnotou pro nabíjení. Kladný výkon sítě znamená odběr.
@@ -29,6 +29,17 @@
 - Zapnuté řízení umožňuje povely podle jednotlivých režimů **Auto / Ručně**. Před zapnutím vypni původní automatizace ovládající stejné entity. **Protokol** uchovává 1000 posledních povelů a změn nastavení provedených přes panel. Zobrazíš vše, jen **Nastavení**, nebo jen **Aktivity**.
 - Pro nové zásuvky HEM navrhne jednoznačně nalezený senzor příkonu. Prahy ikon jsou ve W, dosvit v sekundách. Při prahu 0 W se bez aktuálního měření může použít stav zásuvky. Výchozí práh nových zásuvek je 10 W.
 - Denní hodnoty čerpají z přiřazených denních měřidel výroby FVE, wallboxu a bojleru. Spotřeba počítaná integrací z příkonu je označená **≈**. Odhady zahrnují období s dostupnými měřeními od aktivace nové verze. Pro chybějící údaje panel zobrazuje pomlčku.
+
+## Topení
+
+- Karta ukazuje jen údaje, které kotel nebo čerpadlo posílá. Ohřev vody má přednost před topením: když běží obojí, karta ukáže ohřev.
+- Klepnutím otevřeš detail: všechny údaje, graf vybrané hodnoty za 6 hodin až 3 dny, cenu tepla, spotřebu po měsících, údržbu a události. Graf bere data z historie Home Assistantu.
+- Spotřeba se počítá od zapnutí topení z přírůstku plynoměru (u čerpadla a elektrokotle elektroměru). Krátký pokles nebo výpadek měřiče nic nepřičte. Nový měřič, který začíná od nuly, HEM přijme po hodině.
+- Cena tepla je cena plynu za kWh dělená účinností, u čerpadla cena elektřiny dělená topným faktorem (COP). Stálé platby v ní nejsou.
+- **Levnější ohřev vody** ovlivňuje jen spirálu a jen v pravidle NT. Spirála v NT dál hřeje, když topení neposílá údaje, příprava teplé vody v kotli je vypnutá, voda je studená (pod 40 °C nebo 12 °C pod cílem), chybí ceník nebo je elektřina levnější. Voda se pak musí ohřát blízko k cíli, než spirála zase počká. **SOLAR** a **ON** fungují beze změny.
+- Porucha se oznámí při novém kódu. Kód bez označení na displeji (například `--(2964)`) je jen informace a zapíše se do událostí. Výpadek údajů se oznámí po 10 minutách.
+- Senzory: `sensor.smart_energy_heating` (stav), `sensor.smart_energy_heat_price` (Kč za kWh tepla) a `sensor.smart_energy_heating_cost` (Kč za palivo od zapnutí).
+- Události posílá HEM na sběrnici jako `smart_energy_heating_message` s poli `kind` a `text`. Dokud není načtená stará integrace, posílá je i pod jejím názvem `ems_esp_boiler_monitor_message`, takže tvoje automatizace fungují dál.
 
 ## Nabíjení a příprava auta
 

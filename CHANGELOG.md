@@ -1,5 +1,31 @@
 # Změny
 
+## 4.0.0
+
+Do HEM přibylo topení. Nahrazuje samostatnou integraci Přehled topení (ems-esp-boiler-monitor).
+
+**Karta Topení**
+- Plynový kotel, tepelné čerpadlo nebo elektrokotel, teplá voda průtokem nebo v bojleru, radiátory, podlahovka nebo obojí. Sestavu vybereš v **Nastavení → Topení** ze čtyř voleb nebo z hotových příkladů.
+- Kotel připojený přes EMS‑ESP najde HEM sám, jiný se přiřadí ručně. HEM ho jen sleduje, nic v něm nepřepíná.
+- S elektrickou spirálou v bojleru jsou na kartě tlačítka ON, SOLAR, NT a OFF a samostatná karta Bojler se skryje.
+- V detailu jsou všechny údaje, graf, spotřeba po měsících, údržba a události.
+- Kartu přidáš i na dashboard jako `custom:smart-energy-heating-card`.
+
+**Plyn a cena tepla**
+- **Nastavení → Ceny → Plyn**: ceník s datem platnosti a přepočet m³ na kWh. HEM z něj počítá cenu plynu dnes i po měsících a cenu 1 kWh tepla.
+- Porovnání ceny tepla z kotle nebo čerpadla s elektrickou spirálou ve VT a NT.
+
+**Levnější ohřev vody**
+- Nová volba, ve výchozím stavu vypnutá: v nízkém tarifu HEM nezapne spirálu, když vodu levněji ohřeje kotel nebo čerpadlo. Když topení neposílá údaje nebo je voda studená, spirála hřeje jako dřív.
+
+**Upozornění**
+- Porucha kotle, výpadek údajů, tlak vody mimo meze a termín údržby.
+
+**Přechod ze staré integrace**
+- Při prvním zapnutí topení HEM převezme sestavu, meze tlaku, plynoměr a termíny údržby. Starou integraci pak můžeš odebrat. Automatizace na její události fungují dál.
+
+Topení je po aktualizaci vypnuté. Dokud ho nezapneš, HEM funguje jako dřív.
+
 ## 3.2.0
 
 **Nové**

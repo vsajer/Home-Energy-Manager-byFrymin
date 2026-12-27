@@ -13,6 +13,7 @@ from .audit import AuditLog
 from .const import DOMAIN, NAME, SHORT_NAME, VERSION
 from .controller import EnergyController
 from .costs import EnergyCosts
+from .heating_monitor import HeatingMonitor
 from .history import EnergyHistory
 from .panel_api import async_register_commands
 from .priority import migrate_priorities, migrate_priority_range
@@ -25,6 +26,7 @@ CARD_ASSET = "/smart_energy_assets/energy-cockpit.js"
 APPLIANCE_EDITOR_ASSET = "/smart_energy_assets/appliance-editor.js"
 VEHICLE_ASSET = "/smart_energy_assets/vehicle-silver.webp"
 PRICES_ASSET = "/smart_energy_assets/prices.js"
+HEATING_ASSET = "/smart_energy_assets/heating.js"
 
 
 async def async_migrate_entry(hass, entry):
@@ -76,6 +78,7 @@ async def async_setup(hass, config):
         StaticPathConfig(CARD_ASSET, str(Path(__file__).with_name("energy-cockpit.js")), False),
         StaticPathConfig(APPLIANCE_EDITOR_ASSET, str(Path(__file__).with_name("appliance-editor.js")), False),
         StaticPathConfig(PRICES_ASSET, str(Path(__file__).with_name("prices.js")), False),
+        StaticPathConfig(HEATING_ASSET, str(Path(__file__).with_name("heating.js")), False),
         StaticPathConfig(VEHICLE_ASSET, str(Path(__file__).with_name("vehicle-silver.webp")), True),
     ])
     async_register_commands(hass)
@@ -94,12 +97,14 @@ async def async_setup_entry(hass, entry):
     costs = EnergyCosts(hass, entry.entry_id)
     await costs.load()
     controller = entry.runtime_data = EnergyController(hass, entry, audit, statistics, history, costs)
+    controller.heating = HeatingMonitor(hass, entry, controller)
+    await controller.heating.load()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     registry = er.async_get(hass)
     diagnostics = {
         key: registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}")
         or f"sensor.smart_energy_{key}"
-        for key in ("ev", "boiler", "outlets")
+        for key in ("ev", "boiler", "outlets", "heating")
     }
     await panel_custom.async_register_panel(
         hass,
@@ -132,6 +137,7 @@ async def _flush(controller):
     await controller.statistics.flush()
     await controller.history.flush()
     await controller.costs.flush()
+    await controller.heating.flush()
 
 
 async def async_unload_entry(hass, entry):
