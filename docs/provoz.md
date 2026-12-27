@@ -21,6 +21,7 @@
 - Kliknutím na **Sledované** v Přehledu otevřeš spotřebu zařízení: **Dnes** z měření HEM, **Měsíc** a **Rok** z hodnot uložených v Energii Home Assistantu, včetně soláru, baterie a sítě. Křížkem vyřadíš druhé měření téhož spotřebiče a tlačítkem pod seznamem ho vrátíš.
 - Zařízení z Energie, které HEM ještě nezná a má jeden ovládací spínač, se nabídne v **Nastavení → Spotřebiče** mezi nalezenými a přidá se jako **Jen sledovat**.
 
+- Karta **Topení** má dole vlastní lištu: počasí a teploty na dnešek a zítřek, program topení, ohřev vody a dnešní spotřebu. Předpověď bere z entity počasí v Home Assistantu.
 - V **Přehledu** otevřeš podrobnosti kliknutím na kartu soláru, wallboxu, bojleru nebo topení. Karta bojleru přebírá režim, stav ohřevu a presety z termostatu. Teplotu řídí termostat. Automatika HEM může pozastavit ohřev kvůli prioritám nebo ochraně EPS a následně obnovit režim, který sama přerušila.
 - Když v nízkém tarifu bojler opravdu topí (volbou NT nebo tlačítkem ON) a auto se nenabíjí ze slunce, HEM se zapnutým automatickým přepínáním ATS přepne dům na síť. Vrátí ho 10 minut po dotopení nebo s koncem tarifu. Nepřepne, když slunce na bojler stačí, když by dům s bojlerem překročil proudový limit sítě (rezerva se tady nepřičítá) nebo je dům přepnutý ručně.
 - V **Nastavení → Spotřebiče** jsou samostatné skupiny pro wallbox, bojler a zásuvky. **Solár a ATS** obsahuje společné limity, ochranu EPS, přepínání a interpretaci alarmu. **Entity** slouží k přiřazení snímačů.

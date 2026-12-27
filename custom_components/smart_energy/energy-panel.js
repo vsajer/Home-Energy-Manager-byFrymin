@@ -1,9 +1,9 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=4.4.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=4.4.1";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=4.4.0";
-import "./prices.js?v=4.4.0";
-import { entityMatches, heatsTank } from "./heating.js?v=4.4.0";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=4.4.1";
+import "./prices.js?v=4.4.1";
+import { entityMatches, heatsTank } from "./heating.js?v=4.4.1";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -520,12 +520,7 @@ const layout = `
           <button type="button" data-value="on">ON</button><button type="button" data-value="solar">SOLAR</button><button type="button" data-value="night">NT</button><button type="button" data-value="main" hidden>KOTEL</button><button type="button" data-value="off">OFF</button>
         </div>
         <smart-energy-heating-tank hidden></smart-energy-heating-tank>
-        <dl>
-          <div><dt>Režim termostatu</dt><dd data-field="boiler_mode"></dd></div>
-          <div><dt>Stav ohřevu</dt><dd data-field="boiler_action"></dd></div>
-          <div><dt>Preset termostatu</dt><dd data-field="boiler_preset"></dd></div>
-          <div><dt>Poslední ohřev</dt><dd data-field="boiler_last"></dd></div>
-        </dl>
+        <smart-energy-heating-boiler></smart-energy-heating-boiler>
         <div class="detail-rules" data-rules="boiler"><h3>Pravidla ohřevu</h3><ol></ol></div>
         <p class="hint" data-field="boiler_reason"></p><p class="error" data-field="boiler_error" hidden></p>
         <div class="device-controls">
@@ -1251,6 +1246,7 @@ class SmartEnergyPanel extends HTMLElement {
         if (event.detail === "heating") this.openHeating("detail");
         else if (event.detail === "heating-program") this.openHeating("program");
         else {
+          if (event.detail === "boiler") this.openHeating("boiler");
           if (event.detail === "boiler" && !dialog.querySelector("smart-energy-heating-tank").hidden) this.openHeating("tank");
           this.loadDetailRules();
         }
@@ -2587,6 +2583,13 @@ class SmartEnergyPanel extends HTMLElement {
     const heating = states[diagnostics.heating ?? "sensor.smart_energy_heating"]?.attributes ?? {};
     for (const part of ["detail", "program", "tank", "settings"]) this.shadowRoot.querySelector("smart-energy-heating-" + part).update(this.currentHass, heating);
     this.heatingNow = heating;
+    const used = boiler.statistics ?? {};
+    this.shadowRoot.querySelector("smart-energy-heating-boiler").update(this.currentHass, heating, { entity:entities.boiler, power:boiler.power_sensor, watts:boiler.boiler_w, words:[
+      ["Dnes", energy(used.today_kwh, used.estimated) + " · " + duration(used.today_s)],
+      ...netCost(boiler.cost_today, boiler.saved_today) ? [["Cena dnes", netCost(boiler.cost_today, boiler.saved_today)]] : [],
+      ["Poslední ohřev", energy(used.last?.kwh, true) + " · " + duration(used.last?.seconds)],
+      ["Režim termostatu", [stateLabel(boilerEntity?.state, boilerModes), boilerEntity?.attributes?.preset_mode && stateLabel(boilerEntity.attributes.preset_mode, boilerPresetLabels)].filter(Boolean).join(" · ")],
+    ] });
     this.shadowRoot.querySelector(".water-fold smart-energy-heating-tank").update(this.currentHass, heating);
     this.showWater();
     this.shadowRoot.querySelector("#heating-detail-title").textContent = ["Topení", heating.model].filter(Boolean).join(" · ");
@@ -2633,7 +2636,6 @@ class SmartEnergyPanel extends HTMLElement {
         + (netCost(ev.cost_today, ev.saved_today) ? " · " + netCost(ev.cost_today, ev.saved_today) : ""),
       ev_last: energy(ev.statistics?.last?.kwh, true) + " · " + duration(ev.statistics?.last?.seconds),
       ev_cost: chargingCost(ev),
-      boiler_last: energy(boiler.statistics?.last?.kwh, true) + " · " + duration(boiler.statistics?.last?.seconds),
       ats_state: !entities.source ? "Pevný zdroj · " + (ev.actual_source ?? "—")
         : ev.ats_confirmed ? ev.actual_source : ev.ats_command_solar == null ? "Neznámá"
           : "Nepotvrzena · povel " + (ev.ats_command_solar ? "FVE" : "síť"),
@@ -2646,14 +2648,13 @@ class SmartEnergyPanel extends HTMLElement {
       boiler_temp: quantity(boilerEntity?.attributes?.current_temperature ?? boiler.current_temperature, "°C"),
       boiler_aim: (boilerEntity?.attributes?.temperature ?? boiler.target_temperature) == null ? ""
         : "termostat drží " + quantity(boilerEntity?.attributes?.temperature ?? boiler.target_temperature, "°C"),
-      boiler_mode: stateLabel(boilerEntity?.state, boilerModes),
-      boiler_action: boilerEntity?.state === "off" ? boilerActionLabels.off :
-        stateLabel(boilerEntity?.attributes?.hvac_action, boilerActionLabels),
-      boiler_preset: stateLabel(boilerEntity?.attributes?.preset_mode, boilerPresetLabels),
       boiler_reason: boiler.reason ?? "",
       boiler_error: boiler.last_error ?? "",
-      boiler_manual: ev.interventions_active === true && (ev.modes?.control_boiler === true || boiler.control_enabled === true)
-          ? "Tlačítka níže jsou zamčená, protože bojler řídí automatika. Pro ruční ovládání ji vypni." : "",
+      boiler_manual: ev.interventions_active !== true ? ""
+        : ev.modes?.control_boiler === true ? "Tlačítka níže jsou zamčená, protože bojler řídí automatika. Pro ruční ovládání ji vypni."
+          : boiler.control_enabled !== true ? ""
+            : ["on", "off"].includes(ev.boiler_override) ? `Tlačítka níže jsou zamčená, protože termostat drží tlačítko ${ev.boiler_override.toUpperCase()} nahoře. Stiskni ho znovu a odemknou se.`
+              : "Tlačítka níže jsou zamčená, protože ohřev teď řídí pravidla pro teplou vodu.",
     };
     for (const [key, value] of Object.entries(values)) {
       const target = this.fields[key];
@@ -2696,8 +2697,10 @@ class SmartEnergyPanel extends HTMLElement {
   }
 
   drawHistory(device, history, capacity) {
-    const target = this.shadowRoot.querySelector(".history-" + device);
-    if (!target) return;
+    for (const target of this.shadowRoot.querySelectorAll(".history-" + device)) this.fillHistory(target, device, history, capacity);
+  }
+
+  fillHistory(target, device, history, capacity) {
     const signature = JSON.stringify([history, capacity]);
     if (target.dataset.signature === signature) return;
     target.dataset.signature = signature;

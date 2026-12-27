@@ -1,5 +1,5 @@
-import { describeRule } from "./appliance-editor.js?v=4.4.0";
-import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, weatherFacts, weatherScene, weatherStyles } from "./heating.js?v=4.4.0";
+import { describeRule } from "./appliance-editor.js?v=4.4.1";
+import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles } from "./heating.js?v=4.4.1";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -209,16 +209,7 @@ class SmartEnergySolar extends HTMLElement {
       ${cardSurface}
       .stage { position:relative; height:clamp(290px,72cqi,320px); }
       .loads { position:relative; height:136px; margin:-18px 0 0; }
-      /* One line telling what is coming, running round and round. */
-      .news { container-type:inline-size; overflow:hidden; white-space:nowrap; margin:8px 10px 7px; padding:3px 0;
-        border-radius:8px; background:#0b1b2bcc; border:1px solid #456581; font-size:12px; line-height:16px; color:#cfe6f7; }
-      .news-track { display:inline-flex; animation:news var(--news-time,30s) linear infinite; }
-      .news-track > span { min-width:100cqi; box-sizing:border-box; padding:0 14px; }
-      .news b { color:#fff; font-variant-numeric:tabular-nums; }
-      .news:hover .news-track { animation-play-state:paused; }
-      @keyframes news { to { transform:translateX(-50%); } }
-      @media (prefers-reduced-motion: reduce) { .news { white-space:normal; } .news-track { animation:none; display:block; }
-        .news-track > span { display:block; } .news-track > span[aria-hidden] { display:none; } }
+      ${newsStyles}
       .loads .node { top:88px; height:106px; align-content:start; }
       .loads .heater { --x:10%; }
       /* The gas meter stands above the boiler it feeds, beside the battery. */
@@ -484,7 +475,7 @@ class SmartEnergySolar extends HTMLElement {
         <div class="node other">${gauge("other", "mdi:power-socket-eu")}
           <strong data-field="other"></strong><span class="name">Ostatní</span><small data-field="other-today"></small></div>
       </div>
-      <div class="news" hidden><div class="news-track"><span></span><span aria-hidden="true"></span></div></div>
+      ${newsBox}
       </div>
       </section>
       <dialog class="usage" aria-labelledby="usage-title">
@@ -797,24 +788,7 @@ class SmartEnergySolar extends HTMLElement {
     const [data, boiler, outlets, tank, around] = this.newsFacts;
     const lines = newsLines(data, boiler, outlets, tank, { ...around, tomorrowKwh:this.tomorrowKwh });
     const box = this.shadowRoot.querySelector(".news");
-    const key = JSON.stringify(lines);
-    box.hidden = !lines.length;
-    if (key === this.newsKey) return;
-    this.newsKey = key;
-    const track = box.querySelector(".news-track");
-    for (const copy of track.children) {
-      copy.replaceChildren(...lines.flatMap((line) => {
-        const time = document.createElement("b");
-        time.textContent = line.time ?? "";
-        return [line.time ? "• " : "• ", time, (line.time ? " " : "") + line.text + "    "];
-      }));
-    }
-    // The same speed for a short and a long message; small changes leave the run alone.
-    const seconds = Math.max(18, Math.round(track.firstElementChild.textContent.length * .16));
-    if (Math.abs(seconds - (this.newsSeconds ?? 0)) > 4) {
-      this.newsSeconds = seconds;
-      track.style.setProperty("--news-time", seconds + "s");
-    }
+    runNews(box, lines);
   }
 
   async showPeriod(period) {
@@ -1167,6 +1141,7 @@ export function newsLines(data, boiler, outlets, tank = {}, around = {}, now = D
     const byMain = data.boiler_main === true;
     let text = "Bojler" + (water === null ? "" : " má " + water + " °C");
     if (boiler.heating === true) text += (water === null ? "" : " a") + " hřeje" + (aim > water ? " na " + aim + " °C" : "");
+    else if (data.boiler_override === "on") text += ", je zapnutý na ON" + (aim === null ? "" : " a termostat drží " + aim + " °C");
     else if (off) text += byMain ? ", ohřívá ho " + (data.boiler_main_name === "TČ" ? "čerpadlo" : "kotel") : ", ohřev je vypnutý";
     else {
       if (data.boiler_night === true && nextLow && !around.heating?.coil_waits) event(nextLow, "bojler se může ohřát v nízkém tarifu");
@@ -1301,7 +1276,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=4.4.0" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=4.4.1" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -1635,6 +1610,8 @@ class SmartEnergyHeating extends HTMLElement {
     this.attachShadow({ mode:"open" }).innerHTML = `<style>
       ${cardSurface}
       ${sceneStyles}
+      ${newsStyles}
+      .garage .news { margin:0 0 8px; }
       .garage { position:relative; display:flex; flex-direction:column; border-radius:14px; padding:9px 10px 0;
         background:radial-gradient(ellipse at 60% 60%,#243f56, #121f30 76%); border:1px solid #456581; box-shadow:inset 0 0 22px #09131fb0; }
       .heating-card { min-height:0; }
@@ -1683,6 +1660,7 @@ class SmartEnergyHeating extends HTMLElement {
           <dl class="charge-stats"></dl>
           <p class="note"></p>
         </div>
+        ${newsBox}
       </div>
       <dl class="stats"></dl>
       </section>`;
@@ -1700,7 +1678,7 @@ class SmartEnergyHeating extends HTMLElement {
     build(this.shadowRoot.querySelector(selector));
   }
 
-  set readings({ ev, boiler, heating, states = {}, powerEntities = {} }) {
+  set readings({ ev, boiler, heating, states = {}, hass, powerEntities = {} }) {
     const root = this.shadowRoot;
     const data = heating?.enabled ? heating : { source:"gas", water:"none", emitter:"radiator" };
     const shared = heatsTank(data, ev);
@@ -1752,6 +1730,13 @@ class SmartEnergyHeating extends HTMLElement {
       : data.coil_waits && shared && ev?.boiler_night === true ? "Vodu levněji ohřívá " + (data.source === "pump" ? "čerpadlo" : "kotel") + ", spirála v NT čeká." : "";
     if (note.textContent !== text) note.textContent = text;
     note.toggleAttribute("data-warning", Boolean(warning));
+    const news = () => runNews(root.querySelector(".news"), heating?.enabled ? heatingNews(data, facts, ev, states[this.weather], this.forecast) : []);
+    // The forecast is asked at most twice an hour.
+    if (sky && hass?.callWS && Date.now() - (this.forecastAt ?? 0) > 1800000) {
+      this.forecastAt = Date.now();
+      readWeather(hass, states[sky.entity]).then((found) => { this.forecast = found; news(); });
+    }
+    news();
     updateFields(root, { "power-name":facts.status, power:facts.powerText, "weather-now":sky?.degrees, "weather-name":sky?.name });
   }
 }
@@ -1933,7 +1918,7 @@ class SmartEnergyCard extends HTMLElement {
     holder.style.cssText = "position:fixed; width:0; height:0; overflow:hidden";
     this.detail = holder;
     try {
-      await import("./energy-panel.js?v=4.4.0");
+      await import("./energy-panel.js?v=4.4.1");
       const panel = document.createElement("smart-energy-panel");
       panel.route = { path: "/" };
       panel.narrow = window.matchMedia("(max-width: 870px)").matches;

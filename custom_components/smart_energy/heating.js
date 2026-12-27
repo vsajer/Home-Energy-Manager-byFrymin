@@ -333,6 +333,97 @@ export function weatherScene(kind, night) {
     <linearGradient id="${id}rain" x2="0" y2="1"><stop stop-color="#c3d2dd"/><stop offset="1" stop-color="#637c91"/></linearGradient></defs>${body}</svg>`;
 }
 
+// The line of news under the picture of the sun and of the heating. It is only touched when its words change, so it keeps running.
+export const newsBox = '<div class="news" hidden><div class="news-track"><span></span><span aria-hidden="true"></span></div></div>';
+export const newsStyles = `
+    /* One line telling what is coming, running round and round. */
+    .news { container-type:inline-size; overflow:hidden; white-space:nowrap; margin:8px 10px 7px; padding:3px 0;
+      border-radius:8px; background:#0b1b2bcc; border:1px solid #456581; font-size:12px; line-height:16px; color:#cfe6f7; }
+    .news-track { display:inline-flex; animation:news var(--news-time,30s) linear infinite; }
+    .news-track > span { min-width:100cqi; box-sizing:border-box; padding:0 14px; }
+    .news b { color:#fff; font-variant-numeric:tabular-nums; }
+    .news:hover .news-track { animation-play-state:paused; }
+    @keyframes news { to { transform:translateX(-50%); } }
+    @media (prefers-reduced-motion: reduce) { .news { white-space:normal; } .news-track { animation:none; display:block; }
+      .news-track > span { display:block; } .news-track > span[aria-hidden] { display:none; } }`;
+
+export function runNews(box, lines) {
+  const key = JSON.stringify(lines);
+  box.hidden = !lines.length;
+  if (key === box.newsKey) return;
+  box.newsKey = key;
+  const track = box.querySelector(".news-track");
+  for (const copy of track.children) {
+    copy.replaceChildren(...lines.flatMap((line) => {
+      const time = document.createElement("b");
+      time.textContent = line.time ?? "";
+      return [line.time ? "• " : "• ", time, (line.time ? " " : "") + line.text + "    "];
+    }));
+  }
+  // The same speed for a short and a long message; small changes leave the run alone.
+  const seconds = Math.max(18, Math.round(track.firstElementChild.textContent.length * .16));
+  if (Math.abs(seconds - (box.newsSeconds ?? 0)) > 4) {
+    box.newsSeconds = seconds;
+    track.style.setProperty("--news-time", seconds + "s");
+  }
+}
+
+const WET = { rainy:"déšť", pouring:"silný déšť", snowy:"sněžení", "snowy-rainy":"déšť se sněhem", hail:"kroupy", "lightning-rainy":"bouřka" };
+
+// The hours and days ahead, as far as the weather in Home Assistant offers them.
+export async function readWeather(hass, state) {
+  const offers = state.attributes.supported_features ?? 0;
+  const ask = async (type, flag) => {
+    if (!(offers & flag)) return [];
+    try {
+      const { response } = await hass.callWS({ type:"call_service", domain:"weather", service:"get_forecasts", service_data:{ type },
+        target:{ entity_id:state.entity_id }, return_response:true });
+      return (response?.[state.entity_id]?.forecast ?? []).map((item) => ({ ...item, at:Date.parse(item.datetime) })).filter((item) => known(item.at));
+    } catch { return []; }
+  };
+  const [daily, hourly] = await Promise.all([ask("daily", 1), ask("hourly", 2)]);
+  return { daily, hourly };
+}
+
+// What the heating and the weather are about to do: warnings, then what has a time, and at the end how things stand.
+export function heatingNews(data, facts, ev, weather, forecast, now = Date.now()) {
+  const day = (at) => new Date(at).toDateString(), tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const events = [], state = [], control = data.control ?? {}, unit = weather?.attributes.temperature_unit ?? "°C";
+  const event = (at, text) => {
+    if (!(at > now && at - now < 86400000)) return;
+    events.push({ at, text, time:(day(at) === day(now) ? "" : "zítra ") + new Date(at).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" }) });
+  };
+  const hours = (forecast?.hourly ?? []).filter((item) => item.at > now - 3600000 && item.at < now + 86400000);
+  const coldest = hours.filter((item) => known(item.temperature)).reduce((low, item) => !low || item.temperature < low.temperature ? item : low, null);
+  if (coldest) event(coldest.at, `bude venku nejchladněji, ${number(coldest.temperature, 0)} ${unit}`);
+  if (weather && hours.length) {
+    const wet = WET[weather.state], change = hours.find((item) => item.at > now && Boolean(WET[item.condition]) !== Boolean(wet));
+    if (change) event(change.at, wet ? `skončí ${wet}` : `začne ${WET[change.condition]}`);
+  }
+  if (control.enabled && control.on && control.program?.until && known(control.program.next)) event(Date.parse(control.program.until), `doma bude cíl ${number(control.program.next)} °C`);
+  if (data.tank?.enabled && data.tank.state !== "hand" && data.tank.until && known(data.tank.next)) event(Date.parse(data.tank.until), `voda v bojleru se bude držet na ${number(data.tank.next)} °C`);
+  const low = ev?.tariff_plan?.next_low_start;
+  if (data.coil && ev?.boiler_night === true && !ev.boiler_override && !data.coil_waits && low) event(low * 1000, "začne nízký tarif, spirála může ohřát vodu");
+  const [here, next] = [now, tomorrow].map((at) => (forecast?.daily ?? []).find((item) => day(item.at) === day(at)));
+  const middle = (item) => known(item?.temperature) && known(item.templow) ? (item.temperature + item.templow) / 2 : null;
+  if (known(next?.temperature)) {
+    state.push("Zítra " + (WEATHER[next.condition]?.toLowerCase() ?? "") + ", " + (known(next.templow) ? number(next.templow, 0) + " až " : "") + number(next.temperature, 0) + " " + unit);
+    const change = middle(here) === null || middle(next) === null ? 0 : middle(next) - middle(here);
+    if (Math.abs(change) >= 2) state.push(change < 0 ? `Zítra bude chladněji o ${number(-change, 0)} °, na topení půjde víc tepla` : `Zítra bude tepleji o ${number(change, 0)} °, na topení půjde méně tepla`);
+  }
+  if (data.source !== "none") {
+    if (!control.enabled) state.push("Regulace topení je vypnutá, HEM topení neřídí");
+    else state.push(known(control.room) ? `Doma ${number(control.room)} °C${control.on ? `, cíl ${number(control.target)} °C` : ", topení je vypnuté"}` : control.text ?? "");
+    state.push(facts.status);
+  }
+  for (const [name, value] of facts.stats) if (value !== "—") state.push(name + " " + value);
+  const service = data.service_plan?.due && Date.parse(data.service_plan.due + "T12:00:00");
+  if (service && service - now < 30 * 86400000) state.push("Servis podle kotle " + czechDate(data.service_plan.due));
+  return [...(data.warnings ?? []).map((text) => ({ text:"⚠ " + text })), ...events.sort((a, b) => a.at - b.at).map(({ time, text }) => ({ time, text })),
+    ...state.filter(Boolean).map((text) => ({ text }))];
+}
+
 // A small gas meter with its number wheels and a hand.
 export function gasMeter(total) {
   const text = known(total) ? total.toFixed(2).padStart(8, "0").slice(-8) : "-----.--";
@@ -926,7 +1017,89 @@ class SmartEnergyGasPrices extends HeatingPart {
 
 const RANGES = [[6, "6 h"], [24, "24 h"], [72, "3 dny"]];
 
-class SmartEnergyHeatingDetail extends HeatingPart {
+const chartBox = `<div class="heat-box"><h3 class="heat-chart-title"></h3><div class="buttons heat-ranges"></div>
+        <svg class="heat-chart" viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="Průběh hodnoty"><polyline/></svg>
+        <p class="hint heat-chart-note"></p></div>`;
+
+// What a kWh costs from each source of the heat.
+function priceText({ settings, prices }, main = true) {
+  return [main && known(prices.heat_vt) && settings.source === "gas" ? "plynový kotel " + money(prices.heat_vt) : "",
+    main && takesPower(settings.source) && known(prices.heat_vt) ? (settings.source === "pump" ? "čerpadlo" : "elektrokotel") + ` ${money(prices.heat_vt)} ve VT a ${money(prices.heat_nt)} v NT` : "",
+    settings.coil && known(prices.nt) ? `elektrická spirála ${money(prices.vt)} ve VT, ${money(prices.nt)} v NT a zdarma ze slunce` : ""].filter(Boolean).join(" · ");
+}
+
+// Readings of which the chosen one is drawn as a line.
+class ChartPart extends HeatingPart {
+  addRanges() {
+    this.find(".heat-ranges").append(...RANGES.map(([hours, label]) => {
+      const button = make("button", { type:"button", className:"action", textContent:label });
+      button.dataset.hours = hours;
+      button.addEventListener("click", () => { this.hours = hours; this.chart(); });
+      return button;
+    }));
+  }
+
+  fillReadings(items) {
+    const key = JSON.stringify([this.field, items]);
+    if (key === this.drawn) return;
+    this.drawn = key;
+    const focused = this.getRootNode().activeElement?.dataset?.reading;
+    this.find(".heat-readings").replaceChildren(...items.map((item) => {
+      const button = make("button", { type:"button", className:item.long ? "long" : "", disabled:item.fixed },
+        make("span", { textContent:item.name }), make("b", { textContent:item.value }));
+      button.dataset.reading = item.key;
+      button.setAttribute("aria-pressed", String(item.key === this.field));
+      button.addEventListener("click", () => { this.field = item.key; this.live(); this.chart(); });
+      return button;
+    }));
+    if (focused) this.find(`[data-reading="${focused}"]`)?.focus();
+  }
+
+  async past(entity, start, end, attributes = false) {
+    const found = await this.hass.callWS({ type:"history/history_during_period", start_time:new Date(start).toISOString(),
+      end_time:new Date(end).toISOString(), entity_ids:[entity], minimal_response:!attributes, no_attributes:!attributes });
+    // With attributes the time of the last update counts, the state itself may be hours old.
+    return (found[entity] ?? []).map((row) => ({ ...row, at:Math.max(start, (attributes ? row.lu : row.lc ?? row.lu) * 1000) }));
+  }
+
+  // read takes the value out of a row with attributes; without it the state is the value.
+  async plot({ title, entity, read, text, boolean = false }) {
+    const line = this.find("polyline"), note = this.find(".heat-chart-note");
+    const asked = this.asked = {};
+    this.find(".heat-chart-title").textContent = title;
+    for (const button of this.find(".heat-ranges").children) button.setAttribute("aria-pressed", String(Number(button.dataset.hours) === this.hours));
+    line.removeAttribute("points");
+    if (!entity) {
+      note.textContent = "Pro tento údaj není entita.";
+      return;
+    }
+    note.textContent = "Načítám…";
+    const end = Date.now(), start = end - this.hours * 3600000;
+    const plain = (row) => row.s === "on" ? 1 : row.s === "off" ? 0 : row.s === "" ? NaN : Number(row.s);
+    try {
+      const found = await this.past(entity, start, end, Boolean(read));
+      if (this.asked !== asked) return;
+      const rows = found.map((row) => ({ at:row.at, value:(read ?? plain)(row) })).filter((row) => known(row.value));
+      if (!rows.length) {
+        note.textContent = "Historie za tuto dobu chybí.";
+        return;
+      }
+      const values = rows.map((row) => row.value);
+      const low = values.reduce((a, b) => Math.min(a, b)), high = values.reduce((a, b) => Math.max(a, b));
+      const x = (at) => ((at - start) / (end - start) * 600).toFixed(1);
+      const y = (value) => (high === low ? 75 : 140 - (value - low) / (high - low) * 130).toFixed(1);
+      // A value holds until the next one, so the line goes in steps.
+      line.setAttribute("points", rows.map((row, index) => (index ? `${x(row.at)},${y(rows[index - 1].value)} ` : "") + `${x(row.at)},${y(row.value)}`)
+        .concat(`600,${y(values.at(-1))}`).join(" "));
+      note.textContent = boolean ? "Nahoře zapnuto, dole vypnuto."
+        : `Nejméně ${text(low)}, nejvíc ${text(high)}.`;
+    } catch {
+      if (this.asked === asked) note.textContent = "Historii se nepodařilo načíst.";
+    }
+  }
+}
+
+class SmartEnergyHeatingDetail extends ChartPart {
   connectedCallback() {
     if (this.built) return;
     this.built = true;
@@ -961,20 +1134,13 @@ class SmartEnergyHeatingDetail extends HeatingPart {
       <div class="heat-box heat-regulation" hidden><h3>Regulace</h3><p class="heat-regulation-text"></p><div class="heat-scale" role="img"></div>
         <dl class="heat-terms"></dl><div class="heat-advice"></div></div>
       <div class="heat-readings"></div>
-      <div class="heat-box"><h3 class="heat-chart-title"></h3><div class="buttons heat-ranges"></div>
-        <svg class="heat-chart" viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="Průběh hodnoty"><polyline/></svg>
-        <p class="hint heat-chart-note"></p></div>
+      ${chartBox}
       <div class="heat-box heat-prices"><h3>Kolik stojí kWh tepla</h3><p class="hint"></p></div>
       <div class="heat-box"><h3>Po měsících</h3><div class="heat-scroll"></div></div>
       <div class="heat-box heat-care"><h3>Údržba</h3><div></div></div>
       <div class="heat-box"><h3>Události</h3><ul class="heat-log"></ul></div>
       <p class="message heat-message" role="status"></p>`;
-    this.find(".heat-ranges").append(...RANGES.map(([hours, label]) => {
-      const button = make("button", { type:"button", className:"action", textContent:label });
-      button.dataset.hours = hours;
-      button.addEventListener("click", () => { this.hours = hours; this.chart(); });
-      return button;
-    }));
+    this.addRanges();
   }
 
   // Called with every change of states; only an open detail draws.
@@ -990,30 +1156,15 @@ class SmartEnergyHeatingDetail extends HeatingPart {
     this.find(".heat-warnings").replaceChildren(...(data.warnings ?? []).map((text) => make("p", { className:"heat-warning", textContent:"⚠ " + text })));
     const fields = Object.keys(LABELS).filter((key) => data[key] !== undefined && typeof data[key] !== "object" && !(key === "target" && data[key] === 0)
       && !(key === "water_target" && data[key] === 0));
-    const key = JSON.stringify([this.field, ...fields.map((field) => data[field])]);
-    if (key === this.drawn) return;
-    this.drawn = key;
-    const focused = this.getRootNode().activeElement?.dataset?.reading;
-    this.find(".heat-readings").replaceChildren(...fields.map((field) => {
-      const button = make("button", { type:"button", className:field === "last_error" ? "long" : "", disabled:typeof data[field] === "string" },
-        make("span", { textContent:labelOf(field, data.source) }), make("b", { textContent:shown(field, data[field]) }));
-      button.dataset.reading = field;
-      button.setAttribute("aria-pressed", String(field === this.field));
-      button.addEventListener("click", () => { this.field = field; this.live(); this.chart(); });
-      return button;
-    }));
-    if (focused) this.find(`[data-reading="${focused}"]`)?.focus();
+    this.fillReadings(fields.map((field) => ({ key:field, name:labelOf(field, data.source), value:shown(field, data[field]), long:field === "last_error", fixed:typeof data[field] === "string" })));
   }
 
   show() {
     this.live();
     this.advise();
-    const { settings, months, messages, prices } = this.state;
+    const { settings, months, messages } = this.state;
     const gas = settings.source === "gas";
-    const parts = [known(prices.heat_vt) && settings.source === "gas" ? "plynový kotel " + money(prices.heat_vt) : "",
-      takesPower(settings.source) && known(prices.heat_vt) ? (settings.source === "pump" ? "čerpadlo" : "elektrokotel") + ` ${money(prices.heat_vt)} ve VT a ${money(prices.heat_nt)} v NT` : "",
-      settings.coil && known(prices.nt) ? `elektrická spirála ${money(prices.vt)} ve VT, ${money(prices.nt)} v NT a zdarma ze slunce` : ""].filter(Boolean);
-    this.find(".heat-prices p").textContent = parts.length ? parts.join(" · ") : !gas && !takesPower(settings.source) ? "Cenu tepla z tohoto zdroje HEM nepočítá." : "Doplň ceník v Nastavení → Ceny.";
+    this.find(".heat-prices p").textContent = priceText(this.state) || (!gas && !takesPower(settings.source) ? "Cenu tepla z tohoto zdroje HEM nepočítá." : "Doplň ceník v Nastavení → Ceny.");
     const cell = (value, unit, digits = 0) => known(value) ? number(value, digits) + " " + unit : "—";
     const table = make("table", {}, make("thead", {}, make("tr", {}, ...["Měsíc", gas ? "Plyn" : "Elektřina", "Do topení", "Do vody", "Cena bez stálých plateb"]
       .map((textContent) => make("th", { textContent })))), make("tbody", {}, ...months.map((row) => make("tr", {}, ...[
@@ -1082,41 +1233,106 @@ class SmartEnergyHeatingDetail extends HeatingPart {
     box.append(use);
   }
 
-  async chart() {
-    const data = this.data ?? {};
-    const entity = data.entities?.[this.field];
-    const line = this.find("polyline"), note = this.find(".heat-chart-note");
-    const asked = this.asked = {};
-    this.find(".heat-chart-title").textContent = labelOf(this.field, data.source);
-    for (const button of this.find(".heat-ranges").children) button.setAttribute("aria-pressed", String(Number(button.dataset.hours) === this.hours));
-    line.removeAttribute("points");
-    if (!entity) {
-      note.textContent = "Pro tento údaj není entita.";
-      return;
-    }
-    note.textContent = "Načítám…";
-    const end = Date.now(), start = end - this.hours * 3600000;
+  chart() {
+    const data = this.data ?? {}, boolean = typeof data[this.field] === "boolean";
+    return this.plot({ title:labelOf(this.field, data.source), entity:data.entities?.[this.field], text:(value) => shown(this.field, value), boolean });
+  }
+}
+
+const HEATS = { on:"hřeje", off:"nehřeje" };
+
+// The electric boiler told like the heating: its readings with a chart, the last heatings, the months and the prices.
+class SmartEnergyHeatingBoiler extends ChartPart {
+  connectedCallback() {
+    if (this.built) return;
+    this.built = true;
+    this.field = "water";
+    this.hours = 24;
+    this.innerHTML = `<style>smart-energy-heating-boiler { display:block; }</style>
+      <div class="heat-readings"></div>
+      ${chartBox}
+      <div class="heat-box"><h3>Poslední ohřevy</h3><ul class="heat-log"></ul></div>
+      <div class="heat-box"><h3>Po měsících</h3><div class="table-wrap history-boiler"></div></div>
+      <div class="heat-box heat-prices"><h3>Kolik stojí kWh tepla</h3><p class="hint"></p></div>
+      <p class="message heat-message" role="status"></p>`;
+    this.addRanges();
+  }
+
+  // facts: what the panel knows of the boiler, already in words.
+  update(hass, data, facts) {
+    this.hass = hass;
+    this.data = data;
+    this.facts = facts;
+    if (this.state && this.closest("dialog")?.open) this.live();
+  }
+
+  // Every reading: its name, its words and where its history is.
+  readings() {
+    const { entity, power, words } = this.facts, thermostat = this.hass.states[entity], own = entity?.startsWith("climate.");
+    const { current_temperature:water, temperature:aim, hvac_action:action } = thermostat?.attributes ?? {};
+    const main = this.data?.water === "tank" ? this.data : {};
+    const degrees = (value) => known(value) ? number(value) + " °C" : "—", watts = (value) => number(value, 0) + " W";
+    const heats = own ? action === undefined ? null : action === "heating" : thermostat && thermostat.state === "on";
+    const attribute = (name) => (row) => Number(row.a?.[name] ?? NaN);
+    return {
+      ...own ? { water:{ name:"Teplota vody", value:degrees(water), entity, read:attribute("current_temperature"), text:degrees },
+        aim:{ name:"Termostat drží", value:degrees(aim), entity, read:attribute("temperature"), text:degrees } } : {},
+      ...known(main.water_temperature) ? { boiler:{ name:"Teplota podle kotle", value:degrees(main.water_temperature), entity:main.entities?.water_temperature, text:degrees } } : {},
+      ...power ? { power:{ name:"Příkon", value:known(this.facts.watts) ? watts(this.facts.watts) : "—", entity:power, text:watts } } : {},
+      ...heats === null || !thermostat ? {} : { heats:{ name:"Spirála", value:HEATS[heats ? "on" : "off"], entity, boolean:true,
+        read:(row) => own ? row.a?.hvac_action === undefined ? NaN : Number(row.a.hvac_action === "heating") : row.s === "on" ? 1 : row.s === "off" ? 0 : NaN } },
+      ...Object.fromEntries(words.map(([name, value]) => [name, { name, value }])),
+    };
+  }
+
+  live() {
+    const readings = this.readings();
+    if (!readings[this.field]?.entity) this.field = Object.keys(readings).find((key) => readings[key].entity);
+    this.fillReadings(Object.entries(readings).map(([key, item]) => ({ key, name:item.name, value:item.value, fixed:!item.entity })));
+  }
+
+  show() {
+    this.live();
+    this.find(".heat-prices p").textContent = priceText(this.state, this.data?.water === "tank") || "Doplň ceník v Nastavení → Ceny.";
+    this.chart();
+    this.heatings();
+  }
+
+  chart() {
+    const reading = this.readings()[this.field];
+    return this.plot({ title:reading?.name ?? "Průběh", ...reading });
+  }
+
+  // The last three days from the history of the thermostat.
+  async heatings() {
+    const { heats } = this.readings(), list = this.find(".heat-log");
+    const say = (text) => list.replaceChildren(make("li", { textContent:text }));
+    if (!heats) return say("Termostat neposílá, kdy ohřívá.");
+    const now = Date.now();
     try {
-      const found = await this.hass.callWS({ type:"history/history_during_period", start_time:new Date(start).toISOString(),
-        end_time:new Date(end).toISOString(), entity_ids:[entity], minimal_response:true, no_attributes:true });
-      if (this.asked !== asked) return;
-      const rows = (found[entity] ?? []).map((row) => ({ at:Math.max(start, (row.lc ?? row.lu) * 1000),
-        value:row.s === "on" ? 1 : row.s === "off" ? 0 : row.s === "" ? NaN : Number(row.s) })).filter((row) => known(row.value));
-      if (!rows.length) {
-        note.textContent = "Historie za tuto dobu chybí.";
-        return;
+      const rows = await this.past(heats.entity, now - 72 * 3600000, now, true);
+      const runs = [];
+      let run = null;
+      for (const row of rows) {
+        const on = heats.read(row), water = row.a?.current_temperature;
+        if (on === 1) {
+          run ??= { from:row.at, start:water };
+          run.end = water ?? run.end;
+        } else if (run) {
+          runs.push({ ...run, to:row.at, end:water ?? run.end });
+          run = null;
+        }
       }
-      const values = rows.map((row) => row.value);
-      const low = values.reduce((a, b) => Math.min(a, b)), high = values.reduce((a, b) => Math.max(a, b));
-      const x = (at) => ((at - start) / (end - start) * 600).toFixed(1);
-      const y = (value) => (high === low ? 75 : 140 - (value - low) / (high - low) * 130).toFixed(1);
-      // A value holds until the next one, so the line goes in steps.
-      line.setAttribute("points", rows.map((row, index) => (index ? `${x(row.at)},${y(rows[index - 1].value)} ` : "") + `${x(row.at)},${y(row.value)}`)
-        .concat(`600,${y(values.at(-1))}`).join(" "));
-      note.textContent = typeof data[this.field] === "boolean" ? "Nahoře zapnuto, dole vypnuto."
-        : `Nejméně ${shown(this.field, low)}, nejvíc ${shown(this.field, high)}.`;
+      if (run) runs.push(run);
+      const long = runs.filter((item) => !item.to || item.to - item.from >= 60000).slice(-10).reverse();
+      if (!long.length) return say("Za poslední 3 dny žádný.");
+      list.replaceChildren(...long.map(({ from, to, start, end }) => {
+        const minutes = Math.round(((to ?? now) - from) / 60000);
+        return make("li", {}, make("time", { textContent:new Date(from).toLocaleString("cs-CZ", { day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit" }) }),
+          [(minutes >= 60 ? Math.floor(minutes / 60) + " h " : "") + minutes % 60 + " min", known(start) && known(end) && `${number(start)} → ${number(end)} °C`, !to && "právě hřeje"].filter(Boolean).join(" · "));
+      }));
     } catch {
-      if (this.asked === asked) note.textContent = "Historii se nepodařilo načíst.";
+      say("Historii se nepodařilo načíst.");
     }
   }
 }
@@ -1459,6 +1675,6 @@ class SmartEnergyHeatingTank extends HeatingPart {
 }
 
 for (const [name, type] of [["smart-energy-heating-program", SmartEnergyHeatingProgram], ["smart-energy-heating-tank", SmartEnergyHeatingTank], ["smart-energy-heating-settings", SmartEnergyHeatingSettings], ["smart-energy-gas-prices", SmartEnergyGasPrices],
-  ["smart-energy-heating-detail", SmartEnergyHeatingDetail]]) {
+  ["smart-energy-heating-detail", SmartEnergyHeatingDetail], ["smart-energy-heating-boiler", SmartEnergyHeatingBoiler]]) {
   if (!customElements.get(name)) customElements.define(name, type);
 }

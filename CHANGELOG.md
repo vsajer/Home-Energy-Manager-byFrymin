@@ -1,6 +1,6 @@
 # Změny
 
-## Připravuje se
+## 4.4.1
 
 - Přepínač **Bojler** zmizel z Nastavení systému. Elektrický bojler nebo spirálu zapneš v **Topení a bojler → Sestava**.
 - Zaškrtávátko **Zobrazit topení v HEM** zmizelo. Rozhoduje **Sestava**: jakmile v ní vybereš zdroj tepla nebo ohřev vody a potvrdíš ji, HEM kartu ukáže. **Bez kotle** a teplá voda **Neřeší** ji skryje.
@@ -13,6 +13,9 @@
 - **Údržba** ukazuje termín servisu, který je nastavený přímo v kotli, a HEM na něj upozorní.
 - **Protokol** má filtr **Topení a bojler**.
 - Plyn má modrou barvu.
+- Karta **Topení** má lištu s tím, co přijde: počasí a teploty na dnešek a zítřek, změny programu, ohřev vody, dnešní spotřeba a servis.
+- Okno **Bojler** ukazuje údaje s grafy, poslední ohřevy, spotřebu po měsících a cenu tepla, stejně jako okno kotle.
+- U ručního termostatu je napsáno, co ho zamyká a jak ho odemknout.
 
 ## 4.4.0
 
