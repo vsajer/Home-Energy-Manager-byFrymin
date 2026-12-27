@@ -1,6 +1,6 @@
 # Změny
 
-## Připravuje se
+## 4.4.4
 
 - **Karta Topení** ukazuje v rohu obrázku teplotu a vlhkost doma. Vlhkost je průměr místností, nebo čidlo **Vlhkost doma** v Regulaci topení.
 - **Dlaždice Bojler** ukazuje zvlášť Kotel a Spirálu: jestli ohřívají, dnešní spotřebu, čas a cenu.
