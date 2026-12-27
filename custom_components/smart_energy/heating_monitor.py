@@ -25,11 +25,12 @@ STEADY_SECONDS = 600
 KEPT_MESSAGES = 100
 # The meters catch up after a crash by themselves, so the disk is spared.
 SAVE_SECONDS = 600
+PULSE_SAVE_SECONDS = 60  # a lost pulse is lost for good
 OLD_DOMAIN = "ems_esp_boiler_monitor"
 EVENT = f"{DOMAIN}_heating_message"
 SHOWN = ("burner", "modulation", "heating", "hot_water", "pump", "supply", "target", "return", "outdoor", "pressure",
          "water_temperature", "water_target", "water_flow", "exhaust", "starts", "runtime", "service_code",
-         "service_number", "last_error")
+         "service_number", "last_error", "power")
 
 
 class HeatingMonitor:
@@ -58,6 +59,7 @@ class HeatingMonitor:
         self._unsubscribe_states = None
         self._unsubscribe_tick = None
         self._next_save = 0
+        self._energy = None
         self.thermostat = HeatingThermostat(hass, entry, controller, self)
 
     def _stored(self):
@@ -73,6 +75,11 @@ class HeatingMonitor:
         self.messages = data.get("messages") or []
         self.memory = data.get("memory") or {}
         self.thermostat.load(data.get("control"))
+        try:
+            from homeassistant.components.energy.data import async_get_manager
+            self._energy = await async_get_manager(self.hass)
+        except Exception:  # only a fallback for a missing price list
+            _LOGGER.debug("The energy dashboard is not available", exc_info=True)
 
     def _snapshot(self):
         return {"counters": self.counters.data, "messages": self.messages, "memory": self.memory,
@@ -149,7 +156,49 @@ class HeatingMonitor:
 
     def gas_kwh_price(self):
         period = self.gas_period()
-        return None if period is None else gas_price(period)
+        return self.energy_gas_price() if period is None else gas_price(period)
+
+    def energy_gas_price(self):
+        """Kč per kWh from the energy dashboard of Home Assistant, for a house without a price list of gas."""
+        sources = [row for row in ((self._energy and self._energy.data) or {}).get("energy_sources", []) if row.get("type") == "gas"]
+        entity = self.settings["entities"].get("gas_meter")
+        row = next((row for row in sources if row.get("stat_energy_from") == entity), sources[0] if len(sources) == 1 else None)
+        if row is None:
+            return None
+        price = row.get("number_energy_price")
+        if price is None and row.get("entity_energy_price"):
+            state = self.hass.states.get(row["entity_energy_price"])
+            price = reading(state.state, None, "") if state else None
+        meter = self.hass.states.get(row.get("stat_energy_from") or "")
+        factor = gas_factor(meter.attributes.get("unit_of_measurement") if meter else "m³", self.settings["gas"]["kwh_per_m3"])
+        return round(price / factor, 4) if price and factor else None
+
+    def gas_meter(self, values):
+        """(entity, state, unit) of the gas meter: the one the house has, else the pulses HEM counts itself."""
+        entity = self.entities.get("gas_meter")
+        if entity:
+            state = self.hass.states.get(entity)
+            return entity, values["gas_meter"], state.attributes.get("unit_of_measurement") if state else None
+        if "gas_pulse" in self.entities:
+            return "pulse", self.counters.data["pulse"].get("m3", 0), "m³"
+        return None, None, None
+
+    def read_meter(self, value):
+        """The user tells what the gas meter shows."""
+        self.counters.set_meter(dt_util.now(), value)
+        self.store.async_delay_save(self._snapshot, 1)
+        self._tick()
+
+    def _pulse(self, now, on):
+        counters = self.counters
+        if "gas_pulse" not in self.entities or "gas_meter" in self.entities:
+            # The house has its own meter; should it go one day, HEM goes on from what it showed last.
+            counters.data["pulse"].clear()
+            return
+        if "m3" not in counters.data["pulse"]:
+            counters.data["pulse"]["m3"] = counters.data["meters"].get("gas_meter", {}).get("value", 0)
+        if counters.pulse(now, on, self.settings["gas"]["pulse_m3"]):
+            self._next_save = min(self._next_save, now.timestamp() + PULSE_SAVE_SECONDS)
 
     def heat_price(self, low=None):
         """Kč per kWh of heat from the main source, now or in the given tariff."""
@@ -168,8 +217,9 @@ class HeatingMonitor:
             return
         values = self.values = {field: self._read(field) for field in FIELDS}
         found = mode(values)
-        self._count(now, values)
-        self._run(now, found)
+        self._run(now, found, values)
+        self._pulse(now, values["gas_pulse"])
+        self._count(now, values, found)
         self._steady(now, found is not None)
         self._cold = water_cold(values, self._cold)
         self._coil_waits = main_source_wins(self.settings, values, self._usable, self._cold,
@@ -182,7 +232,7 @@ class HeatingMonitor:
             found_outside = values["outdoor"] if values["outdoor"] is not None else control["outside"]
             values = {**values, "outdoor": found_outside}
         today = self.counters.today(now)
-        meter = self.hass.states.get(self.entities.get("gas_meter", ""))
+        meter, meter_value, meter_unit = self.gas_meter(values) if self.settings["source"] == "gas" else (None, None, None)
         self.controller._publish("heating", {
             "state": found or "unavailable",
             "enabled": True,
@@ -192,7 +242,10 @@ class HeatingMonitor:
             "warnings": warnings,
             **{field: values[field] for field in SHOWN if values[field] is not None},
             "today": today,
-            "gas_unit": meter.attributes.get("unit_of_measurement") if meter else None,
+            "gas_unit": meter_unit,
+            "gas_total": meter_value,
+            "gas_counted": meter == "pulse",
+            "show_unit": self.settings["show_unit"],
             "heat_price": self.heat_price(),
             "heat_price_nt": self.heat_price(True),
             "coil_price_nt": self.controller.price(True),
@@ -211,16 +264,15 @@ class HeatingMonitor:
                if self.settings["control"][key].startswith("sensor.")}
         return {**own, **self.entities}
 
-    def _count(self, now, values):
+    def _count(self, now, values, found):
         for field, name in (("heat_energy", "heat"), ("water_energy", "water")):
             self.counters.meter(now, field, self.entities.get(field), values[field], lambda gained, name=name: {name: gained})
         field = METERS[self.settings["source"]]
-        entity = self.entities.get(field)
-        state = self.hass.states.get(entity) if entity else None
-        if state is None or values[field] is None:
+        entity, value, unit = self.gas_meter(values) if field == "gas_meter" else (self.entities.get(field), values[field], None)
+        if value is None:
             return
         if field == "gas_meter":
-            factor = gas_factor(state.attributes.get("unit_of_measurement"), self.settings["gas"]["kwh_per_m3"])
+            factor = gas_factor(unit, self.settings["gas"]["kwh_per_m3"])
             price = self.gas_kwh_price()
             if factor is None:
                 return
@@ -233,17 +285,24 @@ class HeatingMonitor:
 
             def amounts(gained):
                 return {"kwh": gained, **({} if price is None else {"kc": gained * price})}
-        self.counters.meter(now, field, entity, values[field], amounts)
 
-    def _run(self, now, found):
+        def split(gained):
+            share = self.counters.water_share(found)
+            whole = amounts(gained)
+            return {**whole, **({f"{key}_water": value * share for key, value in whole.items()} if share else {})}
+        self.counters.meter(now, field, entity, value, split)
+
+    def _run(self, now, found, values):
         """Add the time since the last look to what was running then."""
         stamp = now.timestamp()
         if self._ran is not None:
-            then, was = self._ran
+            then, was, strength = self._ran
             seconds = stamp - then
             if was in ("heating", "water") and 0 < seconds <= TICK_SECONDS * 4:
-                self.counters.run(now, was, seconds)
-        self._ran = (stamp, found)
+                self.counters.run(now, was, seconds, strength)
+        # A burner that only waits takes no gas.
+        power = values["modulation"] / 100 if values["modulation"] is not None else 1
+        self._ran = (stamp, found, 0 if values["burner"] is False else max(0, power))
 
     def _steady(self, now, available):
         """Follow the availability only once it has lasted; the first good reading counts at once."""

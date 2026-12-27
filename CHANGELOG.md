@@ -2,8 +2,28 @@
 
 ## Připravuje se
 
-- Na kartě Topení je místo „Pokoj“ srozumitelnější **Teplota doma** a řádek tlačítek se jmenuje **Vytápění**. Další pokoje jsou v nastavení **Další místnosti**.
+**Karta Topení**
+- Karta je menší. Dole má jen dvě dlaždice: **Kotel** a **Bojler**.
+- Spotřeba je rozdělená na **Topení dnes** a **Bojler dnes**, v m³ nebo kWh a v závorce v Kč. Jednotku vybereš v nastavení.
+- Cílová teplota je malým písmem přímo v kotli. Klepnutím na kotel otevřeš okno s − a +, tlačítky PROGRAM, DOMA, NOC, PRYČ a OFF, stupni a časovým programem.
+
+**Časový program topení**
+- Pro vybrané dny a hodiny nastavíš teplotu, mimo ně platí NOC. Ruční změna vydrží do další změny programu, PRYČ a OFF do odvolání.
+- Termostat `climate.smart_energy_heating` má k tomu nový preset `program`.
+
+**Plynoměr**
+- Když v Home Assistantu není stav plynoměru, HEM ho umí počítat sám z jazýčkového kontaktu. Naváže na předchozí plynoměr a vytvoří čidlo pro panel Energie.
+- Bez ceníku plynu použije HEM cenu z panelu Energie.
+- V kartě Solární systém je před autem plynoměr s číselníkem. Tepelné čerpadlo a elektrokotel jsou tam zapojené k domu.
+
+**Nastavení → Topení**
+- U každé entity je vidět její aktuální hodnota.
+- Výběr sestavy se dá sbalit a v liště je napsané, co je vybrané.
+- Místo „Pokoj“ je všude srozumitelnější **Teplota doma** a místo dalších pokojů **Další místnosti**.
 - Návod upozorňuje, že SAT může v kotli nechat nízkou nejvyšší teplotu topení.
+
+**Bojler**
+- U zamčených tlačítek ručního termostatu je hned napsané, proč jsou zamčená.
 
 ## 4.1.0
 

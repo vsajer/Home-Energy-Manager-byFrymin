@@ -67,6 +67,16 @@ HEM z venkovní teploty a teploty doma počítá, jak teplou vodu má kotel pos�
 
 Podlahovku chraň i mechanicky (termostatický ventil, havarijní termostat). HEM ji nenahrazuje.
 
+### Plynoměr
+
+**Nastavení → Topení → Plynoměr**. Máš-li v Home Assistantu čidlo se stavem plynoměru, vyber ho. Jinak stačí jazýčkový kontakt na plynoměru jako `binary_sensor`:
+
+1. Vyber ho v poli **Jazýček na plynoměru** a pole **Plynoměr** nech prázdné.
+2. Zadej **m³ na jedno sepnutí**. Bývá to 0,01 nebo 0,1 a je to napsané na plynoměru (například 1 imp = 0,01 m³).
+3. Opiš **Stav na plynoměru teď**. Oprava stavu se nepočítá jako spotřeba.
+
+HEM vytvoří čidlo `sensor.smart_energy_gas_meter`, které můžeš vybrat i v panelu Energie. Sepnutí, která proběhnou, když Home Assistant neběží, se nezapočítají (nejvýš jedno).
+
 ### Záloha a obnova
 
 Na záložce **Solární systém** v bloku **Záloha a obnova** stáhneš nastavení HEM do souboru JSON: přiřazené entity, pravidla, spotřebiče a počítadla. Obnova současné nastavení přepíše a nechá **Řízení HEM** vypnuté. Počítadla se nikdy nesníží. Soubor obsahuje názvy tvých entit, nesdílej ho veřejně.

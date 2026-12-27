@@ -1,5 +1,5 @@
 import { describeRule } from "./appliance-editor.js?v=4.1.0";
-import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, thermostatButtons } from "./heating.js?v=4.1.0";
+import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, gasMeter } from "./heating.js?v=4.1.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -227,6 +227,9 @@ class SmartEnergySolar extends HTMLElement {
       @media (prefers-reduced-motion: reduce) { .news { white-space:normal; } .news-track { animation:none; display:block; }
         .news-track > span { display:block; } .news-track > span[aria-hidden] { display:none; } }
       .loads .node { top:88px; height:106px; align-content:start; }
+      .loads .heater { --x:10%; }
+      .loads .gas-meter { width:58px; height:40px; margin-top:-6px; filter:drop-shadow(0 3px 3px #02070d); }
+      .loads[data-five] .node { width:19.5%; padding-inline:1px; }
       .loads .wallbox { --x:13%; }
       .loads .boiler { --x:36.5%; }
       .loads .monitored { --x:60%; }
@@ -449,11 +452,14 @@ class SmartEnergySolar extends HTMLElement {
       </div>
       <div class="loads">
         <svg class="circuit" viewBox="0 0 100 136" preserveAspectRatio="none" aria-hidden="true">
+          ${wire("load-heater","M81 0 V38")}
           ${wire("load-wallbox","M81 0 V22 Q81 28 75 28 H19 Q13 28 13 34 V38")}
           ${wire("load-boiler","M81 0 V22 Q81 28 75 28 H42.5 Q36.5 28 36.5 34 V38")}
           ${wire("load-monitored","M81 0 V22 Q81 28 75 28 H66 Q60 28 60 34 V38")}
           ${wire("load-other","M81 0 V22 Q81 28 82.5 29 Q84 31 84 34 V38")}
         </svg>
+        <div class="node heater" data-detail="heating" tabindex="0" role="button" hidden><span class="meter"></span>${gauge("heater", "mdi:water-boiler")}
+          <strong data-field="heater"></strong><span class="name" data-field="heater-name"></span><small data-field="heater-today"></small><small data-field="heater-now"></small></div>
         <div class="node wallbox" data-detail="vehicle" tabindex="0" role="button">${gauge("wallbox", "mdi:ev-station")}
           <strong data-field="wallbox"></strong><span class="name">Auto</span><small data-field="wallbox-today"></small><small data-field="car"></small></div>
         <div class="node boiler" data-detail="boiler" tabindex="0" role="button">${gauge("boiler", "mdi:water-boiler")}
@@ -500,6 +506,20 @@ class SmartEnergySolar extends HTMLElement {
     this.wires = Object.fromEntries([...root.querySelectorAll("[data-wire]")].map((item) => [item.dataset.wire, item]));
   }
 
+  // Four loads side by side, five with the heating.
+  placeLoads(five) {
+    if (this.five === five) return;
+    this.five = five;
+    const box = this.shadowRoot.querySelector(".loads");
+    box.toggleAttribute("data-five", five);
+    const places = five ? { heater:10, wallbox:30, boiler:50, monitored:70, other:90 } : { wallbox:13, boiler:36.5, monitored:60, other:84 };
+    for (const [id, x] of Object.entries(places)) {
+      box.querySelector("." + id).style.setProperty("--x", x + "%");
+      const path = x < 80 ? `M81 0 V22 Q81 28 75 28 H${x + 6} Q${x} 28 ${x} 34 V38` : `M81 0 V22 Q81 28 ${(81 + x) / 2} 29 Q${x} 31 ${x} 34 V38`;
+      for (const line of this.wires["load-" + id].children) line.setAttribute("d", path);
+    }
+  }
+
   set readings({ ev, boiler, outlets, heating, states = {}, powerEntities = {}, hass }) {
     const data = ev ?? {};
     const root = this.shadowRoot;
@@ -535,8 +555,11 @@ class SmartEnergySolar extends HTMLElement {
     // A meter resting at zero stops reporting, yet an idle wallbox or boiler takes nothing.
     const carWatts = data.ev_w ?? (data.vehicle_charging === false ? 0 : null);
     const boilerWatts = boiler?.boiler_w ?? (boiler?.heating === false ? 0 : null);
+    // The heating: what burns gas has a meter of its own, what takes electricity hangs on the house.
+    const heats = heating?.enabled === true, burnsGas = heats && heating.source === "gas";
+    const heaterWatts = heats && !burnsGas && Number.isFinite(heating.power) ? heating.power : null;
     const otherWatts = rest(house, has("has_wallbox") ? carWatts : 0, has("has_boiler") ? boilerWatts : 0,
-      monitoredWatts ?? 0);
+      monitoredWatts ?? 0, heaterWatts ?? 0);
     const partsToday = [has("has_wallbox") ? data.statistics?.today_kwh : 0,
       has("has_boiler") ? boiler?.statistics?.today_kwh : 0, monitoredToday ?? 0];
     // A house total smaller than its own parts was not measured the whole day.
@@ -554,6 +577,7 @@ class SmartEnergySolar extends HTMLElement {
       other: { watts:otherWatts, max:data.eps_limit_w },
       wallbox: data.devices?.has_wallbox === false ? null : { watts:carWatts, max:11000 },
       boiler: data.devices?.has_boiler === false ? null : { watts:boilerWatts, max:3000 },
+      heater: heats ? { watts:heaterWatts, max:12000 } : null,
       monitored: watched.length ? { watts:monitoredWatts, max:data.eps_limit_w } : null,
     };
     for (const [id, load] of Object.entries(loads)) {
@@ -566,7 +590,27 @@ class SmartEnergySolar extends HTMLElement {
       node.dataset.tone = drawing ? "inverter" : "idle";
       updateGauge(root, id, load?.watts, load?.max);
     }
-    root.querySelector(".loads").hidden = !loads.wallbox && !loads.boiler && !loads.monitored;
+    this.placeLoads(heats);
+    this.wires["load-heater"].style.display = heats && !burnsGas ? "" : "none";
+    const heater = root.querySelector(".heater");
+    heater.querySelector(".dial").hidden = burnsGas;
+    heater.querySelector(".dial ha-icon").setAttribute("icon", heating?.source === "pump" ? "mdi:heat-pump" : "mdi:water-boiler");
+    if (burnsGas && this.meterDrawn !== heating.gas_total) {
+      this.meterDrawn = heating.gas_total;
+      heater.querySelector(".meter").innerHTML = gasMeter(heating.gas_total);
+    }
+    heater.querySelector(".meter").hidden = !burnsGas;
+    const burnt = heating?.today ?? {};
+    const gasShown = heating?.show_unit === "kwh" ? [burnt.gas_kwh, "kWh"] : [burnt.gas, heating?.gas_unit ?? "m³"];
+    const amount = (value, digits) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value ?? 0);
+    const spent = Number.isFinite(burnt.kc) ? amount(burnt.kc, burnt.kc < 10 ? 1 : 0) + " Kč" : "";
+    const heaterFields = !heats ? {} : {
+      heater: burnsGas ? amount(gasShown[0], 2) + " " + gasShown[1] : power(heaterWatts),
+      "heater-name": burnsGas ? "Plyn" : SOURCE_NAMES[heating.source],
+      "heater-today": burnsGas ? spent : [amount(burnt.kwh, 1) + " kWh", spent].filter(Boolean).join(" · "),
+      "heater-now": { heating:"topí", water:"ohřívá vodu", idle:"stojí" }[heating.mode] ?? "",
+    };
+    root.querySelector(".loads").hidden = !loads.wallbox && !loads.boiler && !loads.monitored && !heats;
     // Without anything measured on its own everything is just the house.
     const relay = root.querySelector(".relay");
     relay.hidden = !(data.grid_relay_shown ?? data.ats_has_relay === true);
@@ -585,7 +629,7 @@ class SmartEnergySolar extends HTMLElement {
       : Number.isFinite(grid) ? Math.abs(grid) : null;
     const about = (watts) => (estimated ? "≈ " : "") + power(watts);
     // With no meter for the house, what the measured parts draw still shows where it comes from.
-    const drawn = add([loads.wallbox?.watts, loads.boiler?.watts, loads.monitored?.watts]);
+    const drawn = add([loads.heater?.watts, loads.wallbox?.watts, loads.boiler?.watts, loads.monitored?.watts]);
     const feeding = Number.isFinite(houseWatts) ? houseWatts > 0 : drawn > 5;
     root.querySelector(".loads").toggleAttribute("data-grid", fromGrid);
     if (fromGrid) {
@@ -659,6 +703,7 @@ class SmartEnergySolar extends HTMLElement {
     inverter.querySelector(".inverter-alarm").title = alarmInfo;
     root.querySelector(".tariff-now").toggleAttribute("data-low", data.tariff_low === true);
     updateFields(root, {
+      ...heaterFields,
       tariff: tariffText(data),
       wallbox: power(carWatts), boiler: power(boilerWatts), other: power(otherWatts),
       monitored: power(monitoredWatts),
@@ -1560,9 +1605,9 @@ class SmartEnergyHeating extends HTMLElement {
       ${sceneStyles}
       .garage { position:relative; display:flex; flex-direction:column; border-radius:14px; padding:9px 10px 0;
         background:radial-gradient(ellipse at 60% 60%,#243f56, #121f30 76%); border:1px solid #456581; box-shadow:inset 0 0 22px #09131fb0; }
-      .heating-card { min-height:365px; }
+      .heating-card { min-height:0; }
       .picture { flex:1 0 auto; display:grid; align-items:center; }
-      .picture .heat-scene { max-height:165px; }
+      .picture .heat-scene { max-height:150px; }
       .soc { display:grid; gap:8px; font-size:12px; color:#c1d9e8; padding:4px 5px 10px; }
       .soc-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
       .soc strong { color:#f0ffe7; }
@@ -1574,22 +1619,20 @@ class SmartEnergyHeating extends HTMLElement {
       dt,dd { margin:0; overflow-wrap:anywhere; }
       dt { font-size:11px; color:#b8cbdc; }
       dd { font-size:13px; margin-top:3px; font-weight:650; }
-      .charge-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin:0; }
+      .charge-stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin:0; }
       .charge-stats dd { color:#f0ffe7; }
       .stats { margin:11px 0 0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,92px),1fr)); gap:7px; }
       .stats > div { min-width:0; }
       .card .stats dt { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; line-height:16px; }
       .card .stats dd { display:block; font-size:15px; line-height:19px; font-weight:700; min-height:0; }
-      .stats small { display:block; min-height:14px; }
+      .stats small { display:block; line-height:15px; } .stats small:empty { display:none; }
+      :host([panel-controls]) .stats [data-detail] { cursor:pointer; }
       .note { margin:0; color:#c1d9e8; font-size:11px; }
       .note[data-warning] { color:#ffc45e; font-weight:650; }
       .note:empty { display:none; }
       .card .charge-profiles[hidden] { display:none; }
-      .stats[data-pairs] { grid-template-columns:repeat(2,minmax(0,1fr)); }
-      .stats .step { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:4px; }
-      :host(:not([panel-controls])) .stats .step { display:none; }
-      .stats .step .card-button { min-height:26px; padding:0; font-weight:700; }
-      [data-two-rows] .charge-profiles::before { content:attr(data-name); align-self:center; font-size:11px; color:#b8cbdc; text-align:center; }
+      .card .stats > div { padding:7px 10px; }
+      .charge-profiles::before { content:attr(data-name); align-self:center; font-size:11px; color:#b8cbdc; text-align:center; }
       @media (prefers-reduced-motion: reduce) { .power-track > span { transition:none; } }
       </style><section class="card heating-card" aria-label="Topení">
       <div class="garage" data-detail="heating" tabindex="0" role="button" aria-label="Topení, otevřít detail">
@@ -1602,7 +1645,6 @@ class SmartEnergyHeating extends HTMLElement {
         </div>
       </div>
       <dl class="stats"></dl>
-      <div class="charge-profiles thermostat" data-name="Vytápění" role="group" aria-label="Vytápění" hidden></div>
       <div class="charge-profiles coil" data-name="Spirála" role="group" aria-label="Ovládání elektrické spirály v bojleru">
         <button type="button" class="card-button" aria-pressed="false" data-boiler="on" title="Spirála ohřívá hned">ON</button>
         <button type="button" class="card-button" aria-pressed="false" data-boiler="solar" title="Spirála ohřívá z přebytku FVE">SOLAR</button>
@@ -1636,41 +1678,29 @@ class SmartEnergyHeating extends HTMLElement {
       button.setAttribute("aria-pressed", String(boilerPressed(ev)[button.dataset.boiler]));
     }
     root.querySelector(".coil").hidden = !shared;
-    const { steps, modes } = thermostatButtons(data.control);
-    const thermostat = root.querySelector(".thermostat");
-    thermostat.hidden = !modes.length;
-    root.querySelector(".card").toggleAttribute("data-two-rows", shared && modes.length > 0);
-    const buttons = (list) => (box) => {
+    const setup = { source:data.source, water:data.water, emitter:data.emitter, coil:data.coil };
+    this.draw(".picture", [setup, facts.live], (box) => {
+      const focused = box.contains(root.activeElement);
+      box.innerHTML = heatingScene(setup, facts.live);
+      if (focused) box.querySelector("[data-detail]")?.focus();
+    });
+    const row = ([name, value, ...details]) => {
+      const tile = document.createElement("div");
+      tile.append(Object.assign(document.createElement("dt"), { textContent:name }), Object.assign(document.createElement("dd"), { textContent:value }),
+        ...details.map((textContent) => Object.assign(document.createElement("small"), { textContent })));
+      return tile;
+    };
+    this.draw(".charge-stats", facts.stats, (box) => box.replaceChildren(...facts.stats.map(row)));
+    this.draw(".stats", [facts.tiles, shared], (box) => {
       const focused = [...box.children].indexOf(root.activeElement);
-      box.replaceChildren(...list.map(({ text, label, pressed, service, data:values }) => {
-        const button = Object.assign(document.createElement("button"), { type:"button", className:"card-button", textContent:text, title:label });
-        if (pressed === undefined) button.setAttribute("aria-label", label);
-        else button.setAttribute("aria-pressed", String(pressed));
-        button.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hem-ev-climate", { detail:{ service, data:values }, bubbles:true, composed:true })));
-        return button;
+      box.replaceChildren(...facts.tiles.map((facts, index) => {
+        const tile = row(facts);
+        tile.dataset.detail = index && shared ? "boiler" : "heating";
+        tile.tabIndex = 0;
+        tile.setAttribute("role", "button");
+        return tile;
       }));
       box.children[focused]?.focus();
-    };
-    this.draw(".thermostat", modes, buttons(modes));
-    const setup = { source:data.source, water:data.water, emitter:data.emitter, coil:data.coil };
-    this.draw(".picture", [setup, facts.live], (box) => { box.innerHTML = heatingScene(setup, facts.live); });
-    const list = (rows) => (box) => box.replaceChildren(...rows.map(([name, value, detail]) => {
-      const tile = document.createElement("div");
-      tile.append(Object.assign(document.createElement("dt"), { textContent:name }),
-        Object.assign(document.createElement("dd"), { textContent:value }));
-      if (detail !== undefined) tile.lastChild.append(Object.assign(document.createElement("small"), { textContent:detail }));
-      return tile;
-    }));
-    this.draw(".charge-stats", facts.stats, list(facts.stats));
-    root.querySelector(".stats").toggleAttribute("data-pairs", facts.tiles.length === 4);
-    this.draw(".stats", [facts.tiles, steps], (box) => {
-      const focused = box.querySelector(".step") ? [...box.querySelectorAll(".step button")].indexOf(root.activeElement) : -1;
-      list(facts.tiles)(box);
-      if (!steps.length) return;
-      const row = Object.assign(document.createElement("div"), { className:"step" });
-      buttons(steps)(row);
-      box.firstChild.append(row);
-      row.children[focused]?.focus();
     });
     const track = root.querySelector(".power-track");
     track.hidden = facts.power === null;

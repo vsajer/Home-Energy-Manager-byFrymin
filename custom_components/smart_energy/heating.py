@@ -3,7 +3,7 @@
 Nothing here talks to the boiler: heating_monitor.py reads it and thermostat.py, once turned on, asks it for warm water.
 """
 
-from datetime import date
+from datetime import date, datetime, time, timedelta
 from math import isfinite
 from re import fullmatch, match
 
@@ -19,6 +19,8 @@ DEFAULT_BASE = "ems-esp"
 GAS_PER_MWH = ("supply", "dist", "other")
 GAS_PER_MONTH = ("supply_month", "dist_month")
 KWH_PER_M3 = 10.7
+PULSE_M3 = .01  # what one turn of the last wheel of a usual house meter lets through
+SHOW_UNITS = ("m3", "kwh")
 
 # What is read, the domains it may come from, the kind of value and the EMS-ESP names of it, the preferred first.
 BINARY = ("binary_sensor", "switch")
@@ -50,6 +52,9 @@ FIELDS = {
     "water_energy": (("sensor",), "kWh", ("dhw_nrg", "dhw1_nrg", "wwnrg")),
     # Never guessed: the house has its own meters.
     "gas_meter": (("sensor", "counter", "input_number"), "gas", ()),
+    # A reed contact on the meter; HEM counts its pulses when there is no gas_meter.
+    "gas_pulse": (("binary_sensor",), "bool", ()),
+    "power": (("sensor",), "W", ()),
     "electricity_meter": (("sensor",), "kWh", ()),
 }
 # The main thing each source burns.
@@ -104,7 +109,8 @@ def clean_gas(raw):
         row["vat"] = _number(item.get("vat", 21), 0, 100, "DPH")
         rows[row["from"]] = row
     return {"periods": [rows[key] for key in sorted(rows)],
-            "kwh_per_m3": _number(raw.get("kwh_per_m3", KWH_PER_M3), 5, 15, "kWh z m³")}
+            "kwh_per_m3": _number(raw.get("kwh_per_m3", KWH_PER_M3), 5, 15, "kWh z m³"),
+            "pulse_m3": _number(raw.get("pulse_m3", PULSE_M3), .0001, 10, "m³ na pulz")}
 
 
 def _entity(value, domains):
@@ -112,6 +118,30 @@ def _entity(value, domains):
             or value == "climate.smart_energy_heating"):
         raise ValueError(f"Neplatná entita: {str(value)[:80]}.")
     return value
+
+
+def _clock(value):
+    if not isinstance(value, str) or not fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+        raise ValueError("Neplatný čas programu.")
+    return value
+
+
+def clean_program(raw):
+    """When to heat to what temperature. A window that ends before it starts runs over midnight."""
+    raw = _dict(raw or {}, "program topení")
+    if type(raw.get("enabled", False)) is not bool:
+        raise ValueError("Neplatná volba: program topení.")
+    rows = []
+    for item in _rows(raw.get("rows", []), 40, "program topení"):
+        days = item.get("days")
+        if not isinstance(days, list) or not days or any(type(day) is not int or not 0 <= day <= 6 for day in days):
+            raise ValueError("Program potřebuje aspoň jeden den.")
+        row = {"days": sorted(set(days)), "from": _clock(item.get("from")), "to": _clock(item.get("to")),
+               "target": _number(item.get("target"), 5, 28, "teplota programu")}
+        if row["from"] == row["to"]:
+            raise ValueError("Začátek a konec programu musí být různé.")
+        rows.append(row)
+    return {"enabled": raw.get("enabled", False), "rows": rows}
 
 
 def clean_control(raw, emitter):
@@ -133,17 +163,54 @@ def clean_control(raw, emitter):
     result["max_flow"] = min(_number(raw.get("max_flow", 40 if floor else 60), 25, 80, "nejvyšší teplota vody"), 50 if floor else 80)
     for key, default in zip(PRESETS, (21, 19, 16)):
         result[key] = _number(raw.get(key, default), 5, 28, "teplota režimu")
+    result["program"] = clean_program(raw.get("program"))
     if result["enabled"] and not (result["room"] and result["outside"]):
         raise ValueError("Nejdřív vyber teplotu doma a venku.")
     return result
 
 
 def clean_thermostat(raw):
-    """What the user turns every day: the target of the room and on or off."""
+    """What the user turns every day: the target of the room, on or off, when it was turned and whether it outlasts the program."""
     raw = _dict(raw or {}, "termostat")
-    if type(raw.get("on", True)) is not bool:
+    if type(raw.get("on", True)) is not bool or type(raw.get("hold", False)) is not bool:
         raise ValueError("Neplatná volba: termostat.")
-    return {"target": _number(raw.get("target", 21), 5, 28, "cílová teplota"), "on": raw.get("on", True)}
+    return {"target": _number(raw.get("target", 21), 5, 28, "cílová teplota"), "on": raw.get("on", True),
+            "at": _number(raw.get("at", 0), 0, 1e11, "čas změny"), "hold": raw.get("hold", False)}
+
+
+def program_at(program, base, now):
+    """(target, start of this stretch, its end, the target after it) of a heating program; base applies outside its windows."""
+    windows = []
+    for offset in range(-8, 9):
+        day = now.date() + timedelta(days=offset)
+        for row in program["rows"]:
+            if day.weekday() in row["days"]:
+                start, end = (datetime.combine(day, time.fromisoformat(row[key]), now.tzinfo) for key in ("from", "to"))
+                windows.append((start, end if end > start else end + timedelta(days=1), row["target"]))
+
+    def target(moment):
+        # Of two windows at once the one that began later counts.
+        return max(((start, value) for start, end, value in windows if start <= moment < end), default=(None, base),
+                   key=lambda item: item[0])[1]
+
+    edges = sorted({edge for start, end, _value in windows for edge in (start, end)})
+    current = target(now)
+    since = next((edge for edge in reversed(edges) if edge <= now and target(edge - timedelta(seconds=1)) != target(edge)), None)
+    until = next((edge for edge in edges if edge > now and target(edge) != current), None)
+    return current, since, until, None if until is None else target(until)
+
+
+def wanted(stored, control, now):
+    """What the thermostat aims at now: {target, following, until, next}. A change by hand lasts until the program moves on."""
+    program = control["program"]
+    if not program["enabled"] or not program["rows"]:
+        return {"target": stored["target"], "following": False, "until": None, "next": None}
+    target, since, until, after = program_at(program, control["sleep"], now)
+    if stored["hold"]:
+        return {"target": stored["target"], "following": False, "until": None, "next": None}
+    following = stored["at"] <= (since.timestamp() if since else 0)
+    return {"target": target if following else stored["target"], "following": following,
+            "until": until.isoformat() if until else None, "next": after}
 
 
 def clean(raw):
@@ -165,6 +232,7 @@ def clean(raw):
         result["coil"] = False
     if not result["coil"] or result["source"] == "electric":
         result["cheaper_source"] = False
+    result["show_unit"] = _choice(raw.get("show_unit", "m3"), SHOW_UNITS, "jednotka plynu")
     result["model"] = _text(raw.get("model", ""), 80, "název")
     result["mqtt_base"] = _text(raw.get("mqtt_base", DEFAULT_BASE), 100, "základ MQTT") or DEFAULT_BASE
     entities = {}
@@ -242,6 +310,9 @@ def reading(value, unit, kind):
     if kind == "kWh":
         factor = {"kWh": 1, "MWh": 1000, "Wh": .001}.get(unit)
         return None if factor is None else number * factor
+    if kind == "W":
+        factor = {"W": 1, "kW": 1000}.get(unit)
+        return None if factor is None else round(number * factor)
     if kind == "bar":
         factor = {"bar": 1, "mbar": .001, "kPa": .01, "hPa": .001, "psi": .0689476}.get(unit, 1 if not unit else None)
         return None if factor is None else round(number * factor, 2)
@@ -331,7 +402,9 @@ def main_source_wins(settings, values, usable, cold, heat, coil):
     return values.get("water_enabled") is not False and heat < coil
 
 
-COUNTED = ("gas", "gas_kwh", "kwh", "kc", "heat", "water", "heating_s", "water_s")
+# The *_water ones are the part of the same thing that went into the hot water.
+COUNTED = ("gas", "gas_kwh", "kwh", "kc", "heat", "water", "heating_s", "water_s", "gas_water", "gas_kwh_water", "kwh_water", "kc_water")
+PULSE_GAP = 1  # s; a reed contact may tremble, the wheel never turns this fast
 # A counter that stays lower for this long has really started over; a shorter drop is a restart of its source.
 LOWER_SECONDS = 3600
 # What a counter gained while HEM was away longer than this belongs to no single day.
@@ -343,7 +416,7 @@ class HeatingCounters:
     """Gas, electricity, heat, money and running time by day and month, from meters that only grow."""
 
     def __init__(self, data=None):
-        self.data = {"meters": {}, "day": {}, "months": {}, "total": {}}
+        self.data = {"meters": {}, "day": {}, "months": {}, "total": {}, "pulse": {}, "burnt": {}}
         for key, value in (data or {}).items():
             if key in self.data and isinstance(value, dict):
                 self.data[key] = value
@@ -385,8 +458,34 @@ class HeatingCounters:
         if gained > 0:
             self._add(now, amounts(gained), today)
 
-    def run(self, now, what, seconds):
+    def run(self, now, what, seconds, strength=1):
         self._add(now, {what + "_s": seconds})
+        self.data["burnt"][what] = self.data["burnt"].get(what, 0) + seconds * strength
+
+    def water_share(self, found):
+        """How much of what the meter has just gained went into the hot water. A meter moves in steps, so the time since
+        its last step decides."""
+        burnt, self.data["burnt"] = self.data["burnt"], {}
+        whole = burnt.get("heating", 0) + burnt.get("water", 0)
+        return burnt.get("water", 0) / whole if whole else 1 if found == "water" else 0
+
+    def pulse(self, now, on, size):
+        """Count a contact on the gas meter; True when it has moved. One missed while HEM was away is counted once."""
+        row = self.data["pulse"]
+        if on is None or on == row.get("on"):
+            return False
+        before, row["on"] = row.get("on"), on
+        stamp = now.timestamp()
+        if not on or before is None or stamp - row.get("at", 0) < PULSE_GAP:
+            return False
+        row["at"] = stamp
+        row["m3"] = round(row.get("m3", 0) + size, 6)
+        return True
+
+    def set_meter(self, now, value):
+        """The user has read the meter; the difference is not a consumption."""
+        self.data["pulse"]["m3"] = value
+        self.data["meters"]["gas_meter"] = {"entity": "pulse", "value": value, "at": now.timestamp()}
 
     def today(self, now):
         row = self.data["day"]

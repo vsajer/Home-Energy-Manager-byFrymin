@@ -520,14 +520,20 @@ const layout = `
             <span class="hem-switch-row"><span>Automatika bojleru</span>
             <button type="button" class="hem-switch" role="switch" aria-label="Automatika bojleru" aria-checked="false" data-mode="control_boiler">${switchFace}</button></span>
           </div>
+          <p class="hint" data-field="boiler_manual"></p>
           <div class="buttons" role="group" aria-label="Režim termostatu">
             <button type="button" class="action" data-command="boiler_on">Topení</button>
             <button type="button" class="action" data-command="boiler_off">Vypnuto</button>
           </div>
           <div class="buttons boiler-presets" role="group" aria-label="Presety termostatu"></div>
-          <p class="hint" data-field="boiler_manual"></p>
           <p class="message boiler-message" role="status"></p>
         </div>
+      </section>
+    </dialog>
+    <dialog class="detail-dialog" data-detail="heating-program" aria-labelledby="heating-program-title">
+      <section class="card">
+        <div class="panel-heading"><ha-icon icon="mdi:home-thermometer"></ha-icon><h2 id="heating-program-title">Teplota doma</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
+        <smart-energy-heating-program></smart-energy-heating-program>
       </section>
     </dialog>
     <dialog class="detail-dialog" data-detail="heating" aria-labelledby="heating-detail-title">
@@ -1005,7 +1011,7 @@ const auditActions = {
   entity_assign: "Změna základní entity", watch_add: "Přidání sledované entity",
   watch_change: "Změna sledované entity", watch_remove: "Odebrání sledované entity",
   controls_save: "Změna nastavení regulátoru", outlet_add: "Přidání zásuvky",
-  heating_save: "Změna nastavení topení",
+  heating_save: "Změna nastavení topení", heating_meter: "Stav plynoměru",
   heating_start: "Topení: začátek", heating_stop: "Topení: konec", heating_target: "Cílová teplota doma",
   heating_release: "Topení: povel kotli zrušen",
   backup_restore: "Obnovení ze zálohy", outlet_edit: "Úprava zásuvky", outlet_remove: "Odebrání zásuvky",
@@ -1226,6 +1232,7 @@ class SmartEnergyPanel extends HTMLElement {
       if (dialog && !dialog.open) {
         dialog.showModal();
         if (event.detail === "heating") this.openHeating("detail");
+        else if (event.detail === "heating-program") this.openHeating("program");
         else this.loadDetailRules();
       }
     });
@@ -2524,7 +2531,7 @@ class SmartEnergyPanel extends HTMLElement {
     const boiler = states[diagnostics.boiler]?.attributes ?? {};
     const outlets = states[diagnostics.outlets]?.attributes ?? {};
     const heating = states[diagnostics.heating ?? "sensor.smart_energy_heating"]?.attributes ?? {};
-    this.shadowRoot.querySelector("smart-energy-heating-detail").update(this.currentHass, heating);
+    for (const part of ["detail", "program", "settings"]) this.shadowRoot.querySelector("smart-energy-heating-" + part).update(this.currentHass, heating);
     this.shadowRoot.querySelector("#heating-detail-title").textContent = ["Topení", heating.model].filter(Boolean).join(" · ");
     this.shadowRoot.querySelector(".heating-coil").hidden = !heatsTank(heating, ev);
     this.cockpit.readings = { ev, boiler, outlets, heating, states, hass: this.currentHass, powerEntities: { thermostat: entities.boiler, climate: entities.vehicle_climate }, chargeProfiles: {
@@ -2586,7 +2593,7 @@ class SmartEnergyPanel extends HTMLElement {
       boiler_reason: boiler.reason ?? "",
       boiler_error: boiler.last_error ?? "",
       boiler_manual: ev.interventions_active === true && (ev.modes?.control_boiler === true || boiler.control_enabled === true)
-          ? "Automatika HEM hlídá dostupný výkon a EPS. Pro ruční ovládání ji vypni." : "",
+          ? "Tlačítka níže jsou zamčená, protože bojler řídí automatika. Pro ruční ovládání ji vypni." : "",
     };
     for (const [key, value] of Object.entries(values)) {
       const target = this.fields[key];

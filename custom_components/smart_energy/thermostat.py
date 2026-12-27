@@ -12,7 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .heating import PRESETS, clean_control, clean_thermostat, reading
+from .heating import PRESETS, clean_control, clean_thermostat, reading, wanted
 from .heating_control import Regulation
 
 _LOGGER = logging.getLogger(__name__)
@@ -89,10 +89,18 @@ class HeatingThermostat:
         return next((entry for entry in self.hass.config_entries.async_entries(SAT)
                      if entry.disabled_by is None and entry.source != "ignore"), None)
 
-    async def async_set(self, *, target=None, on=None):
+    def aim(self):
+        return wanted(self.stored, self.control, dt_util.now())
+
+    async def async_set(self, *, target=None, on=None, hold=False, program=False):
+        """A new target lasts until the program moves on, with hold until the user changes it; program gives the word back to it."""
         async with self.controller.action_lock:
             stored = self.stored
             changes = {key: value for key, value in (("target", target), ("on", on)) if value is not None}
+            if target is not None:
+                changes.update(at=round(dt_util.utcnow().timestamp()), hold=hold)
+            if program:
+                changes.update(at=0, hold=False)
             settings = clean_thermostat({**stored, **changes})
             if self.hass.config_entries.async_update_entry(
                     self.entry, options={**self.entry.options, "heating_thermostat": settings}):
@@ -175,8 +183,9 @@ class HeatingThermostat:
             self.published = {"enabled": False}
             return
         self._started = self._started or now
-        stored = self.stored
-        shown = {"enabled": True, "entity": CLIMATE, **stored, "presets": {key: control[key] for key in PRESETS},
+        stored, aim = self.stored, self.aim()
+        shown = {"enabled": True, "entity": CLIMATE, "on": stored["on"], "target": aim["target"],
+                 "program": {**aim, "enabled": control["program"]["enabled"] and bool(control["program"]["rows"])}, "presets": {key: control[key] for key in PRESETS},
                  "max_flow": control["max_flow"], "design": control["design"]}
         room = self._held(control["room"], now, HOLD_SECONDS)
         outside = self._held(control["outside"], now, STALE_SECONDS)
@@ -201,7 +210,7 @@ class HeatingThermostat:
             self._demand = False
             self.published = {**shown, "state": "blocked", "text": reason, "setpoint": None}
             return
-        rooms = {control["room"]: (room, stored["target"])}
+        rooms = {control["room"]: (room, aim["target"])}
         for entity in control["rooms"]:
             temperature, target = self._temperature(entity)
             if temperature is not None and target is not None:

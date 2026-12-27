@@ -5,8 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from hem.heating import (HeatingCounters, clean, error_code, find_entities, gas_factor, gas_monthly, gas_price, heat_price,
-                         imported, main_source_wins, mode, next_due, reading, water_cold)
+from hem.heating import (HeatingCounters, clean, clean_program, clean_thermostat, error_code, find_entities, gas_factor, gas_monthly, gas_price, heat_price,
+                         imported, main_source_wins, mode, next_due, reading, wanted,
+                         water_cold)
 
 NOW = datetime(2026, 12, 27, 12, 0, tzinfo=timezone.utc)
 GAS = {"from": "2026-01-01", "supply": 1000, "dist": 400, "other": 0, "supply_month": 100, "dist_month": 50, "vat": 21}
@@ -186,6 +187,53 @@ def test_the_thermostat_needs_its_sensors_and_spares_a_floor():
         clean({"control": {"room": "climate.smart_energy_heating"}})
     floor = clean({"emitter": "floor", "control": {"design": 70, "max_flow": 75}})["control"]
     assert floor["design"] == 45 and floor["max_flow"] == 50
-    assert clean_thermostat(None) == {"target": 21, "on": True}
+    assert clean_thermostat(None) == {"target": 21, "on": True, "at": 0, "hold": False}
     with pytest.raises(ValueError):
         clean_thermostat({"target": 60})
+
+
+def program(*rows):
+    return {"sleep": 16, "program": {"enabled": True, "rows": [dict(zip(("days", "from", "to", "target"), row)) for row in rows]}}
+
+
+def test_a_program_heats_in_its_windows_and_sleeps_between_them():
+    # 27 December 2026 is a Sunday.
+    control = program(([0, 1, 2, 3, 4], "06:00", "08:00", 21), ([6], "09:00", "23:00", 20), ([6], "22:00", "01:00", 19))
+    stored = clean_thermostat({"target": 25, "at": 1})
+
+    def at(hour, day=27):
+        return wanted(stored, control, NOW.replace(hour=hour, day=day))
+    assert at(8)["target"] == 16 and at(8)["until"].startswith("2026-12-27T09:00") and at(8)["next"] == 20
+    assert at(12)["target"] == 20 and at(22)["target"] == 19  # the later window counts
+    assert at(0, 28)["target"] == 19 and at(2, 28)["target"] == 16 and at(7, 28)["target"] == 21
+
+
+def test_a_change_by_hand_lasts_until_the_program_moves_on():
+    control = program(([0, 1, 2, 3, 4, 5, 6], "09:00", "14:00", 20))
+    stored = clean_thermostat({"target": 23, "at": NOW.timestamp()})
+    assert wanted(stored, control, NOW)["target"] == 23
+    later = NOW + timedelta(hours=3)
+    assert wanted(stored, control, later)["target"] == 16 and wanted(stored, control, later)["following"]
+    assert wanted({**stored, "hold": True}, control, later)["target"] == 23
+    control["program"]["enabled"] = False
+    assert wanted(stored, control, later)["target"] == 23
+
+
+@pytest.mark.parametrize("row", [([], "06:00", "08:00", 21), ([7], "06:00", "08:00", 21), ([1], "6:00", "08:00", 21),
+                                 ([1], "06:00", "06:00", 21), ([1], "06:00", "08:00", 40)])
+def test_a_wrong_program_is_refused(row):
+    with pytest.raises(ValueError):
+        clean_program(program(row)["program"])
+
+
+def test_pulses_are_counted_once_each():
+    counters = HeatingCounters()
+    counters.set_meter(NOW, 500)
+    moves = [False, True, True, None, True, False, True]
+    assert [counters.pulse(NOW + timedelta(seconds=10 * index), on, .1) for index, on in enumerate(moves)] == [
+        False, True, False, False, False, False, True]
+    assert counters.data["pulse"]["m3"] == 500.2
+    # A trembling contact, and a pulse that came while Home Assistant was restarting.
+    now = NOW + timedelta(seconds=60.3)
+    assert not counters.pulse(now, False, .1) and not counters.pulse(now, True, .1) and not counters.pulse(now, False, .1)
+    assert HeatingCounters(counters.data).pulse(NOW + timedelta(hours=1), True, .1)

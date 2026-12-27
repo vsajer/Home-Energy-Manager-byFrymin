@@ -245,7 +245,10 @@ class EnergyController:
         if self.config["has_boiler"]:
             measured = self._power("boiler_power")
             boiler_w = measured if measured is not None else self.config["boiler_w"] if heating else 0
-        return boiler_w + sum(item.measured_w or 0 for item in outlets if item.entity != self.entities["boiler"])
+        heater_w = 0
+        if self.heating is not None and self.heating.settings["source"] != "gas":
+            heater_w = self.heating.values.get("power") or 0
+        return boiler_w + heater_w + sum(item.measured_w or 0 for item in outlets if item.entity != self.entities["boiler"])
 
     def _watch_house(self, data, outlets, heating):
         """Remember what the house takes on its own while the inverter still shows it."""

@@ -317,3 +317,56 @@ def test_settings_of_sat_are_taken_over(house):
                                "max_flow": 55, "home": 20.5, "enabled": False} == found["control"]
     entry.data["inside_sensor_entity_id"] = "input_number.room"
     assert house.module.from_sat(entry) is None
+
+
+def test_gas_is_split_between_the_heating_and_the_water(house):
+    house.settings["entities"] = {**ENTITIES, "hot_water": "binary_sensor.tap", "modulation": "sensor.power"}
+    for entity, value in (("binary_sensor.tap", "off"), ("sensor.power", "20"), ("binary_sensor.burner", "on"),
+                          ("binary_sensor.heating", "on")):
+        house.set(entity, value)
+    house.start()
+    house.run(300)
+    house.set("binary_sensor.tap", "on")
+    house.set("sensor.power", "60")
+    house.run(330)  # the first look only finds out that it has changed
+    house.set("sensor.gas", "101")
+    house.run()
+    today = house.published["today"]
+    assert today["gas"] == 1 and today["gas_water"] == pytest.approx(.75, abs=.03)
+    assert today["kc_water"] == pytest.approx(today["kc"] * today["gas_water"], abs=.02)
+
+
+def test_hem_counts_the_gas_itself_and_goes_on_from_the_old_meter(house):
+    house.set("binary_sensor.reed", "off")
+    house.run()
+    data = house.monitor.counters.data
+    house.settings = {**house.settings, "entities": {**{key: value for key, value in ENTITIES.items() if key != "gas_meter"},
+                                                     "gas_pulse": "binary_sensor.reed"}}
+    house.settings["gas"]["pulse_m3"] = .1
+    house.start()
+    house.monitor.counters.data = data
+    house.run()
+    assert house.published["gas_total"] == 100 and house.published["gas_counted"] is True
+    for state in ("on", "off", "on"):
+        house.set("binary_sensor.reed", state)
+        house.run()
+    assert house.published["gas_total"] == pytest.approx(100.2) and house.published["today"]["gas"] == pytest.approx(.2)
+    house.monitor.read_meter(50180)
+    assert house.published["gas_total"] == 50180 and house.published["today"]["gas"] == pytest.approx(.2)
+
+
+def test_without_a_price_list_the_energy_dashboard_tells_the_price(house):
+    house.settings["gas"] = {"periods": []}
+    house.start()
+    assert house.monitor.gas_kwh_price() is None
+    house.monitor._energy = SimpleNamespace(data={"energy_sources": [
+        {"type": "gas", "stat_energy_from": "sensor.gas", "number_energy_price": 21.4}]})
+    assert house.monitor.gas_kwh_price() == 2
+
+
+def test_the_program_moves_the_target(house):
+    regulated(house, sleep=15, program={"enabled": True, "rows": [{"days": [0], "from": "05:00", "to": "06:10", "target": 22}]})
+    house.run()
+    assert control(house)["target"] == 22 and control(house)["program"]["following"] is True
+    house.run(900)
+    assert control(house)["target"] == 15 and control(house)["program"]["until"].startswith("2027-01-04T05:00")

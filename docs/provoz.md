@@ -40,7 +40,10 @@
 - **Regulace:** základ je topná křivka: čím větší zima, tím teplejší voda. K ní HEM přičte opravu podle teploty doma: jak daleko je od cíle, co se naučil za poslední hodiny a tlumení, aby se doma nepřetopilo. Vše vidíš v detailu v bloku Regulace.
 - **Malá potřeba tepla:** když kotel přehřívá vodu i na nejnižší výkon, HEM přejde na delší zátopy s přestávkami, nejvýš tři za hodinu (čerpadlo jeden).
 - **Další místnosti:** každá má svůj cíl na vlastním termostatu a rozhoduje ta, která potřebuje nejteplejší vodu. Tlačítka DOMA, NOC a PRYČ mění jen hlavní teplotu doma.
-- **OFF** na řádku Vytápění znamená netopit. HEM dál hlídá mráz: pod 6 °C doma zatopí. Teplou vodu regulace nemění.
+- **Ovládání:** klepni na kotel v obrázku karty Topení. Otevře se teplota, stupně a časový program.
+- **Časový program:** v zadaných hodinách platí jejich teplota, jinak NOC. Když se dva časy překrývají, platí ten, který začal později. Čas s koncem dřív než začátkem běží přes půlnoc. Ruční změna vydrží do další změny programu, PRYČ a OFF do odvolání.
+- **Plyn na topení a na vodu:** plynoměr měří jen celek. HEM ho dělí podle toho, jak dlouho a jakým výkonem hořák od posledního pohybu plynoměru topil a ohříval vodu. Je to odhad.
+- **OFF** znamená netopit. HEM dál hlídá mráz: pod 6 °C doma zatopí. Teplou vodu regulace nemění.
 - **Výpadky:** bez teploty doma topí HEM podle počasí, bez venkovní teploty počítá po 6 hodinách s 0 °C. Když 10 minut chybí obojí, přestane topit a upozorní. Čidlo, které se 6 hodin neozvalo, se bere jako chybějící.
 - **Vypnutí:** při vypnutí regulace nebo Řízení HEM, zastavení Home Assistantu a chybě HEM zruší svůj povel (pošle 0). Bez termostatu na zdi pak kotel netopí. Při náhlém pádu Home Assistantu HEM povel zrušit nestihne, jeho konec pak záleží na kotli.
 - **Termostat na zdi**, který kotel také řídí, povel HEM přepíše. HEM na to po pár minutách upozorní.

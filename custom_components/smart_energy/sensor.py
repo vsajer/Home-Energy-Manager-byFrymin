@@ -67,6 +67,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
             added.add("heating")
             async_add_entities([HeatingSensor(entry), HeatPriceSensor(entry), HeatingCostSensor(entry)])
 
+        if controller.heating is not None and "gas_pulse" in controller.heating.settings["entities"] and "gas" not in added:
+            added.add("gas")
+            async_add_entities([GasMeterSensor(entry)])
+
     controller.listeners.append(add_heating)
     entry.async_on_unload(lambda: controller.listeners.remove(add_heating))
     add_heating()
@@ -359,6 +363,26 @@ class HeatingCostSensor(HistorySensor):
     @property
     def native_value(self):
         return round(self.controller.heating.counters.data["total"].get("kc", 0), 2)
+
+
+class GasMeterSensor(HistorySensor):
+    """The gas meter HEM counts from the pulses of a contact on it, also for the energy dashboard."""
+
+    _attr_device_class = SensorDeviceClass.GAS
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = "m³"
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, entry):
+        super().__init__(entry, "gas_meter", "Gas Meter")
+
+    @property
+    def available(self):
+        return self.native_value is not None
+
+    @property
+    def native_value(self):
+        return self.controller.heating.counters.data["pulse"].get("m3")
 
 
 class GridEnergySensor(HistorySensor):

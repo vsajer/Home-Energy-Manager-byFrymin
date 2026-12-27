@@ -65,7 +65,7 @@ class HeatingThermostatEntity(ClimateEntity):
         return self._now.get("room")
 
     def _target(self):
-        return self.thermostat.stored["target"]
+        return self.thermostat.aim()["target"]
 
     vars().update({f"_attr_{NATIVE}temperature_unit": UnitOfTemperature.CELSIUS,
                    f"{NATIVE}current_temperature": property(_room), f"{NATIVE}target_temperature": property(_target)})
@@ -82,11 +82,13 @@ class HeatingThermostatEntity(ClimateEntity):
 
     @property
     def preset_modes(self):
-        return list(self._now.get("presets", ()))
+        return [*self._now.get("presets", ()), *(["program"] if self._now.get("program", {}).get("enabled") else [])]
 
     @property
     def preset_mode(self):
         """A preset is a remembered temperature, so the one that fits the target is on."""
+        if self._now.get("program", {}).get("enabled") and self.thermostat.aim()["following"]:
+            return "program"
         return next((key for key, value in self._now.get("presets", {}).items() if value == self._target()), None)
 
     async def _set(self, **changes):
@@ -104,7 +106,11 @@ class HeatingThermostatEntity(ClimateEntity):
         await self._set(on=hvac_mode == HVACMode.HEAT)
 
     async def async_set_preset_mode(self, preset_mode):
-        await self._set(target=self.thermostat.control[preset_mode], on=True)
+        if preset_mode == "program":
+            await self._set(on=True, program=True)
+        else:
+            # Whoever leaves does not want the program to heat the empty house.
+            await self._set(target=self.thermostat.control[preset_mode], on=True, hold=preset_mode == "away")
 
     async def async_turn_on(self):
         await self._set(on=True)

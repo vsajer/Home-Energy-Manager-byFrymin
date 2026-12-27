@@ -71,6 +71,7 @@ def async_register_commands(hass):
     websocket_api.async_register_command(hass, read_heating)
     websocket_api.async_register_command(hass, write_heating)
     websocket_api.async_register_command(hass, finish_heating_task)
+    websocket_api.async_register_command(hass, set_gas_meter)
 
 
 def _check_controls(settings):
@@ -672,7 +673,8 @@ async def _heating(entry):
         "messages": heating.messages,
         "months": heating.counters.months(),
         "efficiency": heating.counters.efficiency(),
-        "prices": {"gas": heating.gas_kwh_price(), "gas_month": None if period is None else gas_monthly(period),
+        "gas_total": heating.gas_meter(heating.values)[1] if heating.values else None,
+        "prices": {"gas": heating.gas_kwh_price(), "gas_from_energy": period is None, "gas_month": None if period is None else gas_monthly(period),
                    "heat_vt": heating.heat_price(False), "heat_nt": heating.heat_price(True),
                    "vt": entry.runtime_data.price(False), "nt": entry.runtime_data.price(True)},
     }
@@ -743,3 +745,18 @@ async def finish_heating_task(hass, connection, msg):
         return {**previous, "tasks": tasks}
 
     await _save_heating(hass, connection, msg, change)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/heating/meter", vol.Required("entry_id"): str,
+    vol.Required("value"): vol.All(vol.Coerce(float), vol.Range(min=0, max=10_000_000)),
+})
+@websocket_api.async_response
+async def set_gas_meter(hass, connection, msg):
+    """What the gas meter shows just now, for a meter whose pulses HEM counts."""
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    entry.runtime_data.heating.read_meter(round(msg["value"], 4))
+    entry.runtime_data.audit.record("settings", "heating_meter", details={"value": msg["value"]})
+    connection.send_result(msg["id"], await _heating(entry))
