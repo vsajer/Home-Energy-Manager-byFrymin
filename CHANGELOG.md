@@ -1,5 +1,12 @@
 # Změny
 
+## 4.4.6
+
+- **Místnosti jsou nově TH zóny.** Zóna je teploměr s vlhkoměrem, k němu okno a hlavice na radiátorech.
+- **TH řídí kotel** a okno mají oddělené volby. **Okno zavře hlavice v této zóně** a **Okno blokuje kotel** zaškrtneš u každého okna zvlášť. Dosavadní Okna celého domu se do zón převedou sama.
+- **Okna celého domu** počítá HEM sám ze všech zón a ukáže, která jsou otevřená. V Home Assistantu je stav jako `binary_sensor.smart_energy_windows`.
+- **Pozor:** když jsou otevřená okna ve všech zónách, které řídí kotel, topí se dál podle **Teploty doma**, pokud je vyplněná. Kotel zastaví jen okno se zaškrtnutým **Okno blokuje kotel**.
+
 ## 4.4.5
 
 - **Termostat v každé místnosti:** k teploměru přiřadíš hlavice na radiátorech a HEM drží teplotu podle času. Výstup je termohlavice Zigbee (ruční režim a zadaná teplota), PWM, nebo zapnuto a vypnuto. Kotel umí topit i jen kvůli jedné místnosti.

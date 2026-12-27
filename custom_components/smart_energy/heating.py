@@ -226,7 +226,7 @@ def clean_zones(raw):
 
 
 def _windows_to_zones(windows, zones):
-    """Until 4.4.5 the windows that stop the boiler had a list of their own; now each belongs to a zone."""
+    """Until 4.4.6 the windows that stop the boiler had a list of their own; now each belongs to a zone."""
     if not isinstance(windows, list) or len(windows) > 20:
         raise ValueError("Neplatný seznam: okna.")
     for window in dict.fromkeys(_entity(item, ("binary_sensor",)) for item in windows):
