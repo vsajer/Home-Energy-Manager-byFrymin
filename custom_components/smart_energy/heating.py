@@ -14,6 +14,7 @@ WATERS = ("none", "flow", "tank", "electric")  # electric: a tank of its own, wh
 EMITTERS = ("radiator", "floor", "both")
 SWITCHES = {"enabled": False, "coil": False,
             "notify_fault": True, "notify_offline": True, "notify_pressure": True, "notify_task": True}
+# At home, outside the times of the program and away.
 PRESETS = ("home", "sleep", "away")
 # °C added to the wanted temperature at home while the weather is like this: more means more heat.
 SKIES = {"sunny": -.2, "partly": -.1, "cloudy": 0, "fog": .1, "rain": .2, "snow": .3, "wind": .3, "clear_night": .1}

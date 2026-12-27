@@ -523,6 +523,25 @@ def test_the_program_moves_the_target(house):
     assert control(house)["target"] == 15 and control(house)["program"]["until"].startswith("2027-01-04T05:00")
 
 
+def test_at_home_the_program_decides(house):
+    program = {"enabled": True, "rows": [{"days": [0], "from": "05:00", "to": "20:00", "target": 22}]}
+    regulated(house, home=21, sleep=15, away=16, program=program).run()
+    assert control(house)["mode"] == "home" and list(control(house)["presets"]) == ["home", "away"]
+    now = house.now.timestamp()
+    for stored, mode in (({"target": 20, "at": now}, "hand"), ({"target": 21, "at": now}, "hand"), ({"target": 16, "at": now, "hold": True}, "away"),
+                         ({"target": 20, "at": now, "on": False}, "off"), ({"target": 20, "at": 0}, "home")):
+        house.options = {"heating_thermostat": stored}
+        house.start()
+        house.run()
+        assert control(house)["mode"] == mode, stored
+    # Without a running program home is one temperature.
+    house.settings["control"]["program"]["enabled"] = False
+    house.options = {"heating_thermostat": {"target": 21, "at": now}}
+    house.start()
+    house.run()
+    assert control(house)["mode"] == "home"
+
+
 def test_the_regulation_waits_for_the_return_of_the_source(house):
     house.settings = {**house.settings, "source": "none", "water": "electric",
                       "control": {"enabled": True, "room": "sensor.room", "outside": "sensor.out"}}

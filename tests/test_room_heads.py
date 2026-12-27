@@ -8,7 +8,7 @@ import pytest
 from hem.heating import clean
 from test_heating_monitor import finish, house, regulated  # noqa: F401  (house is a fixture)
 
-ROOM = {"id": "m", "name": "Mamka", "temperature": "sensor.mum", "window": "binary_sensor.mum_window", "target": 23}
+ROOM = {"id": "m", "name": "Kitchen", "temperature": "sensor.mum", "window": "binary_sensor.mum_window", "target": 23}
 VALVE = {**ROOM, "output": "valve", "heads": ["climate.kitchen"]}
 RELAY = {**ROOM, "output": "switch", "heads": ["switch.drive"]}
 
@@ -87,6 +87,14 @@ def test_a_window_may_leave_the_heads_alone(flat):
     assert flat.calls[-1][2] == 27 and flat.shown["text"] == "Přitápí."
 
 
+def test_the_order_tells_what_it_is_made_of(flat):
+    flat.start({**VALVE, "drives": True})
+    flat.room(22.5, 3600)
+    terms = flat.shown["terms"]
+    assert terms["room"] > 0 and terms["learned"] > 0
+    assert abs(flat.calls[-1][2] - (flat.house.states["climate.kitchen"].attributes["current_temperature"] + terms["room"] + terms["learned"])) <= .5
+
+
 def test_something_else_moving_the_valve_is_told(flat):
     flat.start(VALVE)
     for _ in range(40):
@@ -156,7 +164,7 @@ def test_the_room_has_its_own_target_for_the_boiler(flat):
     flat.house.run(120)
     control = flat.house.published["control"]
     # It is warm at home, yet the boiler heats for the one room, which is not in the average.
-    assert control["room"] == 25 and control["state"] == "heating" and control["lead"] == "Mamka"
+    assert control["room"] == 25 and control["state"] == "heating" and control["lead"] == "Kitchen"
     flat.house.set("binary_sensor.mum_window", "on")
     flat.house.run(120)
     assert flat.house.published["control"]["state"] == "idle"

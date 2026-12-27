@@ -13,7 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .heating import CONDITIONS, PRESETS, clean_thermostat, reading, wanted
+from .heating import CONDITIONS, clean_thermostat, reading, wanted
 from .heating_control import Pulse, Regulation, ahead, share
 from .room_heads import RoomHeads
 
@@ -78,6 +78,27 @@ class HeatingThermostat:
             return clean_thermostat(self.entry.options.get("heating_thermostat"))
         except ValueError:
             return clean_thermostat(None)
+
+    @property
+    def programmed(self):
+        program = self.control["program"]
+        return program["enabled"] and bool(program["rows"])
+
+    def mode(self):
+        """off, home, away, or hand for a temperature turned until the program moves on. At home the program decides when there is one."""
+        aim, control = self.aim(), self.control
+        if not self.stored["on"]:
+            return "off"
+        if aim["following"] or not self.programmed and aim["target"] == control["home"]:
+            return "home"
+        return "away" if aim["target"] == control["away"] else "hand"
+
+    async def async_set_mode(self, mode):
+        """home or away. Whoever leaves does not want the program to heat the empty house."""
+        if mode == "home" and self.programmed:
+            await self.async_set(on=True, program=True)
+        else:
+            await self.async_set(target=self.control[mode], on=True, hold=mode == "away")
 
     def sat_entry(self):
         """Smart Autotune Thermostat, unless the user has disabled it. Two regulators would fight over the boiler."""
@@ -312,7 +333,7 @@ class HeatingThermostat:
         stored, aim = self.stored, self.aim()
         alone = control["output"] == "pwm"
         shown = {"enabled": True, "entity": CLIMATE, "output": control["output"], **NO_PULSE, "on": stored["on"], "target": aim["target"],
-                 "program": {**aim, "enabled": control["program"]["enabled"] and bool(control["program"]["rows"])}, "presets": {key: control[key] for key in PRESETS},
+                 "program": {**aim, "enabled": self.programmed}, "presets": {key: control[key] for key in ("home", "away")}, "mode": self.mode(),
                  "max_flow": control["max_flow"], "design": control["design"]}
         room = self._home(now)
         outside = self._held(control["outside"], now, STALE_SECONDS)

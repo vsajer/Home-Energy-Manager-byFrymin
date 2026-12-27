@@ -183,6 +183,10 @@ class RoomHeads:
         shown = {**aim, "output": output, "on": on, "runs": runs, "temperature": temperature}
         head.learn(now, error or 0, output, not runs or closed or error is None)
         calls = []
+        if error is not None and not closed:
+            # What the order is made of: degrees of the setpoint, or per cent of the heat.
+            unit, digits = (STRENGTH, 1) if output == "valve" else (100, 0)
+            shown["terms"] = {"room": round(unit * error, digits), **({} if output == "switch" else {"learned": round(unit * head.integral, digits)})}
         if output == "valve":
             values = []
             for entity in zone["heads"]:
