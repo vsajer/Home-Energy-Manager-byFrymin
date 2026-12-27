@@ -1,6 +1,6 @@
 # Změny
 
-## Připravuje se
+## 4.2.0
 
 **Karta Topení**
 - Karta je menší. Dole má jen dvě dlaždice: **Kotel** a **Bojler**.
