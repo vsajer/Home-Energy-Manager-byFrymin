@@ -192,11 +192,31 @@ def test_the_program_a_change_by_hand_and_a_newer_setting(flat):
     assert heads.hand["m"]["on"] is False
 
 
+def test_home_gives_the_word_back_to_the_program(flat):
+    everyday = {"days": list(range(7)), "from": "05:00", "to": "20:00", "target": 22}
+    flat.start({**VALVE, "program": {"rows": [everyday]}})
+    heads = flat.house.monitor.thermostat.heads
+
+    def after(**change):
+        heads.set("m", **change)
+        flat.house.run()
+        return flat.shown["mode"], flat.shown["target"]
+    assert flat.shown["mode"] == "home"
+    assert after(target=25) == ("hand", 25)
+    assert after(on=False)[0] == "off"
+    assert after(home=True) == ("home", 22)
+    # Without a program home is the basic temperature.
+    flat.house.monitor.settings["control"]["zones"][0]["program"]["rows"] = []
+    flat.house.run()
+    assert (flat.shown["mode"], flat.shown["target"]) == ("home", 23)
+    assert after(target=20) == ("hand", 20) and after(home=True) == ("home", 23)
+
+
 def test_the_house_away_lowers_the_rooms(flat):
     flat.start(VALVE, away=16)
     flat.house.monitor.thermostat.entry.options["heating_thermostat"] = {"target": 16, "hold": True}
     flat.house.run()
-    assert flat.shown["target"] == 16
+    assert flat.shown["target"] == 16 and flat.shown["mode"] == "away"
 
 
 def test_settings():

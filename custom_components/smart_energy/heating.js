@@ -128,6 +128,7 @@ export const sceneStyles = `
   .heat-scene .aim { fill:#c4fa8c; font:700 10px Roboto,system-ui,sans-serif; font-variant-numeric:tabular-nums; }
   .heat-scene [data-detail] { cursor:pointer; outline:none; }
   .heat-scene [data-detail]:is(:hover,:focus-visible) .aim-box { stroke:#94dbff; }
+  .heat-scene .zones-hit { fill:transparent; } .heat-scene [data-detail]:is(:hover,:focus-visible) > .zones-hit { stroke:#94dbff; }
   .heat-scene .bolt { fill:#223a50; stroke:#6f8ea8; } .heat-scene .bolt + path { fill:#8ba3b8; }
   .heat-scene .on .bolt { fill:#5b4310; stroke:#ffcf5c; } .heat-scene .on .bolt + path { fill:#ffdc72; }
   @keyframes heat-flow { to { stroke-dashoffset:-24; } }
@@ -207,8 +208,10 @@ export function heatingScene(setup, live = {}) {
     <path class="loop" d="M306 118V112H269l5-7h66l3-7h-64l5-7h60" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
     ${alone ? waves([292, 314, 336], 72) : ""}</g>`;
   const heats = setup.source !== "none";
-  const heaters = !heats ? "" : setup.emitter === "floor" ? floor(true) : setup.emitter === "both"
+  const emitters = !heats ? "" : setup.emitter === "floor" ? floor(true) : setup.emitter === "both"
     ? floor(false) + `<g transform="translate(121 4) scale(.62)">${radiator()}</g>` : radiator();
+
+  const heaters = !live.zones || !heats ? emitters : `<g data-detail="heating-zones" tabindex="0" role="button" aria-label="TH zóny, hlavice a program"><rect class="zones-hit" x="252" y="28" width="104" height="96" rx="10"/>${emitters}</g>`;
 
   const middle = setup.water !== "none", radiators = setup.emitter === "radiator";
   const edge = pump ? 106 : 94, bottom = pump ? 112 : 107;
@@ -217,7 +220,7 @@ export function heatingScene(setup, live = {}) {
       + (setup.water === "tank" && live.water && known(live.supply) ? `<text class="supply" x="${(edge + 150) / 2}" y="70" text-anchor="middle">ÚT ${degrees(live.supply)}</text>` : "")
       + pipe(`M54 ${bottom}V128q0 9 9 9H${radiators ? 299 : 297}q9 0 9-9V${radiators ? 116 : 122}`, live.heating)
     : pipe(radiators ? `M${edge} 84H222` : `M${edge - 4} 96H226`, live.heating);
-  return `<svg class="heat-scene" viewBox="0 0 360 146" ${live.aim || live.coilAim ? 'role="group" aria-label="Topení"' : 'aria-hidden="true"'}><defs>
+  return `<svg class="heat-scene" viewBox="0 0 360 146" ${live.aim || live.coilAim || live.zones ? 'role="group" aria-label="Topení"' : 'aria-hidden="true"'}><defs>
       <linearGradient id="${id}steel" x2="1" y2="1"><stop stop-color="#f2f7fa"/><stop offset=".45" stop-color="#c3d2dd"/><stop offset="1" stop-color="#7f97ab"/></linearGradient>
       <linearGradient id="${id}warm" x2="0" y2="1"><stop stop-color="#ffc48a"/><stop offset="1" stop-color="#e8763a"/></linearGradient>
       <linearGradient id="${id}fire" y1="1" x2="0" y2="0"><stop stop-color="#1e5bff"/><stop offset=".55" stop-color="#4fb4ff"/><stop offset="1" stop-color="#d9f6ff"/></linearGradient>
@@ -289,7 +292,7 @@ export function heatingFacts(data, shared, boiler = {}, tank = {}) {
     power: known(data.modulation) ? Math.max(0, Math.min(100, data.modulation)) : null,
     powerName: labelOf(known(data.modulation) ? "modulation" : "burner", data.source),
     powerText: known(data.modulation) ? number(data.modulation, 0) + " %" : typeof data.burner === "boolean" ? shown("burner", data.burner) : "—",
-    live: { heating, water, coil, aim:aimText(control), burning:typeof data.burner === "boolean" ? data.burner : undefined, supply:data.supply,
+    live: { heating, water, coil, zones:data.enabled === true, aim:aimText(control), burning:typeof data.burner === "boolean" ? data.burner : undefined, supply:data.supply,
       tank:waterNow, watts:boiler.boiler_w, fault:off } };
 }
 
@@ -739,7 +742,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         smart-energy-heating-settings { display:block; }
         smart-energy-heating-settings[hidden] { display:none; }
         /* The rooms have a page of their own; the element is the same one, so both pages share what was loaded. */
-        smart-energy-heating-settings:not([data-rooms]) .heat-rooms, [data-rooms] > .heat-intro, [data-rooms] > .heat-body > :not(.heat-more), [data-rooms] .heat-more > :not(.heat-rooms),
+        smart-energy-heating-settings:not([data-rooms]) .heat-rooms, [data-rooms] > .heat-intro, [data-rooms] > .heat-body > :not(.heat-more), [data-rooms] .heat-more > :not(.heat-rooms), [data-zones] .heat-rooms > .hint:not(.heat-rooms-now),
         smart-energy-heating-settings:not([data-rooms]) > .heat-rooms-off, .heat-rooms-off[hidden] { display:none; }
         smart-energy-heating-settings input[type=checkbox] { width:20px; height:20px; justify-self:end; }
         .heat-choice { display:grid; grid-template-columns:100px minmax(0,1fr); align-items:center; gap:10px; margin-top:8px; font-size:13px; }
@@ -1186,7 +1189,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       : control.room ? `Teplotu doma určuje ${name(control.room)}. Zaškrtni TH řídí kotel u zón, ze kterých se má počítat průměr.` : "";
     // A field that is being filled in must not be replaced under the hand.
     const told = () => this.hass.states["sensor.smart_energy_heating"]?.attributes;
-    const plans = [...control.enabled ? [{ key:"home", title:"Dům", room:() => told()?.control?.room, rows:control.program.rows, ...homeBase(control),
+    const plans = [...control.enabled && !this.hasAttribute("data-zones") ? [{ key:"home", title:"Dům", room:() => told()?.control?.room, rows:control.program.rows, ...homeBase(control),
       pick:(settings) => settings.control.program, prefix:"home/", off:control.program.rows.length > 0 && !control.program.enabled, toggle:control.program.rows.length && (() => this.save((settings) => { settings.control.program.enabled = !control.program.enabled; })) }] : [],
     ...zones.flatMap((zone, index) => zone.output ? [{ key:zone.id, title:title(zone, index), room:() => reading(zone.temperature), rows:zone.program.rows, base:zone.target, baseName:"základní teplota",
       pick:(settings) => settings.control.zones[index].program, prefix:index + "/" }] : [])];
@@ -1640,7 +1643,6 @@ class SmartEnergyHeatingDetail extends ChartPart {
       <div class="heat-warnings"></div>
       <div class="heat-box heat-regulation" hidden><h3>Regulace</h3><p class="heat-regulation-text"></p><div class="heat-scale" role="img"></div>
         <dl class="heat-terms"></dl><div class="heat-advice"></div></div>
-      <div class="heat-box heat-heads" hidden><h3>Regulace hlavic</h3><div></div></div>
       <div class="heat-readings"></div>
       ${chartBox}
       <div class="heat-box heat-prices"><h3>Kolik stojí kWh tepla</h3><p class="hint"></p></div>
@@ -1661,7 +1663,6 @@ class SmartEnergyHeatingDetail extends ChartPart {
   live() {
     const data = { ...this.data, ...(this.data?.control?.enabled && known(this.data.control.room) ? { room:this.data.control.room } : {}) };
     this.regulation(data.control);
-    this.heads(data.rooms);
     this.find(".heat-warnings").replaceChildren(...(data.warnings ?? []).map((text) => make("p", { className:"heat-warning", textContent:"⚠ " + text })));
     const fields = Object.keys(LABELS).filter((key) => data[key] !== undefined && typeof data[key] !== "object" && !(key === "target" && data[key] === 0)
       && !(key === "water_target" && data[key] === 0));
@@ -1728,25 +1729,6 @@ class SmartEnergyHeatingDetail extends ChartPart {
       ["Tlumení", control.d, signed], ["Potřebná voda", control.request, (value) => number(value) + " °C"], ["Povel kotli", control.setpoint, (value) => value ? number(value) + " °C" : "netopit"], ["PWM výstup", control.demand, (value) => `${value} % · ${control.pwm ? "zapnuto" : "vypnuto"}`],
       ["Podíl zátopu", control.duty, (value) => value + " %"]].filter(([, value]) => known(value));
     this.find(".heat-terms").replaceChildren(...rows.map(([name, value, text]) => make("div", {}, make("dt", { textContent:name }), make("dd", { textContent:text(value) }))));
-  }
-
-  // The same for the zones with heads: what the order to them is made of.
-  heads(rooms = []) {
-    const zones = rooms.filter((room) => room.heating), box = this.find(".heat-heads");
-    box.hidden = !zones.length;
-    const key = JSON.stringify(zones);
-    if (key === this.headed) return;
-    this.headed = key;
-    box.lastElementChild.replaceChildren(...zones.flatMap(({ name, heating }) => {
-      const valve = heating.output === "valve", unit = valve ? " °C" : " %";
-      const signed = (value) => (value > 0 ? "+" : "") + number(value) + unit;
-      const rows = [["Teplota", heating.temperature, (value) => number(value) + " °C"], ["Cíl", heating.on ? heating.target : null, (value) => number(value) + " °C"],
-        ["Zóna proti cíli", heating.terms?.room, signed], ["Naučená oprava", heating.terms?.learned, signed],
-        ["Povel hlavicím", valve ? heating.setpoints?.[0] : heating.share, () => valve ? [...new Set(heating.setpoints)].map((value) => number(value)).join(" a ") + unit : heating.share + unit + (heating.active ? " · zapnuto" : " · vypnuto")]]
-        .filter(([, value]) => known(value));
-      return [make("p", { className:"heat-regulation-text" }, make("b", { textContent:name }), " · " + heating.text),
-        make("dl", { className:"heat-terms" }, ...rows.map(([label, value, text]) => make("div", {}, make("dt", { textContent:label }), make("dd", { textContent:text(value) }))))];
-    }));
   }
 
   advise() {
@@ -1968,6 +1950,79 @@ class SmartEnergyHeatingProgram extends HeatingPart {
   }
 }
 
+// Opened by a click on the radiator: how it is in each zone and the thermostat of those with heads. Their settings stand below.
+class SmartEnergyHeatingZones extends HeatingPart {
+  connectedCallback() {
+    if (this.built) return;
+    this.built = true;
+    this.innerHTML = `<style>
+        smart-energy-heating-zones { display:block; }
+        .zone-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); align-items:start; gap:8px; margin-top:12px; }
+        .zone-card { min-width:0; padding:9px 12px; border:1px solid #6d94b544; border-radius:14px; background:linear-gradient(150deg,#22405a,#0e1f2f 70%); }
+        .zone-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; } .zone-head b { min-width:0; overflow-wrap:anywhere; }
+        .zone-head strong { font-size:18px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+        .zone-facts { display:flex; flex-wrap:wrap; gap:2px 12px; margin-top:4px; font-size:12px; color:#b8cbdc; } .zone-facts span { display:flex; align-items:center; gap:4px; }
+        .zone-facts ha-icon { --mdc-icon-size:14px; color:#8fc3e8; } .zone-facts [data-open], .zone-facts [data-open] ha-icon { color:#ffc45e; }
+        .zone-card .heat-aim { gap:10px; margin:8px 0; } .zone-card .heat-aim b { min-width:74px; font-size:20px; } .zone-card .heat-aim button { width:36px; height:36px; min-height:0; padding:0; font-size:18px; }
+        .zone-card .heat-modes button { min-height:34px; } .zone-card p { margin:8px 0 0; font-size:12px; color:#b8cbdc; }
+      </style><div class="zone-cards"></div><p class="hint zone-none" hidden>Zatím tu není žádná TH zóna. Přidej ji tlačítkem níže.</p><p class="message heat-message" role="status"></p>`;
+  }
+
+  update(hass, data) {
+    this.hass = hass;
+    this.data = data;
+    if (this.closest("dialog")?.open) this.live();
+  }
+
+  live() {
+    // On a dashboard the window opens before the first states come.
+    if (!this.hass) return;
+    const zones = (this.data?.rooms ?? []).filter(({ id }) => id !== "*").sort((a, b) => Boolean(b.heating) - Boolean(a.heating));
+    const thermostats = Object.values(this.hass.states).filter((state) => state.attributes.zone && state.entity_id.startsWith("climate."));
+    const own = (id) => thermostats.find((state) => state.attributes.zone === id)?.entity_id;
+    const key = JSON.stringify([zones, zones.map(({ id }) => own(id))]);
+    if (key === this.drawn) return;
+    this.drawn = key;
+    const active = this.getRootNode().activeElement, focused = [...this.querySelectorAll("button")].indexOf(active);
+    this.find(".zone-none").hidden = zones.length > 0;
+    this.find(".zone-cards").replaceChildren(...zones.map((zone) => this.card(zone, own(zone.id))));
+    if (focused >= 0) this.querySelectorAll("button")[focused]?.focus();
+  }
+
+  card({ name, temperature, humidity, window, heating }, entity) {
+    const fact = (icon, text, open) => {
+      const image = make("ha-icon"), line = make("span", {}, image, text);
+      image.setAttribute("icon", icon);
+      line.toggleAttribute("data-open", open === true);
+      return line;
+    };
+    const card = make("section", { className:"zone-card", ariaLabel:name }, make("div", { className:"zone-head" }, make("b", { textContent:name }), make("strong", { textContent:known(temperature) ? number(temperature) + " °C" : "—" })),
+      make("div", { className:"zone-facts" }, ...known(humidity) ? [fact("mdi:water-percent", number(humidity, 0) + " %")] : [],
+        ...window ? [window === "open" ? fact("mdi:window-open-variant", "okno otevřené", true) : fact("mdi:window-closed-variant", "okno zavřené")] : []));
+    if (!heating) return card;
+    const press = (text, label, service, data, pressed) => {
+      const button = make("button", { type:"button", className:"action", textContent:text, title:label, disabled:!entity });
+      button.setAttribute("aria-label", `${name}: ${label}`);
+      if (pressed !== undefined) button.setAttribute("aria-pressed", String(pressed));
+      button.addEventListener("click", async () => {
+        try { await this.hass.callService("climate", service, { entity_id:entity, ...data }); this.report(""); }
+        catch (err) { this.report(err.message || "Povel se nepodařilo odeslat.", true); }
+      });
+      return button;
+    };
+    const step = (text, label, change) => press(text, label, "set_temperature", { temperature:Math.max(5, Math.min(28, Math.round((heating.target + change) * 2) / 2)), hvac_mode:"heat" });
+    const { mode, until, next, setpoints, share } = heating;
+    const when = until && new Date(until).toLocaleString("cs-CZ", { weekday:"short", hour:"2-digit", minute:"2-digit" });
+    const plan = mode === "away" ? "nikdo doma" : mode === "hand" ? "ručně" + (when ? ` do ${when}` : "") : mode === "home" && when ? `do ${when}, pak ${number(next)}\u00a0°C` : "";
+    const told = setpoints?.length ? `Hlavicím posílá ${[...new Set(setpoints)].map((value) => number(value)).join(" a ")}\u00a0°C.` : known(share) ? `Výkon ${share} %.` : "";
+    card.append(make("div", { className:"heat-aim" }, step("−", "Ubrat půl stupně", -.5), make("b", { textContent:heating.on ? number(heating.target) + " °C" : "OFF" }), step("+", "Přidat půl stupně", .5)),
+      make("div", { className:"heat-modes", role:"group" }, press("DOMA", "Topit podle programu zóny", "set_preset_mode", { preset_mode:"home" }, mode === "home"),
+        press("OFF", "Netopit, hlídat jen mráz", "set_hvac_mode", { hvac_mode:"off" }, mode === "off")),
+      make("p", { textContent:[plan && plan[0].toUpperCase() + plan.slice(1) + ".", heating.text, told].filter(Boolean).join(" ") }));
+    return card;
+  }
+}
+
 // In the detail of the boiler: one tank, heated by the boiler and by the coil.
 class SmartEnergyHeatingTank extends HeatingPart {
   connectedCallback() {
@@ -2123,7 +2178,7 @@ class SmartEnergyHeatingTank extends HeatingPart {
   }
 }
 
-for (const [name, type] of [["smart-energy-heating-program", SmartEnergyHeatingProgram], ["smart-energy-heating-tank", SmartEnergyHeatingTank], ["smart-energy-heating-settings", SmartEnergyHeatingSettings], ["smart-energy-gas-prices", SmartEnergyGasPrices],
+for (const [name, type] of [["smart-energy-heating-program", SmartEnergyHeatingProgram], ["smart-energy-heating-zones", SmartEnergyHeatingZones], ["smart-energy-heating-tank", SmartEnergyHeatingTank], ["smart-energy-heating-settings", SmartEnergyHeatingSettings], ["smart-energy-gas-prices", SmartEnergyGasPrices],
   ["smart-energy-heating-detail", SmartEnergyHeatingDetail], ["smart-energy-heating-boiler", SmartEnergyHeatingBoiler]]) {
   if (!customElements.get(name)) customElements.define(name, type);
 }

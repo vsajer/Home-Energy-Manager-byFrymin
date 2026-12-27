@@ -554,6 +554,13 @@ const layout = `
         <smart-energy-heating-detail></smart-energy-heating-detail>
       </section>
     </dialog>
+    <dialog class="detail-dialog" data-detail="heating-zones" aria-labelledby="zones-detail-title">
+      <section class="card" id="heating-zones">
+        <div class="panel-heading"><ha-icon icon="mdi:radiator"></ha-icon><h2 id="zones-detail-title">TH zóny a hlavice</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
+        <smart-energy-heating-zones></smart-energy-heating-zones>
+        <smart-energy-heating-settings data-rooms data-zones></smart-energy-heating-settings>
+      </section>
+    </dialog>
   </main>
     <div class="settings-top" hidden>
       <div class="top-row"><span class="autosave-status message" role="status" aria-live="polite"></span></div>
@@ -1250,13 +1257,16 @@ class SmartEnergyPanel extends HTMLElement {
         if (["heating", "heating-program"].includes(event.detail)) {
           this.openHeating("program");
           this.openHeating("detail");
+        } else if (event.detail === "heating-zones") {
+          this.shadowRoot.querySelector("smart-energy-heating-zones").live();
+          this.openHeating("settings", "#heating-zones ");
         } else {
           if (event.detail === "boiler") this.openHeating("boiler");
           this.loadDetailRules();
         }
       }
     });
-    root.querySelector("smart-energy-heating-settings").addEventListener("hem-electric-boiler", ({ detail }) => this.setElectricBoiler(detail));
+    root.querySelector(".settings-page smart-energy-heating-settings").addEventListener("hem-electric-boiler", ({ detail }) => this.setElectricBoiler(detail));
     root.querySelector(".heating-coil button").addEventListener("click", () => {
       this.cockpit.dispatchEvent(new CustomEvent("hem-open-detail", { detail: "boiler" }));
     });
@@ -1482,7 +1492,7 @@ class SmartEnergyPanel extends HTMLElement {
     if (page === 1) {
       const view = viewAliases[sub] ?? sub;
       this.settingsView = Object.hasOwn(settingsTitles, view) ? view : "solar";
-      this.shadowRoot.querySelector("smart-energy-heating-settings").toggleAttribute("data-rooms", this.settingsView === "mistnosti");
+      this.shadowRoot.querySelector(".settings-page smart-energy-heating-settings").toggleAttribute("data-rooms", this.settingsView === "mistnosti");
       this.showSettingsView();
     }
     if (page === 1 && this.settingsView === "ceny" && this.currentHass && this.panelConfig) {
@@ -1491,7 +1501,7 @@ class SmartEnergyPanel extends HTMLElement {
       this.openHeating("prices");
     }
     if (page === 1 && ["topeni", "mistnosti"].includes(this.settingsView) && this.currentHass && this.panelConfig) {
-      this.openHeating("settings");
+      this.openHeating("settings", ".settings-page ");
       this.openHeating("tank", ".water-fold ");
     }
     if (page === 1 && this.currentHass && this.panelConfig && !this.controlSnapshot && !this.loadingControls) {
@@ -1961,7 +1971,7 @@ class SmartEnergyPanel extends HTMLElement {
     const kc = (value) => value.toLocaleString("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     fold.querySelector(".water-price").textContent = electric && shared && Number.isFinite(heat) && Number.isFinite(coil)
       ? `V nízkém tarifu stojí teplo z ${from} ${kc(heat)} Kč, spirálou ${kc(coil)} Kč za kWh. Podle ceny vybere podmínka „vodu teď levněji ohřívá“.` : "";
-    const heating = this.shadowRoot.querySelector("smart-energy-heating-settings").state?.settings ?? this.heatingNow;
+    const heating = this.shadowRoot.querySelector(".settings-page smart-energy-heating-settings").state?.settings ?? this.heatingNow;
     const agreed = heating?.enabled !== true || heating.coil === electric;
     fold.querySelector(".water-switch").classList.toggle("absent", agreed);
     fold.classList.toggle("absent", agreed && !electric && fold.querySelector("smart-energy-heating-tank").hidden);
@@ -2594,7 +2604,7 @@ class SmartEnergyPanel extends HTMLElement {
     const boiler = states[diagnostics.boiler]?.attributes ?? {};
     const outlets = states[diagnostics.outlets]?.attributes ?? {};
     const heating = states[diagnostics.heating ?? "sensor.smart_energy_heating"]?.attributes ?? {};
-    for (const part of ["detail", "program", "settings"]) this.shadowRoot.querySelector("smart-energy-heating-" + part).update(this.currentHass, heating);
+    for (const element of this.shadowRoot.querySelectorAll(["detail", "program", "zones", "settings"].map((part) => "smart-energy-heating-" + part).join())) element.update(this.currentHass, heating);
     this.heatingNow = heating;
     const used = boiler.statistics ?? {};
     this.shadowRoot.querySelector("smart-energy-heating-boiler").update(this.currentHass, heating, { entity:entities.boiler, power:boiler.power_sensor, watts:boiler.boiler_w, words:[

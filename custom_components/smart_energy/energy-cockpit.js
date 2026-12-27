@@ -1999,7 +1999,7 @@ class SmartEnergyCard extends HTMLElement {
       holder.append(panel);
       this.shadowRoot.append(holder);
       this.detail = panel;
-      const dialog = panel.shadowRoot.querySelector('.detail-dialog[data-detail="' + name + '"]');
+      const dialog = panel.shadowRoot.querySelector('.detail-dialog[data-detail="' + (name === "heating-program" ? "heating" : name) + '"]');
       if (!dialog) throw new Error("Neznámý detail: " + name);
       dialog.addEventListener("close", () => {
         holder.remove();

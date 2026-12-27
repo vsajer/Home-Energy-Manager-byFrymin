@@ -141,7 +141,9 @@ class RoomThermostatEntity(ClimateEntity):
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
     _attr_min_temp, _attr_max_temp = 5, 28
     _attr_target_temperature_step = .5
-    _attr_supported_features = (ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF)
+    _attr_supported_features = (ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.PRESET_MODE
+                                | ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF)
+    _attr_preset_modes = ["home"]
     _attr_icon = "mdi:radiator"
 
     def __init__(self, entry, zone):
@@ -150,6 +152,8 @@ class RoomThermostatEntity(ClimateEntity):
         self.key = zone["id"]
         self._attr_name = f"{SHORT_NAME} {zone['name'] or 'Room ' + self.key}"
         self._attr_unique_id = f"{entry.entry_id}_room_{self.key}"
+        # The window of the zones finds the thermostat of a zone by this.
+        self._attr_extra_state_attributes = {"zone": self.key}
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
@@ -188,6 +192,13 @@ class RoomThermostatEntity(ClimateEntity):
             return HVACAction.OFF
         warm = now["active"] if "active" in now else now["temperature"] is not None and now["temperature"] < now["target"]
         return HVACAction.HEATING if now["runs"] and warm else HVACAction.IDLE
+
+    @property
+    def preset_mode(self):
+        return "home" if self._now and self._now["mode"] == "home" else None
+
+    async def async_set_preset_mode(self, preset_mode):
+        await self._set(home=True)
 
     async def _set(self, **changes):
         await self.thermostat.async_set_room(self.key, **changes)

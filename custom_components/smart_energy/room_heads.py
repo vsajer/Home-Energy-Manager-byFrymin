@@ -121,8 +121,20 @@ class RoomHeads:
             found = {**found, "target": min(found["target"], control["away"])}
         return found
 
-    def set(self, key, *, target=None, on=None):
+    def mode(self, zone):
+        """off, home for the program or the basic temperature, away, or hand for a temperature turned by hand."""
+        if not self.turned_on(zone):
+            return "off"
+        aim, control, house = self.aim(zone), self.thermostat.control, self.thermostat.stored
+        if control["enabled"] and house["hold"] and house["target"] == control["away"]:
+            return "away"
+        return "home" if aim["following"] or not zone["program"]["rows"] and aim["target"] == zone["target"] else "hand"
+
+    def set(self, key, *, target=None, on=None, home=False):
         hand = self.hand.setdefault(key, {})
+        if home:
+            hand.pop("target", None)
+            hand["on"] = True
         if target is not None:
             base = next((zone["target"] for zone in self.zones() if zone["id"] == key), None)
             hand.update(target=target, at=round(dt_util.utcnow().timestamp()), base=base)
@@ -180,7 +192,7 @@ class RoomHeads:
         name = zone["name"] or zone["temperature"]
         if temperature is None:
             self.warnings.append(f"{name}: chybí teplota TH zóny, hlavice jedou nouzově")
-        shown = {**aim, "output": output, "on": on, "runs": runs, "temperature": temperature}
+        shown = {**aim, "mode": self.mode(zone), "output": output, "on": on, "runs": runs, "temperature": temperature}
         head.learn(now, error or 0, output, not runs or closed or error is None)
         calls = []
         if error is not None and not closed:
