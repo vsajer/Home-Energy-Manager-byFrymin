@@ -78,6 +78,7 @@ const layout = `
     dl > .ev-cost { grid-column:1 / -1; }
     .wallbox-auto > div:first-child { flex:1 1 260px; }
     .action { padding: 8px 12px; border-radius: 9px; background: transparent; border: 1px solid var(--energy-line); }
+    a.action { color:inherit; text-decoration:none; }
     .action.primary { background: var(--energy-accent); color:#fff; border-color:transparent; }
     .action.remove { color: var(--error-color, #b62222); }
     .action:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--energy-accent); outline-offset: 2px; }

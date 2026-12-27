@@ -22,7 +22,7 @@ from .const import (
     CONTROL_DEFAULTS, CONTROL_RANGES, DEVICE_CONTROLS, DOMAIN, ENTITY_DOMAINS, INDICATOR_OUTLET_RANGES, OPTIONAL_ENTITIES,
     OUTLET_DEFAULTS, OUTLET_RANGES, VERSION, valid_control_limits,
 )
-from .heating import FIELDS as HEATING_FIELDS, clean as clean_heating, gas_monthly, next_due
+from .heating import FIELDS as HEATING_FIELDS, clean as clean_heating, gas_billing, gas_monthly, next_due
 from .entity_roles import QUANTITIES, ROLE_QUANTITIES, quantity_spec, unit_factor
 from .outlets import discoverable, NON_OUTLET_METERS, valid_outlet_meter
 from .appliance_rules import DOMAINS, validate_automation
@@ -674,6 +674,9 @@ async def _heating(entry):
     """The heating settings with everything the panel shows around them."""
     heating = entry.runtime_data.heating
     period = heating.gas_period()
+    registry = er.async_get(heating.hass)
+    _entity, meter, unit = heating.gas_meter(heating.values) if heating.values else (None, None, None)
+    own = {key: registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}") for key in ("gas_price", "gas_meter")}
     return {
         "settings": heating.settings,
         # Offered until the heating is saved for the first time.
@@ -688,6 +691,9 @@ async def _heating(entry):
         "messages": heating.messages,
         "months": heating.counters.months(),
         "efficiency": heating.counters.efficiency(),
+        # What the energy dashboard of Home Assistant can take over.
+        "energy": {"price": own["gas_price"], "meter": heating.entities.get("gas_meter") or own["gas_meter"]},
+        "gas_billing": gas_billing(heating.settings["gas"], dt_util.now().date().isoformat(), meter if unit in ("m³", "m3") else None),
         "gas_total": heating.gas_meter(heating.values)[1] if heating.values else None,
         "prices": {"gas": heating.gas_kwh_price(), "gas_from_energy": period is None, "gas_month": None if period is None else gas_monthly(period),
                    "heat_vt": heating.heat_price(False), "heat_nt": heating.heat_price(True),

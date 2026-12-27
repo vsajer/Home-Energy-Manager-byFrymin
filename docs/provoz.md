@@ -16,6 +16,8 @@
 - Kliknutím na **spotřebič** se nad grafem ukážou dlaždice s malou křivkou: **Dnes** (kWh a doba provozu), **Příkon** (poslední hodina a dnešní maximum), **Sepnutí dnes** a **7 dní**. Spotřebiči bez měření příkonu zůstanou jen ty, pro které HEM má údaje.
 - **Nastavení → Ceny**: elektřina a plyn mají každý svůj rámeček. Ceník se zadává jako na faktuře (bez DPH, Kč/MWh a Kč/měsíc) a má datum platnosti; změnu cen přidej jako **Nový ceník**.
   - HEM z něj vytvoří senzory ceny VT, NT a aktuální ceny, počítadla odběru ze sítě VT a NT a senzor úspory. Tlačítko **Propsat do Energie** je v Energii Home Assistantu nastaví jako dvě přípojky ze sítě.
+  - Z ceníku plynu vznikne senzor `sensor.smart_energy_gas_price` (Kč za m³). **Propsat do Energie** v rámečku Plyn ho dá plynoměru v Energii místo pevné ceny. Kde je propsáno, tlačítko zmizí a je vidět, co Energie dnes spočítala.
+  - Plyn má také **Vyúčtování a zálohy** a **Spotřebu po měsících**. Bez zadaného odečtu se vyúčtování počítá do dneška podle plynoměru. Měsíce se berou z historie plynoměru v Home Assistantu, nejvýš rok zpátky.
   - Bez hlavního elektroměru je odběr ze sítě odhad (spotřeba domu na síti, auto na síti a nabíjení domácí baterie). Přesné vyúčtování dávají odečty elektroměru v části **Vyúčtování a zálohy**.
   - Úspora po měsících se bere z měřičů solárů a baterie v Energii a z ceníku pro daný měsíc.
 - Kliknutím na **Sledované** v Přehledu otevřeš spotřebu zařízení: **Dnes** z měření HEM, **Měsíc** a **Rok** z hodnot uložených v Energii Home Assistantu, včetně soláru, baterie a sítě. Křížkem vyřadíš druhé měření téhož spotřebiče a tlačítkem pod seznamem ho vrátíš.

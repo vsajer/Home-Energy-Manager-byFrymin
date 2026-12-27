@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from hem.heating import (HeatingCounters, clean, clean_program, clean_thermostat, error_code, find_entities, gas_factor, gas_monthly, gas_price, heat_price,
+from hem.heating import (HeatingCounters, clean, clean_program, clean_thermostat, error_code, find_entities, gas_billing, gas_factor, gas_monthly, gas_price, heat_price,
                          imported, main_source_wins, mode, next_due, reading, service_plan, wanted,
                          water_cold)
 
@@ -80,6 +80,24 @@ def test_error_code_ignores_the_time_and_plain_notes():
     assert error_code("--(2964) @uptime 1 - 0 min") == ("2964", False)
     assert error_code("A01(538) 22.12.2026 20:01 - 17:12") == ("A01 (538)", True)
     assert error_code(None) == (None, False)
+
+
+def test_the_bill_of_the_gas():
+    gas = clean({"gas": {"periods": [{**GAS, "from": "2026-01-01"}], "billing_from": "2026-11-01", "start": 100,
+                         "advance": 1000, "kwh_per_m3": 10}})["gas"]
+    assert gas_billing(gas, "2026-12-01") is None
+    bill = gas_billing(gas, "2026-12-01", 200)
+    assert bill["live"] and (bill["days"], bill["m3"], bill["kwh"], bill["energy"]) == (30, 100, 1000, 1694)
+    assert bill["total"] == bill["energy"] + bill["fixed"] and abs(bill["balance"] - (bill["advances"] - bill["total"])) <= 1
+    # A reading typed in goes before the meter and ends the period on its own day.
+    typed = gas_billing({**gas, "reading": 150, "reading_date": "2026-11-11"}, "2026-12-01", 200)
+    assert (typed["days"], typed["m3"], typed["live"]) == (10, 50, False)
+    assert gas_billing(gas, "2026-12-01", 99) is None and gas_billing(gas, "2026-11-01", 200) is None
+    dearer = {**gas, "periods": [*gas["periods"], {**gas["periods"][0], "from": "2026-11-16", "supply": 0, "dist": 0, "other": 0}]}
+    assert gas_billing(dearer, "2026-12-01", 200)["energy"] == 847
+    with pytest.raises(ValueError):
+        clean({"gas": {"billing_from": "zítra"}})
+    assert clean({"gas": gas})["gas"] == gas
 
 
 def test_prices():

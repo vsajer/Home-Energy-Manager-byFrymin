@@ -26,6 +26,7 @@ DEFAULT_BASE = "ems-esp"
 # Kč per MWh and Kč per month, both without VAT, as the gas supplier prints them.
 GAS_PER_MWH = ("supply", "dist", "other")
 GAS_PER_MONTH = ("supply_month", "dist_month")
+MONTH_DAYS = 30.4375
 KWH_PER_M3 = 10.7
 PULSE_M3 = .01  # what one turn of the last wheel of a usual house meter lets through
 SHOW_UNITS = ("m3", "kwh")
@@ -133,7 +134,12 @@ def clean_gas(raw):
         row.update({key: _number(item.get(key, 0), 0, 100000, key) for key in GAS_PER_MWH + GAS_PER_MONTH})
         row["vat"] = _number(item.get("vat", 21), 0, 100, "DPH")
         rows[row["from"]] = row
-    return {"periods": [rows[key] for key in sorted(rows)],
+    # What the bill of the gas is worked out from. An empty reading means the meter as it is now.
+    bill = {key: _day(raw[key], "vyúčtování plynu") if raw.get(key) else "" for key in ("billing_from", "reading_date")}
+    for key in ("start", "reading"):
+        bill[key] = None if raw.get(key) in (None, "") else _number(raw[key], 0, 10000000, "stav plynoměru")
+    return {"periods": [rows[key] for key in sorted(rows)], **bill,
+            "advance": _number(raw.get("advance", 0), 0, 1000000, "záloha za plyn"),
             "kwh_per_m3": _number(raw.get("kwh_per_m3", KWH_PER_M3), 5, 15, "kWh z m³"),
             "pulse_m3": _number(raw.get("pulse_m3", PULSE_M3), .0001, 10, "m³ na pulz")}
 
@@ -468,6 +474,35 @@ def gas_price(period):
 
 def gas_monthly(period):
     return round(sum(period[key] for key in GAS_PER_MONTH) * (1 + period["vat"] / 100), 2)
+
+
+def gas_billing(gas, today, meter=None):
+    """What the gas has cost since the start of the billing period, or None without the figures.
+
+    Without a reading typed in, what the meter shows now counts. The gas is spread over the price lists by days.
+    """
+    typed = gas["reading"] is not None
+    reading = gas["reading"] if typed else meter
+    if not gas["periods"] or not gas["billing_from"] or gas["start"] is None or reading is None:
+        return None
+    start = date.fromisoformat(gas["billing_from"])
+    end = date.fromisoformat(typed and gas["reading_date"] or today)
+    days = (end - start).days
+    m3 = reading - gas["start"]
+    if days <= 0 or m3 < 0:
+        return None
+    kwh = m3 * gas["kwh_per_m3"]
+    energy = fixed = 0.0
+    edges = [row["from"] for row in gas["periods"][1:]]
+    for index, row in enumerate(gas["periods"]):
+        first = start if index == 0 else max(start, date.fromisoformat(row["from"]))
+        last = end if index == len(edges) else min(end, date.fromisoformat(edges[index]))
+        span = max(0, (last - first).days)
+        energy += span / days * kwh * gas_price(row)
+        fixed += span / MONTH_DAYS * gas_monthly(row)
+    paid = gas["advance"] * days / MONTH_DAYS
+    return {"days": days, "m3": round(m3, 1), "kwh": round(kwh), "energy": round(energy), "fixed": round(fixed),
+            "total": round(energy + fixed), "advances": round(paid), "balance": round(paid - energy - fixed), "live": not typed}
 
 
 def heat_price(settings, gas_kwh_price, electricity_price):

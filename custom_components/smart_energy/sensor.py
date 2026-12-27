@@ -71,6 +71,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
             added.add("gas")
             async_add_entities([GasMeterSensor(entry)])
 
+        if controller.heating is not None and controller.heating.gas_m3_price() is not None and "gas_price" not in added:
+            added.add("gas_price")
+            async_add_entities([GasPriceSensor(entry)])
+
         if controller.heating is not None and controller.heating.settings["control"]["enabled"] and "demand" not in added:
             added.add("demand")
             async_add_entities([HeatingDemandSensor(entry)])
@@ -343,6 +347,29 @@ class PriceSensor(HistorySensor):
     @property
     def native_value(self):
         return self.controller.price(self.low)
+
+
+class GasPriceSensor(HistorySensor):
+    """What a m³ of gas costs, for the Home Assistant Energy dashboard."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:cash"
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, entry):
+        super().__init__(entry, "gas_price", "Gas Price")
+
+    @property
+    def native_unit_of_measurement(self):
+        return f"{self.hass.config.currency}/m³"
+
+    @property
+    def available(self):
+        return self.native_value is not None
+
+    @property
+    def native_value(self):
+        return self.controller.heating.gas_m3_price()
 
 
 class HeatPriceSensor(HistorySensor):

@@ -56,6 +56,45 @@ export function energySources(sources, entities) {
     grid("Síť NT", entities.grid_nt_energy, entities.price_nt, false)];
 }
 
+// The Energy dashboard's sources with HEM's price of gas. The meter it already has stays, a missing one is added.
+export function gasSources(sources, { price, meter }) {
+  const row = gasSource(sources, meter);
+  if (row) return sources.map((source) => source === row
+    ? { ...source, stat_cost:null, entity_energy_price:price, number_energy_price:null } : source);
+  return [...sources, { type:"gas", stat_energy_from:meter, stat_cost:null, entity_energy_price:price, number_energy_price:null }];
+}
+
+export function gasSource(sources, meter) {
+  const rows = sources.filter((source) => source.type === "gas");
+  return rows.find((source) => source.stat_energy_from === meter) ?? (rows.length === 1 ? rows[0] : null);
+}
+
+export const usesGrid = (sources, entities) => [["grid_vt_energy", "price_vt"], ["grid_nt_energy", "price_nt"]].every(([meter, price]) =>
+  sources.some((source) => source.stat_energy_from === entities[meter] && source.entity_energy_price === entities[price]));
+
+export async function readSources(hass) {
+  return (await hass.callWS({ type:"energy/get_prefs" })).energy_sources ?? [];
+}
+
+// What the Energy dashboard has counted today: [[name, meter, unit], …] as one sentence.
+export async function energyToday(hass, meters) {
+  const { cost_sensors:costs } = await hass.callWS({ type:"energy/info" });
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const rows = await hass.callWS({ type:"recorder/statistics_during_period", start_time:start.toISOString(), period:"day",
+    statistic_ids:meters.flatMap(([, meter]) => [meter, costs[meter]]).filter(Boolean), types:["change"] });
+  const sum = (id) => rows[id]?.length ? rows[id].reduce((total, row) => total + (row.change ?? 0), 0) : null;
+  const parts = meters.filter(([, meter]) => sum(meter) !== null && sum(costs[meter]) !== null)
+    .map(([name, meter, unit]) => `${name} ${number(sum(meter), 1)} ${unit} za ${money(sum(costs[meter]))}`);
+  return parts.length ? `Dnes má Energie: ${parts.join(" · ")}.` : "";
+}
+
+export function openEnergy(event) {
+  event.preventDefault();
+  history.pushState(null, "", "/energy");
+  window.dispatchEvent(new CustomEvent("location-changed"));
+}
+
 class SmartEnergyPrices extends HTMLElement {
   connectedCallback() {
     if (this.built) return;
@@ -65,7 +104,7 @@ class SmartEnergyPrices extends HTMLElement {
     this.innerHTML = `
       <style>
         smart-energy-prices { display:block; }
-        smart-energy-prices a { color:var(--primary-color, #03a9f4); }
+        smart-energy-prices .hint a { color:var(--primary-color, #03a9f4); }
         smart-energy-prices table { font-size:13px; font-variant-numeric:tabular-nums; }
         smart-energy-prices th, smart-energy-prices td { padding:4px 10px 4px 0; white-space:nowrap; }
       </style>
@@ -105,7 +144,8 @@ class SmartEnergyPrices extends HTMLElement {
       <details class="fold"><summary>Energie Home Assistantu</summary>
         <p class="hint">HEM dá Energii dvě přípojky ze sítě, VT a NT, každou se svou cenou. Když tady cenu změníš, Energie ji převezme sama.</p>
         <p class="price-energy"></p>
-        <button type="button" class="action primary price-apply">Propsat do Energie</button>
+        <div class="buttons"><button type="button" class="action primary price-apply">Propsat do Energie</button>
+          <a class="action price-open" href="/energy">Otevřít Energii</a></div>
       </details>
       <p class="message price-message" role="status"></p>
       </section>`;
@@ -118,6 +158,7 @@ class SmartEnergyPrices extends HTMLElement {
     this.find(".price-add").addEventListener("click", () => this.addPeriod());
     this.find(".price-remove").addEventListener("click", () => this.removePeriod());
     this.find(".price-apply").addEventListener("click", () => this.applyEnergy());
+    this.find(".price-open").addEventListener("click", openEnergy);
   }
 
   find(selector) {
@@ -147,8 +188,7 @@ class SmartEnergyPrices extends HTMLElement {
   }
 
   async loadEnergy() {
-    const prefs = await this.hass.callWS({ type:"energy/get_prefs" });
-    this.sources = prefs.energy_sources ?? [];
+    this.sources = await readSources(this.hass);
     const ids = [...new Set(this.sources.filter((source) => ["solar", "battery", "grid"].includes(source.type))
       .flatMap((source) => [source.stat_energy_from, source.stat_energy_to]).filter(Boolean))];
     const start = new Date();
@@ -157,6 +197,10 @@ class SmartEnergyPrices extends HTMLElement {
     const rows = ids.length ? await this.hass.callWS({ type:"recorder/statistics_during_period",
       start_time:start.toISOString(), statistic_ids:ids, period:"month", types:["change"], units:{ energy:"kWh" } }) : {};
     this.own = ownSupply(this.sources, rows);
+    const { entities } = this.state;
+    // Only an addition to the text, the prices work without it.
+    this.today = usesGrid(this.sources, entities) ? await energyToday(this.hass,
+      [["VT", entities.grid_vt_energy, "kWh"], ["NT", entities.grid_nt_energy, "kWh"]]).catch(() => "") : "";
     this.show(this.state);
   }
 
@@ -229,10 +273,12 @@ class SmartEnergyPrices extends HTMLElement {
 
   showEnergy(entities) {
     const ready = ["price_vt", "price_nt", "grid_vt_energy", "grid_nt_energy"].every((key) => entities[key]);
-    const done = ready && (this.sources ?? []).some((source) => source.stat_energy_from === entities.grid_vt_energy);
+    const done = ready && usesGrid(this.sources ?? [], entities);
     this.find(".price-energy").textContent = !ready ? "Senzory HEM ještě nejsou vytvořené."
-      : done ? "Energie už používá ceny z HEM." : "Energie zatím ceny z HEM nepoužívá.";
-    this.find(".price-apply").disabled = !ready || !this.sources || !this.state.current || done;
+      : !this.sources ? "" : done ? ["✓ Hotovo, Energie používá ceny z HEM.", this.today].filter(Boolean).join(" ")
+        : this.state.current ? "Energie zatím ceny z HEM nepoužívá." : "Nejdřív vyplň Ceny podle faktury.";
+    // A finished job has no button, a grey one looks broken.
+    this.find(".price-apply").hidden = !ready || !this.sources || !this.state.current || done;
   }
 
   async save(prices) {
@@ -309,6 +355,12 @@ class SmartEnergyPrices extends HTMLElement {
   }
 
   async applyEnergy() {
+    // The dashboard may have changed since the page was opened, and saving replaces all its sources.
+    try {
+      this.sources = await readSources(this.hass);
+    } catch (err) {
+      return this.report(err.message || "Energii se nepodařilo načíst.", true);
+    }
     const old = this.sources.filter((source) => source.type === "grid")
       .map((source) => source.stat_energy_from).filter(Boolean);
     if (!confirm("V Energii Home Assistantu nahradit odběr ze sítě (" + (old.join(", ") || "žádný") + ") "

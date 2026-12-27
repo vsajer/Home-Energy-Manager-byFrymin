@@ -1,5 +1,11 @@
 # Změny
 
+## 4.4.5
+
+- **Plyn v Cenách** má nově **Vyúčtování a zálohy** a **Spotřebu po měsících** jako elektřina. Aktuální stav bere vyúčtování samo z plynoměru.
+- **Cena plynu jde propsat do Energie** Home Assistantu stejně jako elektřina. HEM pro ni má nový senzor ceny za m³.
+- **Energie Home Assistantu** v Cenách ukazuje, že je propsáno a kolik Energie dnes spočítala. Hotové šedé tlačítko zmizelo a přibylo **Otevřít Energii**.
+
 ## 4.4.4
 
 - **Karta Topení** ukazuje v rohu obrázku teplotu a vlhkost doma. Vlhkost je průměr místností, nebo čidlo **Vlhkost doma** v Regulaci topení.

@@ -169,6 +169,11 @@ class HeatingMonitor:
         period = self.gas_period()
         return self.energy_gas_price() if period is None else gas_price(period)
 
+    def gas_m3_price(self):
+        """Kč per m³ by HEM's own price list. Never the energy dashboard's price, which may itself be this one."""
+        period = self.gas_period()
+        return None if period is None else round(gas_price(period) * self.settings["gas"]["kwh_per_m3"], 4)
+
     def energy_gas_price(self):
         """Kč per kWh from the energy dashboard of Home Assistant, for a house without a price list of gas."""
         sources = [row for row in ((self._energy and self._energy.data) or {}).get("energy_sources", []) if row.get("type") == "gas"]

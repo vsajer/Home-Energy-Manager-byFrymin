@@ -475,6 +475,11 @@ def test_without_a_price_list_the_energy_dashboard_tells_the_price(house):
     house.monitor._energy = SimpleNamespace(data={"energy_sources": [
         {"type": "gas", "stat_energy_from": "sensor.gas", "number_energy_price": 21.4}]})
     assert house.monitor.gas_kwh_price() == 2
+    # HEM's own price sensor never repeats the price of the energy dashboard, which may be reading that sensor.
+    assert house.monitor.gas_m3_price() is None
+    house.monitor.settings["gas"].update(periods=[{**dict.fromkeys(("supply", "dist", "other", "supply_month", "dist_month"), 0),
+                                                   "from": "2026-01-01", "supply": 1000, "vat": 21}], kwh_per_m3=10)
+    assert house.monitor.gas_m3_price() == 12.1
 
 
 def test_the_program_moves_the_target(house):

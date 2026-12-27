@@ -1,6 +1,7 @@
 // The heating: its picture, the detail behind the card, the settings tab and the gas price list.
 // The elements are rendered into the panel's own tree, so the panel's styles apply.
 
+import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=4.4.4";
 import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=4.4.4";
 
 const number = (value, digits = 1) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
@@ -1068,11 +1069,27 @@ class SmartEnergyHeatingSettings extends HeatingPart {
 const GAS_FIELDS = [["supply", "Plyn od dodavatele (Kč/MWh)"], ["dist", "Distribuce (Kč/MWh)"], ["other", "Ostatní a daň (Kč/MWh)"],
   ["supply_month", "Měsíční plat dodavatele (Kč/měsíc)"], ["dist_month", "Stálý plat distribuce (Kč/měsíc)"], ["vat", "DPH (%)"]];
 
+const GAS_BILL = [["billing_from", "Začátek období", "date"], ["advance", "Záloha (Kč/měsíc)", "number"],
+  ["start", "Plynoměr na začátku (m³)", "number"], ["reading_date", "Datum posledního odečtu", "date"],
+  ["reading", "Odečet (m³)", "number"]];
+
+// Rows of the table of months: [month, m³, kWh, Kč for the gas, Kč with the standing charges]. `counted` are m³ by month.
+export function gasMonths(counted, { periods, kwh_per_m3 }) {
+  return Object.keys(counted).sort().reverse().map((month) => {
+    const row = [...periods].reverse().find((item) => item.from <= month + "-15") ?? periods[0];
+    const vat = row && 1 + row.vat / 100, kwh = counted[month] * kwh_per_m3;
+    const energy = row ? kwh * (row.supply + row.dist + row.other) / 1000 * vat : null;
+    return [month, counted[month], kwh, energy, row ? energy + (row.supply_month + row.dist_month) * vat : null];
+  });
+}
+
 class SmartEnergyGasPrices extends HeatingPart {
   connectedCallback() {
     if (this.built) return;
     this.built = true;
-    this.innerHTML = `<style>smart-energy-gas-prices { display:block; margin-top:16px; } smart-energy-gas-prices[hidden] { display:none; }</style>
+    this.innerHTML = `<style>smart-energy-gas-prices { display:block; margin-top:16px; } smart-energy-gas-prices[hidden] { display:none; }
+        smart-energy-gas-prices table { font-size:13px; font-variant-numeric:tabular-nums; }
+        smart-energy-gas-prices th, smart-energy-gas-prices td { padding:4px 10px 4px 0; white-space:nowrap; }</style>
       <section class="price-part heat-gas" style="--part:#4fa8ff" aria-labelledby="price-gas" hidden>
       <h3 id="price-gas"><ha-icon icon="mdi:fire"></ha-icon>Plyn</h3>
       <p class="price-now heat-gas-now"></p><p class="hint heat-gas-note"></p>
@@ -1087,6 +1104,24 @@ class SmartEnergyGasPrices extends HeatingPart {
         <div class="buttons"><button type="button" class="action gas-add">Nový ceník (změna cen)</button>
           <button type="button" class="action gas-remove">Smazat tento ceník</button></div>
       </details>
+      <details class="fold"><summary>Vyúčtování a zálohy</summary>
+        <p class="hint">Opiš z faktury začátek období, stav plynoměru a zálohu. Dokud nezadáš odečet, HEM bere, co plynoměr ukazuje teď.</p>
+        <div class="form-grid">${GAS_BILL.map(([key, label, type]) =>
+          `<label class="form-row"><span>${label}</span> <input type="${type}" min="0" step="any" data-gas-bill="${key}"></label>`).join("")}
+        </div>
+        <p class="gas-billing"></p>
+      </details>
+      <details class="fold"><summary>Spotřeba po měsících</summary>
+        <div class="table-wrap"><table><thead><tr><th>Měsíc</th><th>Plyn</th><th>Energie</th><th>Za plyn</th>
+          <th>Za plyn a stálé platby</th></tr></thead><tbody class="gas-months"></tbody></table></div>
+        <p class="hint gas-months-note"></p>
+      </details>
+      <details class="fold"><summary>Energie Home Assistantu</summary>
+        <p class="hint">HEM dá Energii svoji cenu plynu za m³. Když tady cenu změníš, Energie ji převezme sama.</p>
+        <p class="gas-energy"></p>
+        <div class="buttons"><button type="button" class="action primary gas-apply">Propsat do Energie</button>
+          <a class="action gas-open" href="/energy">Otevřít Energii</a></div>
+      </details>
       <p class="message heat-message" role="status"></p>
       </section>`;
     this.own((input) => this.changed(input));
@@ -1099,11 +1134,102 @@ class SmartEnergyGasPrices extends HeatingPart {
       this.selected = from;
       this.save((settings) => settings.gas.periods.push({ ...(last ?? this.blank(from)), from }));
     });
+    this.find(".gas-apply").addEventListener("click", () => this.applyEnergy());
+    this.find(".gas-open").addEventListener("click", openEnergy);
     this.find(".gas-remove").addEventListener("click", () => {
       const from = this.selected;
       if (!confirm("Smazat ceník plynu od " + czechDate(from) + "?")) return;
       this.save((settings) => { settings.gas.periods = settings.gas.periods.filter((row) => row.from !== from); });
     });
+  }
+
+  async open(hass, call) {
+    await super.open(hass, call);
+    if (this.state) await this.loadEnergy().catch((err) => this.report(err.message || "Energii se nepodařilo načíst.", true));
+  }
+
+  async loadEnergy() {
+    this.sources = await readSources(this.hass);
+    const row = gasSource(this.sources, this.state.energy.meter);
+    this.meterMonths = await this.readMonths(row?.stat_energy_from ?? this.state.energy.meter).catch(() => ({}));
+    this.today = row ? await energyToday(this.hass, [["plyn", row.stat_energy_from, this.meterUnit(row)]]).catch(() => "") : "";
+    this.show();
+  }
+
+  // m³ by month out of the statistics Home Assistant keeps for the meter, a year back.
+  async readMonths(meter) {
+    if (!meter) return {};
+    const start = new Date();
+    start.setFullYear(start.getFullYear() - 1, start.getMonth() + 1, 1);
+    start.setHours(0, 0, 0, 0);
+    const rows = await this.hass.callWS({ type:"recorder/statistics_during_period", start_time:start.toISOString(),
+      statistic_ids:[meter], period:"month", types:["change"], units:{ volume:"m³", energy:"kWh" } });
+    const factor = /Wh$/.test(this.meterUnit({ stat_energy_from:meter })) ? 1 / this.state.settings.gas.kwh_per_m3 : 1;
+    // The middle of the first day names the month in any time zone.
+    return Object.fromEntries((rows[meter] ?? []).filter((row) => known(row.change))
+      .map((row) => [new Date(new Date(row.start).getTime() + 43200000).toISOString().slice(0, 7), row.change * factor]));
+  }
+
+  showBilling() {
+    const bill = this.state.gas_billing;
+    this.find(".gas-billing").textContent = !bill
+      ? "Po doplnění začátku období a stavu plynoměru tu bude spotřeba, cena a přeplatek nebo nedoplatek."
+      : `Za ${bill.days} dní${bill.live ? " do dneška" : ""}: ${number(bill.m3)} m³, ${number(bill.kwh, 0)} kWh. Plyn ${number(bill.energy, 0)} Kč, stálé platby ${number(bill.fixed, 0)} Kč, celkem ${number(bill.total, 0)} Kč. `
+        + `Zálohy za stejnou dobu ${number(bill.advances, 0)} Kč, ${bill.balance >= 0 ? "přeplatek" : "nedoplatek"} ${number(Math.abs(bill.balance), 0)} Kč.`;
+  }
+
+  showMonths() {
+    const { settings, months } = this.state;
+    const own = Object.fromEntries(months.filter((row) => known(row.gas_kwh)).map((row) => [row.month, row.gas_kwh / settings.gas.kwh_per_m3]));
+    const rows = gasMonths({ ...own, ...this.meterMonths }, settings.gas);
+    const sum = (index) => rows.reduce((total, row) => total + (row[index] ?? 0), 0);
+    const crowns = (value) => known(value) ? number(value, 0) + " Kč" : "—";
+    const cells = rows.map(([month, m3, kwh, energy, total]) => [new Date(month + "-15T12:00:00").toLocaleDateString("cs-CZ", { month:"long", year:"numeric" }),
+      number(m3) + " m³", number(kwh, 0) + " kWh", crowns(energy), crowns(total)]);
+    const priced = settings.gas.periods.length > 0;
+    if (cells.length > 1) cells.push(["Celkem", number(sum(1)) + " m³", number(sum(2), 0) + " kWh", crowns(priced ? sum(3) : null), crowns(priced ? sum(4) : null)]);
+    this.find(".gas-months").replaceChildren(...cells.map((line) => make("tr", {}, ...line.map((textContent) => make("td", { textContent })))));
+    this.find(".gas-months-note").textContent = rows.length ? "Spotřeba je z plynoměru, cena z ceníku platného v daném měsíci."
+      : "Zatím není žádná spotřeba plynu.";
+  }
+
+  meterUnit(row) {
+    return this.hass.states[row.stat_energy_from]?.attributes.unit_of_measurement ?? "m³";
+  }
+
+  showEnergy() {
+    const { price, meter } = this.state.energy, sources = this.sources;
+    const row = sources && gasSource(sources, meter), unit = row && this.meterUnit(row);
+    const done = Boolean(row && price && row.entity_energy_price === price);
+    // A price per m³ is no use for a meter that counts kWh.
+    const energy = row && /Wh$/.test(unit);
+    const several = sources && !row && sources.some((source) => source.type === "gas");
+    this.find(".gas-energy").textContent = !sources ? ""
+      : !price ? "Nejdřív vyplň Ceny podle faktury."
+      : done ? ["✓ Hotovo, Energie používá cenu z HEM.", this.today].filter(Boolean).join(" ")
+      : several ? "Energie má víc plynoměrů a žádný není ten z HEM. Cenu nastav přímo v Energii."
+      : energy ? "Plynoměr v Energii počítá v kWh, cenu za m³ mu dát nejde."
+      : !row && !meter ? "HEM ani Energie nemají plynoměr. Vyber ho v Topení a bojler → Plynoměr."
+      : row && known(row.number_energy_price) ? `Energie počítá s pevnou cenou ${money(row.number_energy_price)}/m³, cenu z HEM nepoužívá.`
+      : "Energie zatím cenu z HEM nepoužívá.";
+    this.find(".gas-apply").hidden = !sources || !price || done || Boolean(several || energy) || !row && !meter;
+  }
+
+  async applyEnergy() {
+    try {
+      // The dashboard may have changed since the page was opened, and saving replaces all its sources.
+      this.sources = await readSources(this.hass);
+      this.show();
+      if (this.find(".gas-apply").hidden) return;
+      const { energy } = this.state, row = gasSource(this.sources, energy.meter);
+      if (!confirm((row ? `Nastavit v Energii plynoměru ${row.stat_energy_from} cenu z HEM?` : `Přidat do Energie plynoměr ${energy.meter} s cenou z HEM?`)
+        + " Elektřina, solár a baterie zůstanou.")) return;
+      await this.hass.callWS({ type:"energy/save_prefs", energy_sources:gasSources(this.sources, energy) });
+      await this.loadEnergy();
+      this.report("Propsáno do Energie.");
+    } catch (err) {
+      this.report(err.message || "Zápis do Energie se nepovedl.", true);
+    }
   }
 
   blank(from) {
@@ -1117,6 +1243,13 @@ class SmartEnergyGasPrices extends HeatingPart {
       return this.show();
     }
     if (input.classList.contains("gas-kwh")) return this.save((settings) => { settings.gas.kwh_per_m3 = Number(input.value); });
+    const bill = input.dataset.gasBill;
+    if (bill) {
+      if (input.type === "date" && input.value && input.value < "2000") return;
+      return this.save((settings) => {
+        settings.gas[bill] = input.type === "date" ? input.value : input.value === "" ? (bill === "advance" ? 0 : null) : Number(input.value);
+      });
+    }
     const key = input.dataset.gas;
     if (!key || key === "from" && (!input.value || input.value < "2000")) return;
     const selected = this.selected;
@@ -1157,6 +1290,12 @@ class SmartEnergyGasPrices extends HeatingPart {
     this.drawn = this.selected;
     if (this.find(".gas-kwh") !== typing) this.find(".gas-kwh").value = kwh_per_m3;
     this.find(".gas-remove").disabled = !period;
+    this.all("[data-gas-bill]").forEach((input) => {
+      if (input !== typing) input.value = settings.gas[input.dataset.gasBill] ?? "";
+    });
+    this.showBilling();
+    this.showMonths();
+    this.showEnergy();
   }
 }
 
