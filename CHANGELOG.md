@@ -1,6 +1,6 @@
 # Změny
 
-## Připravuje se
+## 4.4.0
 
 - Baterie ve schématu stojí na výšku a údaje má vedle sebe, takže se nic nepřekrývá.
 - Karta Topení je nižší. Pod obrázkem je textem **stav kotle**, například „Pauza, kotel šetří starty hořáku“. Dnešní plyn v m³, teplo v kWh a cena jsou v dlaždicích **Kotel** a **Bojler**.
