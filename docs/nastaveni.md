@@ -91,7 +91,7 @@ Na kartě **TH zóny** může mít každá zóna vlastní termostat. Potřebuje 
    - **Chytrá hlavice** (`climate`): HEM ji přepne na ruční režim a posílá jí zadanou teplotu. Hlavice měří u horkého radiátoru víc, než je v pokoji, a HEM to vyrovnává. Povel posílá při změně aspoň o 0,5 °C a nejvýš jednou za 5 minut; změnu cíle a otevření okna hned.
    - **PWM** (`switch`, `input_boolean`): relé je v každém cyklu zapnuté tak dlouho, kolik tepla je potřeba.
    - **Binární**: relé zapne o 0,2 °C pod cílem a vypne o 0,1 °C nad ním.
-3. Vyber hlavice a nastav **Základní teplotu**. Tlačítkem **Přidat čas** přidáš jinou teplotu na část dne.
+3. Vyber hlavice a nastav **Základní teplotu**. Jinou teplotu na část dne nastavíš nahoře v **Časové ose termostatů**: klepni na úsek a změň čas, dny nebo teplotu.
 4. Zaškrtni **TH řídí kotel**, když má kotel topit i jen kvůli této zóně. Do průměru teploty doma se pak nepočítá.
 
 Hlavice pracují, jen když kotel topí, a ještě 15 minut potom. Při otevřeném okně se zavřou, mráz pod 6 °C je zase otevře. Když vypadne teploměr, řídí se chytrá hlavice vlastním čidlem a relé běží na 30 %. PRYČ sníží i teplotu TH zón. Relé musí ovládat pohon, který se otevírá pod napětím.

@@ -485,6 +485,54 @@ const weekStyles = `.heat-window { display:grid; grid-template-columns:minmax(0,
         @media (max-width:560px) { .heat-window { grid-template-columns:1fr 1fr 62px auto; } .heat-window input { padding-inline:7px; }
           .heat-window input::-webkit-calendar-picker-indicator { display:none; } .heat-days { grid-column:1/-1; } }`;
 
+// The programs as bands of a day, one under another on the same scale.
+const planStyles = `.plans { --plan-line:color-mix(in srgb,currentColor 16%,transparent); --plan-accent:var(--primary-color,#03a9f4); }
+        .plan-scale, .plan { padding-inline:16px; } .plan-scale { container-type:inline-size; height:34px; border-bottom:1px solid var(--plan-line); }
+        .plan-hours { position:relative; height:100%; } .plan-hours span { position:absolute; translate:-50% 0; display:grid; justify-items:center; font-size:11px; line-height:16px; font-variant-numeric:tabular-nums; }
+        .plan-hours span::after { content:""; width:1px; height:14px; margin-top:4px; background:color-mix(in srgb,currentColor 35%,transparent); }
+        @container (max-width:780px) { .plan-hours span:not(:nth-child(2n+1)) { display:none; } }
+        @container (max-width:390px) { .plan-hours span:not(:nth-child(4n+1)) { display:none; } }
+        .plan { position:relative; padding-block:12px; } .plan + .plan { border-top:1px solid var(--plan-line); }
+        .plan-head { display:flex; align-items:center; gap:8px 12px; margin-bottom:12px; font-size:12px; } .plan-head > b { font-weight:500; opacity:.75; overflow-wrap:anywhere; }
+        .plan-chip { padding:3px 9px; border:1px solid var(--plan-line); border-radius:12px; background:color-mix(in srgb,currentColor 7%,transparent); font-size:12px; line-height:16px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+        .plan-chip:empty { display:none; } .plan-chip i { font-style:normal; } .plan-head span:has(+ button) { margin-inline-end:auto; }
+        .plan-round { flex:none; display:grid; place-items:center; width:26px; height:26px; padding:0; border:0; border-radius:50%; color:#fff; background:var(--plan-accent); cursor:pointer; --mdc-icon-size:18px; }
+        .plan-bar { position:relative; display:flex; height:52px; } .plan[data-off] .plan-bar { opacity:.45; }
+        .plan-bar button { container-type:inline-size; flex:0 0 auto; min-width:0; height:100%; padding:0; overflow:hidden; text-align:start; color:inherit; font:inherit; cursor:pointer;
+          border:1px solid var(--plan-line); border-radius:9px; background:color-mix(in srgb,currentColor 7%,transparent); }
+        .plan-bar button[data-base] { background:color-mix(in srgb,currentColor 3%,transparent); }
+        .plan-bar button[aria-pressed=true] { border-color:var(--plan-accent); box-shadow:inset 0 0 0 1px var(--plan-accent); }
+        .plan :is(.plan-bar button, .plan-round):focus-visible { outline:2px solid var(--plan-accent); outline-offset:2px; }
+        .plan-bar .plan-chip { display:inline-block; margin-inline-start:9px; }
+        @container (max-width:58px) { .plan-bar .plan-chip { display:block; margin:0; padding:0; border:0; background:none; text-align:center; } .plan-chip i { display:none; } }
+        @container (max-width:22px) { .plan-bar .plan-chip { font-size:10px; writing-mode:vertical-rl; margin:auto; } }
+        @container (max-width:13px) { .plan-bar .plan-chip { display:none; } }
+        .plan-now { position:absolute; z-index:1; top:-14px; bottom:-8px; width:2px; translate:-50% 0; background:var(--plan-accent); pointer-events:none; }
+        .plan-edit { margin-top:14px; } .plan-edit > p { margin:10px 0 0; } .plan-edit .heat-window { margin-top:4px; }
+        .plan-day { display:flex; flex-wrap:wrap; align-items:center; gap:5px 4px; } .plan-day > span, .plan-edit h4 { font-size:12px; font-weight:400; opacity:.75; } .plan-edit h4 { margin:14px 0 0; }
+        .plan-day .action[aria-pressed=true] { background:var(--plan-accent); }`;
+
+const minutes = (text) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5));
+const clock = (value) => [Math.floor(value / 60) % 24, value % 60].map((part) => String(part).padStart(2, "0")).join(":");
+const today = () => (new Date().getDay() + 6) % 7;
+
+// The parts of one day; like in program_at of heating.py the row that began later wins and base fills the rest.
+function dayParts(rows, base, day) {
+  const spans = rows.flatMap((row, index) => [day, (day + 6) % 7].flatMap((from, before) => {
+    if (!row.days.includes(from)) return [];
+    const start = minutes(row.from) - before * 1440, length = (minutes(row.to) - minutes(row.from) + 1440) % 1440 || 1440;
+    return start + length > 0 ? [{ index, start, end:start + length, target:row.target }] : [];
+  }));
+  const edges = [...new Set([0, 1440, ...spans.flatMap(({ start, end }) => [start, end]).filter((edge) => edge > 0 && edge < 1440)])].sort((a, b) => a - b);
+  return edges.slice(0, -1).reduce((parts, from, order) => {
+    const found = spans.filter(({ start, end }) => start <= from && from < end).reduce((best, span) => !best || span.start > best.start ? span : best, null);
+    const last = parts.at(-1), row = found?.index ?? null;
+    if (last && last.row === row) last.to = edges[order + 1];
+    else parts.push({ from, to:edges[order + 1], row, target:found?.target ?? base });
+    return parts;
+  }, []);
+}
+
 // How the heads of a room are moved; the key goes to the settings.
 const HEAD_OUTPUTS = [["", "Bez hlavic"], ["valve", "Chytrá hlavice"], ["pwm", "PWM (relé v cyklech)"], ["switch", "Binární (zapnuto / vypnuto)"]];
 const HEAD_NOTES = {
@@ -555,13 +603,6 @@ class HeatingPart extends HTMLElement {
     return this.saving;
   }
 
-  // The rows of a week program; pick finds the program in the settings.
-  drawWindows(rows, pick, { min, max, step }) {
-    const typing = this.getRootNode().activeElement;
-    if (this.find(".heat-windows-list").contains(typing) && typing.matches("input")) return;
-    this.find(".heat-windows-list").replaceChildren(...this.windowRows(rows, pick, { min, max, step }));
-  }
-
   // prefix tells the rows of one room from those of another.
   windowRows(rows, pick, { min, max, step }, prefix = "") {
     return rows.map((row, index) => {
@@ -585,6 +626,93 @@ class HeatingPart extends HTMLElement {
       remove.setAttribute("aria-label", "Smazat čas");
       remove.addEventListener("click", () => this.save((settings) => { pick(settings).rows.splice(index, 1); }));
       return make("div", { className:"heat-window" }, days, input("from", "time", "Od"), input("to", "time", "Do"), input("target", "number", "Teplota °C"), remove);
+    });
+  }
+
+  // plans: [{ key, title, room, rows, base, baseName, pick, prefix, off, toggle }]; a click on a part of the day opens its editor.
+  drawPlans(host, plans) {
+    this.plans ??= new Map();
+    const typing = this.getRootNode().activeElement, busy = host.contains(typing) && typing.matches("input") && host.querySelectorAll(".plan").length === plans.length;
+    this.planRooms = Object.fromEntries(plans.map(({ key, room }) => [key, room]));
+    const redraw = () => { typing?.blur?.(); this.drawPlans(host, plans); };
+    const round = (icon, label, press) => {
+      const button = make("button", { type:"button", className:"plan-round", title:label }, make("ha-icon"));
+      button.firstChild.setAttribute("icon", icon);
+      button.setAttribute("aria-label", label);
+      button.addEventListener("click", press);
+      return button;
+    };
+    const boxes = plans.map((plan) => {
+      const { key, title, rows, base, baseName, pick, prefix } = plan;
+      const view = this.plans.get(key) ?? { open:false, day:null, part:null };
+      this.plans.set(key, view);
+      if (view.part?.row >= rows.length) view.part = null;
+      const day = view.open ? view.day ?? today() : today();
+      const parts = dayParts(rows, base, day);
+      const bar = make("div", { className:"plan-bar" }, ...parts.map((part) => {
+        const text = `${clock(part.from)}–${part.to === 1440 ? "24:00" : clock(part.to)}, ${number(part.target)} °C`;
+        const button = make("button", { type:"button", title:text }, make("span", { className:"plan-chip" }, number(part.target), make("i", { textContent:" °C" })));
+        button.style.width = (part.to - part.from) / 14.4 + "%";
+        button.toggleAttribute("data-base", part.row === null);
+        button.setAttribute("aria-label", `${title}, ${DAYS[day]} ${text}`);
+        button.setAttribute("aria-pressed", String(view.open && view.part !== null && (part.row === null ? view.part.row === null && view.part.from === part.from : view.part.row === part.row)));
+        button.addEventListener("click", () => { Object.assign(view, { open:true, day, part }); redraw(); });
+        return button;
+      }));
+      if (day === today()) bar.append(make("div", { className:"plan-now" }));
+      const chip = make("span", { className:"plan-chip" });
+      chip.dataset.planRoom = key;
+      const head = make("div", { className:"plan-head" }, make("b", { textContent:title }), chip,
+        ...plan.toggle ? [round(plan.off ? "mdi:play" : "mdi:pause", plan.off ? "Zapnout program" : "Pozastavit program", plan.toggle)] : [],
+        round(view.open ? "mdi:chevron-down" : "mdi:chevron-left", view.open ? "Zavřít úpravy" : "Upravit časy", () => { Object.assign(view, { open:!view.open, day:null, part:null }); redraw(); }));
+      const box = make("div", { className:"plan" }, head, bar);
+      box.toggleAttribute("data-off", Boolean(plan.off));
+      if (view.open) {
+        const days = make("div", { className:"heat-days plan-day" }, make("span", { textContent:"Na ose je" }), ...DAYS.map((name, index) => {
+          const button = make("button", { type:"button", className:"action", textContent:name, title:"Ukázat den" });
+          button.setAttribute("aria-pressed", String(index === day));
+          button.addEventListener("click", () => { Object.assign(view, { day:index, part:null }); redraw(); });
+          return button;
+        }));
+        const edit = make("div", { className:"plan-edit" }, days);
+        if (view.part === null) edit.append(make("p", { className:"hint", textContent:"Klikni na úsek, který chceš změnit." }));
+        else if (view.part.row !== null) edit.append(make("h4", { textContent:"Vybraný úsek: dny, od, do a teplota °C" }), this.windowRows(rows, pick, { min:5, max:28, step:.5 }, prefix)[view.part.row],
+          make("p", { className:"hint", textContent:"Když se dva úseky překrývají, platí ten, který začal později." }));
+        else {
+          const { from, to } = view.part, add = make("button", { type:"button", className:"action", textContent:`Jiná teplota ${clock(from)}–${to === 1440 ? "24:00" : clock(to)}` });
+          add.addEventListener("click", () => {
+            // On every day that has nothing at that time yet.
+            const free = DAYS.map((_name, index) => index).filter((index) => dayParts(rows, base, index).every((part) => part.row === null || part.to <= from || part.from >= to));
+            view.part = { row:rows.length };
+            this.save((settings) => {
+              const program = pick(settings);
+              if (!program.rows.length && "enabled" in program) program.enabled = true;
+              program.rows.push({ days:free, from:clock(from), to:clock(to), target:base });
+            });
+          });
+          edit.append(make("p", { className:"hint", textContent:`V této době platí ${baseName} ${number(base)} °C.` }), make("div", { className:"buttons" }, add));
+        }
+        box.append(edit);
+      }
+      return box;
+    });
+    // A field that is being typed in stays; only the bands around it change.
+    if (busy) host.querySelectorAll(".plan").forEach((box, index) => box.querySelector(".plan-bar").replaceWith(boxes[index].querySelector(".plan-bar")));
+    else host.replaceChildren(make("div", { className:"plan-scale" }, make("div", { className:"plan-hours" }, ...Array.from({ length:25 }, (_item, hour) => {
+      const label = make("span", { textContent:String(hour % 24).padStart(2, "0") + ":00" });
+      label.style.left = hour / .24 + "%";
+      return label;
+    }))), ...boxes);
+    host.classList.add("plans");
+    this.livePlans();
+  }
+
+  livePlans() {
+    const now = new Date(), left = (now.getHours() * 60 + now.getMinutes()) / 14.4 + "%";
+    this.all(".plan-now").forEach((line) => { line.style.left = left; });
+    this.all("[data-plan-room]").forEach((chip) => {
+      const value = this.planRooms?.[chip.dataset.planRoom]?.(), text = known(value) ? `Aktuální teplota: ${number(value)} °C` : "";
+      if (chip.textContent !== text) chip.textContent = text;
     });
   }
 
@@ -622,6 +750,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         .heat-sky-table label.now { border-color:#4caf7d; } .heat-sky-table input { width:100%; box-sizing:border-box; min-width:0; }
         .heat-room > summary small { margin-inline-start:auto; padding-inline:10px; font-weight:400; color:var(--secondary-text-color); text-align:end; }
         ${weekStyles}
+        ${planStyles}
+        .heat-plans-box { margin-top:16px; padding:12px 0 0; border:1px solid var(--energy-line); border-radius:10px; overflow:hidden; } .heat-plans-box[hidden] { display:none; } .heat-plans-box h3 { margin:0 16px 10px; font-size:15px; }
         .heat-room-heat { margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; } .heat-room-heat h3 { margin:0 0 4px; font-size:14px; }
         .heat-room-heat[data-off] > :not(h3, .heat-room-output) { display:none; } .heat-room-now { font-weight:650; } .heat-room-now:empty { display:none; }
         .heat-house-windows { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; }
@@ -672,6 +802,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         <div class="heat-rooms">
           <p class="hint">TH zóna je teploměr s vlhkoměrem, k němu okno a hlavice na radiátorech. Vyplnit stačí jen to, co máš. Ze zón se zaškrtnutým <b>TH řídí kotel</b> počítá HEM průměrnou teplotu doma; tu, kde je otevřené okno, vynechá. Zóna s hlavicemi nebo vlastním termostatem má svůj cíl a kotel topí, i když teplo potřebuje jen ona.</p>
           <p class="hint heat-rooms-now"></p>
+          <section class="heat-plans-box" hidden><h3>Časová osa termostatů</h3><div class="heat-plans"></div></section>
           <div class="heat-room-list"></div>
           <div class="buttons"><button type="button" class="action heat-room-add">Přidat TH zónu</button></div>
           <div class="heat-house-windows" role="status"><ha-icon></ha-icon><b>Okna celého domu</b><span></span></div>
@@ -760,7 +891,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     if (row) {
       const [zone, index, key] = row.split("/").flatMap((part) => part.split(":"));
       if (input.value === "") return this.show();
-      return this.save((settings) => { settings.control.zones[zone].program.rows[index][key] = key === "target" ? Number(input.value) : input.value.slice(0, 5); });
+      return this.save(({ control }) => { (zone === "home" ? control : control.zones[zone]).program.rows[index][key] = key === "target" ? Number(input.value) : input.value.slice(0, 5); });
     }
     const amount = input.dataset.number;
     if (input.classList.contains("heat-pulse")) return Number(input.value) > 0 ? this.save((settings) => { settings.gas.pulse_m3 = Number(input.value); }) : this.show();
@@ -993,13 +1124,6 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       this.entityRow({ label:id || !order ? `Hlavice ${order + 1}` : "Další hlavice", id, fits:fits(id), clear:id && "Odebrat", choose:(entity) => this.save((settings) => {
         settings.control.zones[index].heads.splice(order, id ? 1 : 0, ...entity ? [entity] : []);
       }) }));
-    const { rows } = zone.program;
-    const add = make("button", { type:"button", className:"action", textContent:"Přidat čas" });
-    add.addEventListener("click", () => this.save((settings) => {
-      const own = settings.control.zones[index];
-      own.program.rows.push(own.program.rows.length ? { ...own.program.rows.at(-1), from:own.program.rows.at(-1).to, to:"23:00" === own.program.rows.at(-1).to ? "05:00" : "23:00" }
-        : { days:[0, 1, 2, 3, 4, 5, 6], from:"06:00", to:"21:00", target:own.target });
-    }));
     const now = make("p", { className:"heat-room-now", textContent:this.roomNow(zone.id) });
     now.dataset.zone = zone.id;
     const box = make("div", { className:"heat-room-heat" }, make("h3", { textContent:"Termostat a hlavice" }),
@@ -1008,9 +1132,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       make("p", { className:"hint", textContent:HEAD_NOTES[zone.output] ?? "" }),
       make("div", { className:"form-grid" }, line("Základní teplota (°C)", amount("target", 5, 28, .5)),
         ...zone.output === "pwm" ? [line("Délka cyklu PWM (min)", amount("period", 10, 60, 1))] : []),
-      make("div", {}, ...this.windowRows(rows, (settings) => settings.control.zones[index].program, { min:5, max:28, step:.5 }, index + "/")),
-      make("div", { className:"buttons" }, add),
-      make("p", { className:"hint", textContent:rows.length ? "Mimo tyto časy platí základní teplota." : "Přidej čas, kdy má být jiná teplota." }),
+      make("p", { className:"hint", textContent:"Jinou teplotu na část dne nastavíš nahoře v Časové ose termostatů, jinak platí základní." }),
       ...!zone.temperature.startsWith("sensor.") ? [make("p", { className:"hint", textContent:"TH zóna potřebuje samostatný teploměr, teplota z hlavice nestačí." })] : []);
     box.toggleAttribute("data-off", !zone.output);
     return box;
@@ -1064,7 +1186,15 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     this.find(".heat-rooms-now").textContent = !zones.length ? "" : driving.length ? `Teplotu doma počítá HEM ze zón: ${driving.map((zone) => title(zone, zones.indexOf(zone))).join(", ")}.`
       : control.room ? `Teplotu doma určuje ${name(control.room)}. Zaškrtni TH řídí kotel u zón, ze kterých se má počítat průměr.` : "";
     // A field that is being filled in must not be replaced under the hand.
+    const told = () => this.hass.states["sensor.smart_energy_heating"]?.attributes;
+    const plans = [...control.enabled ? [{ key:"home", title:"Dům", room:() => told()?.control?.room, rows:control.program.rows, base:control.sleep, baseName:"NOC",
+      pick:(settings) => settings.control.program, prefix:"home/", off:!control.program.enabled, toggle:() => this.save((settings) => { settings.control.program.enabled = !control.program.enabled; }) }] : [],
+    ...zones.flatMap((zone, index) => zone.output ? [{ key:zone.id, title:title(zone, index), room:() => reading(zone.temperature), rows:zone.program.rows, base:zone.target, baseName:"základní teplota",
+      pick:(settings) => settings.control.zones[index].program, prefix:index + "/" }] : [])];
+    this.find(".heat-plans-box").hidden = !plans.length;
+    this.drawPlans(this.find(".heat-plans"), plans);
     this.liveRooms = () => {
+      this.livePlans();
       this.all(".heat-room-now").forEach((line) => { line.textContent = this.roomNow(line.dataset.zone); });
       this.showWindows();
     };
@@ -1733,7 +1863,8 @@ class SmartEnergyHeatingProgram extends HeatingPart {
         .heat-degrees { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; } .heat-degrees label { display:grid; gap:4px; font-size:12px; color:#b8cbdc; }
         .heat-degrees input { width:100%; box-sizing:border-box; min-width:0; }
         ${weekStyles}
-        .heat-week { display:flex; align-items:center; gap:10px; } .heat-week input { width:20px; height:20px; }
+        ${planStyles}
+        .heat-plan .plan, .heat-plan .plan-scale { padding-inline:14px; } .heat-week { display:flex; align-items:center; gap:10px; } .heat-week input { width:20px; height:20px; }
       </style>
       <div class="heat-part heat-off" hidden><h3>Termostat</h3>
         <p class="hint">Regulace topení je vypnutá, proto tu chybí nastavení teploty. Po zapnutí HEM řídí kotel podle teploty doma a počasí.</p>
@@ -1747,17 +1878,11 @@ class SmartEnergyHeatingProgram extends HeatingPart {
           `<label>${name} (°C)<input type="number" min="5" max="28" step="0.5" data-preset="${key}"></label>`).join("")}</div></div>
         <div class="heat-part"><h3>Časový program</h3>
           <label class="heat-week"><input type="checkbox" data-week> Topit podle programu</label>
-          <div class="heat-windows-list"></div>
-          <div class="buttons"><button type="button" class="action heat-window-add">Přidat čas</button></div>
+          <div class="heat-plans"></div>
           <p class="hint heat-week-note"></p></div></details>
       </div><p class="message heat-message" role="status"></p>`;
     this.own((input) => this.changed(input));
     this.find(".heat-enable").addEventListener("click", () => this.save(({ control }) => { control.enabled = true; }));
-    this.find(".heat-window-add").addEventListener("click", () => this.save(({ control }) => {
-      const rows = control.program.rows;
-      if (!rows.length) control.program.enabled = true;
-      rows.push(rows.length ? { ...rows.at(-1), days:[5, 6] } : { days:[0, 1, 2, 3, 4], from:"06:00", to:"22:00", target:control.home });
-    }));
   }
 
   changed(input) {
@@ -1783,6 +1908,7 @@ class SmartEnergyHeatingProgram extends HeatingPart {
     this.find(".heat-off").hidden = control?.enabled === true;
     this.find(".heat-on").hidden = !control?.enabled;
     if (!control?.enabled) return;
+    this.livePlans();
     const key = JSON.stringify([control.on, control.target, control.room, control.presets, control.program, control.text]);
     if (key === this.drawn) return;
     this.drawn = key;
@@ -1815,8 +1941,9 @@ class SmartEnergyHeatingProgram extends HeatingPart {
     this.all("[data-preset]").forEach((input) => { if (input !== typing) input.value = control[input.dataset.preset]; });
     this.find("[data-week]").checked = enabled;
     this.find(".heat-week-note").textContent = rows.length ? `Mimo tyto časy platí NOC (${number(control.sleep)} °C). Ruční změna vydrží do další změny programu, PRYČ a OFF do odvolání.`
-      : "Přidej čas, kdy má být teplo. Mimo něj platí NOC.";
-    this.drawWindows(rows, ({ control:own }) => own.program, { min:5, max:28, step:.5 });
+      : "Klikni na osu a nastav čas, kdy má být teplo. Jinak platí NOC.";
+    this.drawPlans(this.find(".heat-plans"), [{ key:"home", title:"Dům", room:() => this.data?.control?.room, rows, base:control.sleep, baseName:"NOC",
+      pick:(settings) => settings.control.program, prefix:"", off:!enabled }]);
   }
 }
 
