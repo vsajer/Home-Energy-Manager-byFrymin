@@ -1,9 +1,9 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=4.4.2";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=4.4.3";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=4.4.2";
-import "./prices.js?v=4.4.2";
-import { entityMatches, heatsTank } from "./heating.js?v=4.4.2";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=4.4.3";
+import "./prices.js?v=4.4.3";
+import { entityMatches, heatsTank } from "./heating.js?v=4.4.3";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -146,7 +146,7 @@ const layout = `
       border:1px solid var(--energy-accent); border-radius:18px; cursor:pointer; }
     /* The day stands above its switch, so seven of them cannot be mistaken for each other. */
     .day-row { display:flex; flex-direction:column; align-items:center; gap:2px; }
-    .device-rules.absent, .water-fold.absent, .water-coil.absent, .water-switch.absent { display:none; }
+    .device-rules.absent, .water-fold.absent, .water-coil.absent, .water-rules.absent, .water-main.absent, .water-switch.absent { display:none; }
     .device-switches + .outlet-heading { margin-top:10px; }
     /* The rule cards fold away like the other settings groups. */
     .device-rules:is([data-device], [data-fold]) { border:0; padding:0; margin:0; }
@@ -198,7 +198,7 @@ const layout = `
     .sentence-rule { border:1px solid var(--energy-line); border-radius:10px; padding:10px; margin:8px 0; }
     .sentence-rule summary { cursor:pointer; line-height:1.45; }
     .sentence-rule[open] summary { font-weight:700; margin-bottom:8px; }
-    .sentence-rule.paused { border-style:dashed; }
+    .sentence-rule.paused { border-style:dashed; } .sentence-rule[data-active] { border-color:var(--energy-accent); }
     .sentence-rule.paused summary { opacity:.45; }
     .sentence-line, .sentence-chip { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
     .sentence-line { margin:6px 0; }
@@ -567,20 +567,20 @@ const layout = `
       <smart-energy-heating-settings data-settings-view="topeni"></smart-energy-heating-settings>
       <details class="fold water-fold" data-settings-view="topeni"><summary>Teplá voda</summary>
         <div class="water-switch"></div>
-        <div class="water-coil">
+        <div class="water-rules">
         <div class="device-rules" data-fold>
           <div class="device-rules" data-device="boiler"></div>
           <details class="settings-group"><summary>Pravidla ohřevu</summary>
+          <div class="appliance-sentences water-sentences"></div>
+          <p class="hint water-price"></p>
           <div class="fixed-rules boiler-rules">
-            <details data-rule="solar"><summary><strong>SOLAR</strong> <span></span></summary><div></div></details>
-            <details data-rule="night"><summary><strong>NT</strong> <span></span></summary><div></div></details>
-            <details data-rule="main" hidden><summary><strong>KOTEL</strong> <span></span></summary><div></div></details>
             <details data-rule="guard"><summary><strong>EPS</strong> <span></span></summary><div></div></details>
           </div>
           </details>
         </div></div>
-        <smart-energy-heating-tank hidden></smart-energy-heating-tank>
         <div class="water-coil water-groups"></div>
+        <details class="settings-group water-main"><summary>Kotel</summary>
+        <smart-energy-heating-tank hidden></smart-energy-heating-tank></details>
       </details>
       <details class="fold mode-setting" data-settings-view="solar">
           <summary>Nastavení systému</summary>
@@ -795,7 +795,7 @@ const groupRoles = {
   "Wallbox": ["ev_status", "ev_power", "current", "session", "wallbox_source", "ev_energy_today", "grid_current_l2", "grid_current_l3"],
   "Vozidlo": ["connected", "ev_soc", "ev_target_soc", "ev_range"],
   "Předehřev": ["vehicle_climate"],
-  "Bojler": ["boiler", "boiler_power", "boiler_energy_today"],
+  "Spirála": ["boiler", "boiler_power", "boiler_energy_today"],
   "Ochrana podle teploty měniče": ["inverter_temperature"],
 };
 
@@ -822,17 +822,17 @@ const chargingLines = {
   on: [["Když", "zapneš ON; bez slunce hned ze sítě i ve vysokém tarifu"], pace("ev_manual_max_a", "ev_manual_step_s")],
 };
 const boilerLines = {
-  solar: [["Když", "přebytek FVE po odečtení rezervy pokryje bojler s příkonem", "boiler_w", "W"],
-    ["Pak", "nech termostat ohřívat"]],
-  night: [["Když", "je nízký tarif"], ["Pak", "nech termostat ohřívat"]],
   guard: [["Když", "odběr z měniče překročí", "boiler_limit_w", "W"], ["Pak", "bojler vypni"],
     ["Zpět", "po přetížení až odběr klesne pod", "boiler_resume_w", "W"],
     ["a", "po každém vypnutí počkej na stabilní stav", "boiler_resume_s", "s"]],
 };
 
+// The words of the water rules; the name of the main source depends on the setup.
+const waterVerbs = (pump) => ({ on: "Ohřívej", off: "Neohřívej", sources: { solar: "spirálou ze SOLARU", low: "spirálou v NT", solar_low: "spirálou ze SOLARU nebo v NT",
+  any: "spirálou kdykoli", main: pump ? "čerpadlem" : "kotlem" } });
+const waterSources = (pump) => ({ solar: "SOLAR (spirála)", low: "NT (spirála)", solar_low: "SOLAR nebo NT (spirála)", any: "spirála kdykoli, i ze sítě", main: pump ? "TČ" : "KOTEL" });
+
 function boilerSentence(rule, value) {
-  if (rule === "night") return "Ohřívej v nízkém tarifu, teplotu drží termostat.";
-  if (rule === "solar") return "Ohřívej, když přebytek FVE pokryje " + value("boiler_w") + " W, teplotu drží termostat.";
   return "Vypni bojler, když odběr z měniče překročí " + value("boiler_limit_w") + " W, a po přetížení ho zapni, až klesne pod "
     + value("boiler_resume_w") + " W a vydrží " + value("boiler_resume_s") + " s.";
 }
@@ -953,8 +953,8 @@ const settingGroups = [
     ev_notify_preheat: "Začátek a konec předehřevu", ev_notify_protection: "Porucha nebo omezení měniče",
     ev_notify_actions: "Tlačítka pro volbu režimu při připojení",
   }, "wallbox"],
-  ["Bojler", {
-    boiler_w: "Orientační příkon bojleru (W)",
+  ["Spirála", {
+    boiler_w: "Orientační příkon spirály (W), SOLAR čeká na takový přebytek",
     boiler_indicator_w: "Ikona · rozsvícení od (W)",
     boiler_indicator_hold_s: "Ikona · dosvit (s)",
   }, "topeni"],
@@ -1062,7 +1062,7 @@ function auditValue(key, value, device) {
   if (key === "device") return auditDevices[value] ?? value;
   if (typeof value === "boolean") return value ? "Ano" : "Ne";
   if (key === "sentences") {
-    const verbs = device === "boiler" ? { on: "Ohřívej", off: "Neohřívej" }
+    const verbs = device === "boiler" ? waterVerbs()
       : device ? { on: "Nabíjej", off: "Nenabíjej" } : { on: "Zapni", off: "Vypni" };
     return value.length ? value.map((rule, index) => describeRule(rule, index, verbs)).join(" ") : "bez pravidel";
   }
@@ -1346,6 +1346,7 @@ class SmartEnergyPanel extends HTMLElement {
     this.applianceEditor = new ApplianceEditor(this.form,
       () => this.currentHass?.states ?? {}, () => this.selectedOutlet?.entity ?? this.controls.entity.value,
       () => Boolean(this.entities.boiler && this.entities.boiler === (this.selectedOutlet?.entity ?? this.controls.entity.value)));
+    this.applianceEditor.getRooms = () => { rememberRooms(this.heatingNow?.rooms); return this.heatingNow?.rooms ?? []; };
     this.applianceEditor.haChoices = () => this.applianceNames();
     this.modeSelect = this.compactModes(root.querySelector(".outlet-enable"));
     this.form.addEventListener("change", () => this.updateFormHead());
@@ -1774,16 +1775,16 @@ class SmartEnergyPanel extends HTMLElement {
       gridCharge.dataset.moved = "true";
       for (const type of ["input", "change"]) gridCharge.addEventListener(type, (event) => event.stopPropagation());
     }
-    this.tuningFields.replaceChildren(...sections.filter((group) => !["Nabíjení", "Ochrana EPS", "Bojler", "Statistika bojleru"].includes(group.dataset.title)));
+    this.tuningFields.replaceChildren(...sections.filter((group) => !["Nabíjení", "Ochrana EPS", "Spirála", "Statistika bojleru"].includes(group.dataset.title)));
     // The electric boiler belongs to the hot water. Out of the form its fields still save with it.
-    water.replaceChildren(...sections.filter((group) => ["Bojler", "Statistika bojleru"].includes(group.dataset.title)));
+    water.replaceChildren(...sections.filter((group) => ["Spirála", "Statistika bojleru"].includes(group.dataset.title)));
     water.querySelectorAll("input, select").forEach((input) => { input.setAttribute("form", "tuning-form"); });
     water.onchange = () => this.queueControlsSave(200);
     sections.find((group) => group.dataset.title === "Domácí baterie").after(gridCharge);
     const section = (title) => sections.find((group) => group.dataset.title === title);
     this.arrangeRules(this.shadowRoot.querySelector(".fixed-rules:not(.boiler-rules)"), [section("Nabíjení")],
       chargingLines, chargingSentence);
-    this.arrangeRules(this.shadowRoot.querySelector(".boiler-rules"), [section("Bojler"), section("Ochrana EPS")],
+    this.arrangeRules(this.shadowRoot.querySelector(".boiler-rules"), [section("Ochrana EPS")],
       boilerLines, boilerSentence);
     this.drawDevices(values);
     this.inputSignature = null;
@@ -1942,6 +1943,16 @@ class SmartEnergyPanel extends HTMLElement {
   showWater() {
     const fold = this.shadowRoot.querySelector(".water-fold"), electric = this.controlSnapshot?.has_boiler !== false;
     fold.querySelectorAll(".water-coil").forEach((part) => part.classList.toggle("absent", !electric));
+    const shared = this.heatingNow?.enabled === true && this.heatingNow.water === "tank";
+    fold.querySelector(".water-rules").classList.toggle("absent", !electric && !shared);
+    fold.querySelector(".water-main").classList.toggle("absent", fold.querySelector("smart-energy-heating-tank").hidden);
+    fold.querySelectorAll('[data-device="boiler"] .appliance-switch button:not([data-value="main"])').forEach((button) => { button.hidden = !electric; });
+    fold.querySelector(".boiler-rules").hidden = !electric;
+    const { heat_price_nt:heat, coil_price_nt:coil, source } = this.heatingNow ?? {};
+    const from = source === "pump" ? "čerpadla" : "kotle";
+    const kc = (value) => value.toLocaleString("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    fold.querySelector(".water-price").textContent = electric && shared && Number.isFinite(heat) && Number.isFinite(coil)
+      ? `V nízkém tarifu stojí teplo z ${from} ${kc(heat)} Kč, spirálou ${kc(coil)} Kč za kWh. Podle ceny vybere podmínka „vodu teď levněji ohřívá“.` : "";
     const heating = this.shadowRoot.querySelector("smart-energy-heating-settings").state?.settings ?? this.heatingNow;
     const agreed = heating?.enabled !== true || heating.coil === electric;
     fold.querySelector(".water-switch").classList.toggle("absent", agreed);
@@ -2145,19 +2156,14 @@ class SmartEnergyPanel extends HTMLElement {
     }
     for (const box of root.querySelectorAll(".detail-rules[data-rules]")) {
       const device = box.dataset.rules;
-      // The charger and the boiler have the fixed SOLAR and NT rules; sentences stored for them are ignored.
-      const rules = device !== "battery" ? [] : this.detailRules?.[device]?.sentences ?? [];
+      // The charger has the fixed SOLAR and NT rules; sentences stored for it are ignored.
+      const rules = device === "ev" ? [] : this.detailRules?.[device]?.sentences ?? [];
       const winner = device === "battery" ? ev.battery_charge?.rule_index : device === "ev" ? ev.rule_index : boiler.rule_index;
-      const verbs = device === "boiler" ? { on: "Ohřívej", off: "Neohřívej" } : { on: "Nabíjej", off: "Nenabíjej" };
-      const lines = rules.map((rule, index) => [describeRule(rule, index, verbs), winner === index]);
+      const verbs = device === "boiler" ? waterVerbs(this.heatingNow?.source === "pump") : { on: "Nabíjej", off: "Nenabíjej" };
+      const lines = rules.map((rule, index) => [describeRule(rule, index, verbs), device === "boiler" ? boiler.rules_active?.includes(index) === true : winner === index]);
       if (device === "ev") {
         const lit = (key) => !ev.ev_override && ev.modes?.control_ev !== false && ev[key] === true;
         lines.unshift(["SOLAR: nabíjí z přebytku FVE.", lit("solar_enabled")], ["NT: nabíjí v nízkém tarifu.", lit("night_enabled")]);
-      }
-      if (device === "boiler") {
-        const pressed = boilerPressed(ev);
-        lines.push(["SOLAR: ohřívá z přebytku FVE.", pressed.solar], ["NT: ohřívá v nízkém tarifu.", pressed.night],
-          ...ev.boiler_main_name ? [[ev.boiler_main_name + ": ohřívá podle pravidel pro teplou vodu.", pressed.main]] : []);
       }
       if (!lines.length) lines.push([this.detailRules ? "Zatím bez pravidel. Přidáš je v Nastavení." : "Načítám pravidla…", false]);
       const signature = JSON.stringify(lines);
@@ -3107,8 +3113,18 @@ class SmartEnergyPanel extends HTMLElement {
     const battery = device === "battery";
     const shared = published.ev ?? {};
     const values = device === "boiler" ? { ...published.boiler, boiler_solar: shared.boiler_solar,
-      boiler_night: shared.boiler_night, boiler_main: shared.boiler_main, boiler_main_name: shared.boiler_main_name, modes: shared.modes } : published[battery ? "ev" : device] ?? {};
+      boiler_night: shared.boiler_night, boiler_main: shared.boiler_main, boiler_main_name: shared.boiler_main_name, boiler_rules: shared.boiler_rules, modes: shared.modes } : published[battery ? "ev" : device] ?? {};
     card.values = values;
+    rememberRooms(this.heatingNow?.rooms);
+    if (device === "boiler") {
+      // A button on the overview, or somebody else, has changed the rules since they were read.
+      const lit = JSON.stringify([values.boiler_solar, values.boiler_night, values.boiler_main, shared.boiler_override]);
+      if (card.lit !== undefined && card.lit !== lit) card.reload();
+      card.lit = lit;
+      for (const [index, item] of [...this.shadowRoot.querySelectorAll(".water-sentences > .sentence-rule")].entries()) {
+        item.toggleAttribute("data-active", values.rules_active?.includes(index) === true);
+      }
+    }
     const power = battery ? values.battery_power_w : device === "ev" ? values.ev_w : values.boiler_w;
     const info = battery
       ? Number.isFinite(values.battery_soc) ? "Baterie " + Math.round(values.battery_soc) + " %" : ""
@@ -3156,16 +3172,19 @@ class SmartEnergyPanel extends HTMLElement {
     if (!battery) {
       title.className = "device-title";
       // The fixed rules of the car and the boiler stand in their own fold below.
-      this.previewRules(head, title, () => [...root.parentElement.querySelectorAll(".fixed-rules [data-rule]:not([hidden])")].map((rule) =>
+      this.previewRules(head, title, () => device === "boiler" ? card.model.sentences.map((rule, index) =>
+        [describeRule(rule, index, card.verbs), card.values?.rules_active?.includes(index) === true]) : [...root.parentElement.querySelectorAll(".fixed-rules [data-rule]:not([hidden])")].map((rule) =>
         [rule.querySelector("summary strong").textContent + ": " + rule.querySelector("summary span").textContent,
           rule.hasAttribute("data-active")]));
     }
-    const box = element("div", "appliance-sentences");
+    const water = device === "boiler";
+    const box = water ? this.shadowRoot.querySelector(".water-sentences").cloneNode(false) : element("div", "appliance-sentences");
     const message = element("p", "message");
     message.setAttribute("role", "status");
-    // The car and the boiler have only their switches: the rules are fixed.
+    // The car has only its switches, the rules are fixed. The rules of the water have a fold of their own below.
     if (!battery) {
       root.replaceChildren(head, message);
+      if (water) this.shadowRoot.querySelector(".water-sentences").replaceWith(box);
     } else {
       const fold = element("details", "settings-group");
       fold.open = root.querySelector("details.settings-group")?.open ?? false;
@@ -3177,7 +3196,7 @@ class SmartEnergyPanel extends HTMLElement {
           [describeRule(rule, index, card.verbs), index === card.values?.battery_charge?.rule_index])
         : [["Bez pravidla HEM baterii ze sítě nenabíjí.", false]]);
     }
-    card.verbs = ev || battery ? { on: "Nabíjej", off: "Nenabíjej" } : { on: "Ohřívej", off: "Neohřívej" };
+    card.verbs = water ? waterVerbs(this.heatingNow?.source === "pump") : { on: "Nabíjej", off: "Nenabíjej" };
     card.model = { sentences: structuredClone(saved.sentences ?? []), rules: [] };
     card.override = saved.override ?? null;
     const snapshot = () => JSON.stringify({ sentences: card.model.sentences, override: card.override });
@@ -3207,6 +3226,22 @@ class SmartEnergyPanel extends HTMLElement {
         message.classList.add("error");
       }
     };
+    let editor;
+    // The buttons change the rules on the server, so what is on the screen is read again.
+    card.reload = async () => {
+      clearTimeout(timer);
+      if (snapshot() !== stored) await save();
+      try {
+        const saved = (await this.callSettings("smart_energy/device_rules")).rules[device] ?? {};
+        const next = JSON.stringify({ sentences: saved.sentences ?? [], override: saved.override ?? null });
+        if (next === stored || box.contains(this.shadowRoot.activeElement)) return;
+        card.model.sentences = structuredClone(saved.sentences ?? []);
+        card.override = saved.override ?? null;
+        stored = snapshot();
+        editor?.load(card.model);
+        press();
+      } catch { /* The next change of a button reads them again. */ }
+    };
     const later = () => {
       clearTimeout(timer);
       timer = setTimeout(save, 700);
@@ -3223,6 +3258,7 @@ class SmartEnergyPanel extends HTMLElement {
           try {
             await this.callSettings("smart_energy/ev_modes", { device, main: boiler_main });
             card.values = { ...card.values, boiler_main };
+            await card.reload();
             this.refreshTank();
             message.textContent = "Uloženo.";
             message.classList.remove("error");
@@ -3235,7 +3271,8 @@ class SmartEnergyPanel extends HTMLElement {
           try {
             await this.callSettings("smart_energy/ev_modes", { device, [value]: enabled });
             card.override = null;
-            stored = snapshot();
+            if (water) await card.reload();
+            else stored = snapshot();
             card.values = { ...card.values, [ev ? value + "_enabled" : "boiler_" + value]: enabled,
               modes: { ...card.values?.modes, ["control_" + device]: true } };
             message.textContent = "Uloženo.";
@@ -3250,27 +3287,36 @@ class SmartEnergyPanel extends HTMLElement {
           if (value === "off" && !lit && card.override === "off") stored = "";
           card.override = value === "auto" || !battery && lit ? null : value;
           if (value === "off" && card.values) card.values = { ...card.values, boiler_main: false };
-          save();
+          await save();
+          if (water) await card.reload();
         }
         press();
       });
       control.append(choice);
     }
-    if (!battery) {
+    if (ev) {
       press();
       card.loading = false;
       return;
     }
+    const pump = this.heatingNow?.source === "pump", electric = this.controlSnapshot?.has_boiler !== false;
+    const shared = this.heatingNow?.enabled === true && this.heatingNow.water === "tank";
     for (const type of ["input", "change", "click"]) box.addEventListener(type, later);
-    const editor = new SentenceEditor(box, () => Object.keys(this.currentHass?.states ?? {}).sort(),
+    editor = new SentenceEditor(box, () => Object.keys(this.currentHass?.states ?? {}).sort(),
       () => ({ all: outputTargets(this.currentHass), preferred: this.phone ?? "" }),
       { verbs: card.verbs,
-        sources: battery ? ["low", "high", "any"] : undefined,
+        sources: battery ? ["low", "high", "any"] : [...electric ? ["solar", "low", "solar_low", "any"] : [], ...shared ? ["main"] : []],
+        labels: water ? waterSources(pump) : undefined,
         // A bare relay has no water temperature and no modes to choose.
         start: () => battery ? { source: "low", when: [{ kind: "soc", op: "lt", value: 80 }], until: "soc", until_value: 80 }
-          : this.thermostat() ? { until: "temp", until_value: 60 } : {},
+          : { source: electric ? "solar" : "main", when: [] },
         thermostat: () => battery ? null : this.thermostat(),
-        empty: battery ? "Bez pravidla HEM baterii ze sítě nenabíjí." : "Bez pravidla se ohřívá jako dosud podle nastavení níže." });
+        empty: battery ? "Bez pravidla HEM baterii ze sítě nenabíjí." : "Bez pravidla HEM ohřev neřídí, jen hlídá přetížení." });
+    if (water) {
+      editor.hint = "Pravidla se čtou shora. Spirála i kotel berou každý první pravidlo, které pro něj platí. Kotel počká, když vodu ohřívá spirála podle pravidla nad ním. „Neohřívej“ zastaví všechna pravidla pod sebou."
+        + (this.heatingNow?.enabled && this.heatingNow.source !== "none" && this.heatingNow.water === "electric" ? " Ohřívá bojler i kotel? Nastav to v Sestavě." : "");
+    }
+    editor.getRooms = () => this.heatingNow?.rooms ?? [];
     editor.load(card.model);
     press();
     card.loading = false;
@@ -3307,29 +3353,6 @@ class SmartEnergyPanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("smart-energy-heating-tank").forEach((tank) => tank.refresh());
   }
 
-  showMainRule(values) {
-    const rule = this.shadowRoot.querySelector('.boiler-rules [data-rule="main"]'), heating = this.heatingNow;
-    const name = values?.boiler_main_name, source = heating?.source === "pump" ? "čerpadlo" : "kotel";
-    rule.hidden = !name && !(heating?.enabled && heating.source !== "none" && heating.water === "electric");
-    if (rule.hidden) return;
-    const target = this.shadowRoot.querySelector('.water-fold [data-tank="target"]')?.value;
-    const [short, lines] = name ? [`Ohřívej ${source === "kotel" ? "kotlem" : "čerpadlem"}${target ? " na " + target + " °C" : ""} podle pravidel pro teplou vodu.`,
-      [["Když", "voda klesne pod běžnou teplotu a není levnější nebo vhodnější spirála"], ["Pak", `ji ohřeje ${source}; časy a teploty nastavíš níže v pravidlech pro teplou vodu`],
-        ["Jinak", `když volba nesvítí, ${source} jen hlídá, aby voda úplně nevychladla`]]]
-      : [`Ohřívá bojler i ${source}? Nastav to v Sestavě.`,
-        [["Nahoře", "v Sestavě vyber Teplá voda: Bojler a El. spirála: Ano"], ["Pak", `tu přibude tlačítko ${source === "kotel" ? "KOTEL" : "TČ"}`]]];
-    const drawn = JSON.stringify([name, short, lines]);
-    if (rule.dataset.drawn === drawn) return;
-    rule.dataset.drawn = drawn;
-    rule.querySelector("strong").textContent = name ?? (source === "kotel" ? "KOTEL" : "TČ");
-    rule.querySelector("summary span").textContent = short;
-    rule.querySelector("div").replaceChildren(...lines.map(([lead, text]) => {
-      const line = Object.assign(document.createElement("div"), { className: "sentence-line" });
-      line.append(Object.assign(document.createElement("b"), { textContent: lead }), Object.assign(document.createElement("span"), { textContent: text }));
-      return line;
-    }));
-  }
-
   // SOLAR and NT can be lit together; ON and OFF replace them while pressed.
   pressCharging(card, device = "ev") {
     const root = this.shadowRoot.querySelector(`.device-rules[data-device="${device}"]`);
@@ -3338,10 +3361,6 @@ class SmartEnergyPanel extends HTMLElement {
       for (const button of root.querySelectorAll(".appliance-switch button")) {
         button.setAttribute("aria-pressed", String(lit[button.dataset.value]));
         if (button.dataset.value === "main") this.nameMain(button, card.values?.boiler_main_name);
-      }
-      this.showMainRule(card.values);
-      for (const rule of this.shadowRoot.querySelectorAll(".boiler-rules [data-rule]")) {
-        rule.toggleAttribute("data-active", Boolean(lit[rule.dataset.rule]));
       }
       return lit;
     }

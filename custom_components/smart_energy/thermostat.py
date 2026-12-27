@@ -21,7 +21,6 @@ SAT = "sat"
 REPEAT_SECONDS = 60  # a boiler forgets a request that is not repeated
 HOLD_SECONDS = 600  # a sensor that drops out is replaced by its last value for this long
 STALE_SECONDS = 6 * 3600
-WINDOW_SECONDS = 60
 FORECAST_SECONDS, FORECAST_LASTS = 1800, 3 * 3600
 MILD = 0  # °C assumed outside once the weather has been unknown for hours
 CLIMATE = f"climate.{DOMAIN}_heating"
@@ -39,6 +38,7 @@ class HeatingThermostat:
         self._forecast, self._forecast_at, self._forecast_asked = [], None, None
         self.published = {"enabled": False}
         self.warnings = []
+        self._aired = set()  # windows that count as open
         self._seen = {}  # the last good reading of each entity and when it was
         self._started = None
         self._sent = None  # what the boiler was last asked for; None while HEM asks for nothing
@@ -173,9 +173,39 @@ class HeatingThermostat:
         return [zone for zone in self.control["zones"] if zone["drives"] and zone["temperature"].startswith(domain + ".")]
 
     def _open(self, entity):
+        """The name of a window that counts as open: it is open for a while, or closed only since a while."""
         state = self.hass.states.get(entity) if entity else None
-        lasts = state is not None and state.state == "on" and (dt_util.utcnow() - state.last_changed).total_seconds() >= WINDOW_SECONDS
-        return (state.attributes.get("friendly_name") or entity) if lasts else None
+        if state is None:
+            self._aired.discard(entity)
+            return None
+        control, opened = self.monitor.settings["control"], state.state == "on"
+        if (dt_util.utcnow() - state.last_changed).total_seconds() >= control["window_open" if opened else "window_closed"] * 60:
+            (self._aired.add if opened else self._aired.discard)(entity)
+        return (state.attributes.get("friendly_name") or entity) if entity in self._aired else None
+
+    def aired(self, entity):
+        return self._open(entity) is not None
+
+    def rooms(self):
+        """What the rooms measure, for the rules of the appliances; "*" stands for every window of the house."""
+        control, result = self.monitor.settings["control"], []
+
+        def window(entity):
+            state = self.hass.states.get(entity) if entity else None
+            return None if state is None or state.state not in ("on", "off") else "open" if self.aired(entity) else "closed"
+        for index, zone in enumerate(control["zones"]):
+            state = self.hass.states.get(zone["humidity"]) if zone["humidity"] else None
+            measured = self.hass.states.get(zone["temperature"]) if zone["temperature"] else None
+            result.append({
+                "id": zone["id"], "name": zone["name"] or measured and measured.attributes.get("friendly_name") or f"Místnost {index + 1}",
+                "temperature": self._temperature(zone["temperature"])[0] if zone["temperature"] else None,
+                "humidity": reading(state.state, state.attributes.get("unit_of_measurement"), "%") if state is not None else None,
+                "window": window(zone["window"])})
+        windows = [found for found in map(window, dict.fromkeys([*control["windows"], *(zone["window"] for zone in control["zones"])])) if found]
+        if windows:
+            result.append({"id": "*", "name": "celý dům", "temperature": None, "humidity": None,
+                           "window": "open" if "open" in windows else "closed"})
+        return result
 
     def _window(self):
         """The window that stops the heating: one of the whole house, or those of all the averaged rooms."""
@@ -228,7 +258,8 @@ class HeatingThermostat:
             self._withdraw()
             self.pulse.stop()
             self._started = None
-            self.published = {"enabled": False}
+            # The card shows how warm it is at home even while HEM does not regulate.
+            self.published = {"enabled": False, "room": self._home(now) if values is not None else None}
             return
         self._started = self._started or now
         stored, aim = self.stored, self.aim()

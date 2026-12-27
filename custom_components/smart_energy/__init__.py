@@ -19,6 +19,7 @@ from .history import EnergyHistory
 from .panel_api import async_register_commands
 from .priority import migrate_priorities, migrate_priority_range
 from .statistics import EnergyStatistics
+from .water_rules import migrate as migrate_water
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.CLIMATE, Platform.NUMBER, Platform.SENSOR, Platform.SWITCH]
@@ -90,6 +91,8 @@ async def async_setup(hass, config):
 
 
 async def async_setup_entry(hass, entry):
+    if (options := migrate_water(entry.options, bool(entry.data.get("pv_forecast_today")))) is not None:
+        hass.config_entries.async_update_entry(entry, options=options)
     audit = AuditLog(hass, entry.entry_id)
     await audit.load()
     statistics = EnergyStatistics(hass, entry.entry_id)

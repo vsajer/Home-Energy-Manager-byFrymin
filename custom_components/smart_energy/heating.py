@@ -12,7 +12,7 @@ from .const import valid_notify_targets
 SOURCES = ("gas", "pump", "electric", "solid", "district", "none")  # none: a house where only the water is heated
 WATERS = ("none", "flow", "tank", "electric")  # electric: a tank of its own, which the main source does not heat
 EMITTERS = ("radiator", "floor", "both")
-SWITCHES = {"enabled": False, "coil": False, "cheaper_source": False,
+SWITCHES = {"enabled": False, "coil": False,
             "notify_fault": True, "notify_offline": True, "notify_pressure": True, "notify_task": True}
 PRESETS = ("home", "sleep", "away")
 # °C added to the wanted temperature at home while the weather is like this: more means more heat.
@@ -21,8 +21,6 @@ CONDITIONS = {"sunny": "sunny", "partlycloudy": "partly", "cloudy": "cloudy", "f
               "lightning": "rain", "lightning-rainy": "rain", "snowy": "snow", "snowy-rainy": "snow", "windy": "wind",
               "windy-variant": "wind", "clear-night": "clear_night"}
 HOTTEST = 60  # °C; the boiler is never asked for hotter water
-TANK = {"target": (52, 35, HOTTEST, "běžná teplota vody"), "minimum": (40, 30, 50, "nejnižší teplota vody"),
-        "solar": (60, 35, 75, "teplota vody ze slunce"), "sun_kwh": (10, 0, 1000, "předpověď výroby")}
 NUMBERS = {"efficiency": (90, 50, 110), "cop": (3, 1, 8), "low_pressure": (0, 0, 10), "high_pressure": (0, 0, 10)}
 DEFAULT_BASE = "ems-esp"
 # Kč per MWh and Kč per month, both without VAT, as the gas supplier prints them.
@@ -172,56 +170,11 @@ def clean_program(raw, low=5, high=28):
 
 
 def clean_tank(raw):
-    """The common rules for a tank heated by the main source and by the coil; raises ValueError."""
-    raw = _dict(raw or {}, "pravidla bojleru")
-    result = {key: raw.get(key, default) for key, default in (("enabled", False), ("main", True), ("wait_sun", True), ("late", False))}
-    if any(type(value) is not bool for value in result.values()):
-        raise ValueError("Neplatná volba: pravidla bojleru.")
-    for key, (default, low, high, name) in TANK.items():
-        result[key] = _number(raw.get(key, default), low, high, name)
-    if result["minimum"] > result["target"] - 5:
-        raise ValueError("Minimum musí být aspoň o 5 °C pod běžnou teplotou vody.")
-    result["late_at"] = _clock(raw.get("late_at", "17:00"))
-    result["program"] = clean_program(raw.get("program"), 30, HOTTEST)
-    return result
-
-
-def tank_plan(tank, now, water, low, *, boiler, coil, heat_price, coil_price, sun, night, hand, late=False):
-    """What each source of the tank should do now.
-
-    boiler is the temperature to ask the boiler for, coil the one the coil has to reach in any tariff, or None.
-    late says that the sun has not warmed the water by the hour the user has set.
-    The boiler always keeps at least the minimum by itself, so there is warm water even when HEM is gone.
-    """
-    minimum, program = tank["minimum"], tank["program"]
-    # Once short of warm water, a bit more is heated, so the source does not switch on and off.
-    low = water < minimum + (5 if low else 0)
-    cheap_coil = coil and (not boiler or None not in (heat_price, coil_price) and coil_price < heat_price)
-    base, until, after = tank["target"], None, None
-    if program["enabled"] and program["rows"]:
-        base, _since, until, after = program_at(program, minimum, now)
-        base = max(base, minimum)
-    result = {"low": low, "cheaper": "coil" if cheap_coil else "boiler", "coil": None, "boiler": minimum,
-              "until": until.isoformat() if until else None, "next": after}
-    if hand:
-        if hand["source"] == "boiler":
-            return {**result, "state": "hand", "boiler": hand["goal"]}
-        return {**result, "state": "hand", "coil": hand["goal"], "boiler": minimum - 5}
-    if low:
-        if cheap_coil:
-            # The boiler stays behind as a reserve.
-            return {**result, "state": "low", "coil": minimum + 5, "boiler": minimum - 5}
-        return {**result, "state": "low", "boiler": max(minimum + 5, base)}
-    if late:
-        aim = max(base, tank["target"])
-        return {**result, "state": "late", **({"coil": aim} if cheap_coil else {"boiler": aim})}
-    if base <= minimum:
-        return {**result, "state": "idle"}
-    if sun:
-        return {**result, "state": "sun"}
-    if night and cheap_coil:
-        return {**result, "state": "night"}
-    return {**result, "state": "target", "boiler": base}
+    """Whether HEM asks the boiler for the temperature of the water, and the least it keeps; raises ValueError."""
+    raw = _dict(raw or {}, "teplá voda")
+    if type(raw.get("enabled", False)) is not bool:
+        raise ValueError("Neplatná volba: teplá voda.")
+    return {"enabled": raw.get("enabled", False), "minimum": _number(raw.get("minimum", 40), 30, 50, "nejnižší teplota vody")}
 
 
 ZONE = {"temperature": ("sensor", "climate"), "humidity": ("sensor",), "window": ("binary_sensor",)}
@@ -235,9 +188,13 @@ def clean_zones(raw):
         average, own = raw.get("average") or [], raw.get("rooms") or []
         found = dict.fromkeys([*([raw["room"]] if average and raw.get("room") else []), *average, *own])
         zones = [{"temperature": entity, "drives": True} for entity in found]
-    result = []
-    for item in _rows(zones, 30, "místnosti"):
-        zone = {"name": _text(item.get("name", ""), 60, "název místnosti"), "drives": item.get("drives", False)}
+    rows = _rows(zones, 30, "místnosti")
+    # The rules of the appliances point at a room by its ID, so it may be renamed.
+    used, result = {str(item.get("id")) for item in rows if item.get("id")}, []
+    for item in rows:
+        own = _text(str(item.get("id") or ""), 20, "místnost") or next(str(n) for n in range(1, 100) if str(n) not in used)
+        used.add(own)
+        zone = {"id": own, "name": _text(item.get("name", ""), 60, "název místnosti"), "drives": item.get("drives", False)}
         if type(zone["drives"]) is not bool:
             raise ValueError("Neplatná volba: místnost řídí kotel.")
         result.append({**zone, **{key: _entity(item[key], domains) if item.get(key) else "" for key, domains in ZONE.items()}})
@@ -258,6 +215,9 @@ def clean_control(raw, emitter):
         raise ValueError("Neplatný seznam: okna.")
     result["windows"] = list(dict.fromkeys(_entity(item, ("binary_sensor",)) for item in windows))
     result["zones"] = clean_zones(raw)
+    # Minutes before an opened window counts as open and a closed one as closed.
+    for key, default in (("window_open", 1), ("window_closed", 0)):
+        result[key] = _number(raw.get(key, default), 0, 120, "prodleva okna")
     # Too warm water would harm a floor, so its limits are lower.
     result["design"] = min(_number(raw.get("design", 35 if floor else 50), 25, 80, "teplota vody při mrazu"), 45 if floor else 80)
     result["max_flow"] = min(_number(raw.get("max_flow", 40 if floor else 60), 25, 80, "nejvyšší teplota vody"), 50 if floor else 80)
@@ -340,8 +300,6 @@ def clean(raw):
         result["water"] = {"tank": "electric", "flow": "none"}.get(result["water"], result["water"])
     if result["water"] != "tank":
         result["coil"] = result["water"] == "electric"
-    if not result["coil"] or result["water"] != "tank" or result["source"] not in ("gas", "pump"):
-        result["cheaper_source"] = False
     result["show_unit"] = _choice(raw.get("show_unit", "m3"), SHOW_UNITS, "jednotka plynu")
     result["model"] = _text(raw.get("model", ""), 80, "název")
     # Where the notices of the heating go; empty means the outputs chosen for the car.
@@ -371,7 +329,7 @@ def clean(raw):
     result["gas"] = clean_gas(raw.get("gas"))
     result["control"] = clean_control(raw.get("control"), result["emitter"])
     result["tank"] = clean_tank(raw.get("tank"))
-    if result["water"] not in ("tank", "electric"):
+    if result["water"] != "tank":
         result["tank"]["enabled"] = False
     return result
 
@@ -540,9 +498,7 @@ def main_source_wins(settings, values, usable, cold, heat, coil):
     """
     if settings["water"] != "tank":
         return False  # nothing but the coil heats that water
-    if settings["tank"]["enabled"] and not settings["tank"]["main"]:
-        return False  # the user has left the water to the coil
-    if not (settings["enabled"] and (settings["cheaper_source"] or settings.get("tank", {}).get("enabled")) and usable) or cold or None in (heat, coil):
+    if not (settings["enabled"] and usable) or cold or None in (heat, coil):
         return False
     return values.get("water_enabled") is not False and heat < coil
 

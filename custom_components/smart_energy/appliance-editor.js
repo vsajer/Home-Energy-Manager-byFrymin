@@ -276,6 +276,8 @@ const sentenceConditions = {
   running: numberCondition("Zařízení", "doba zapnutí", "min", 60),
   power: numberCondition("Zařízení", "příkon zařízení", "W", 10, "lt"),
   entity: { group: "Zařízení", label: "jiná entita" },
+  cheaper: { ...stateCondition("Voda", "vodu teď levněji ohřívá", { coil: "spirála", main: "kotel (čerpadlo)" }), water: true },
+  room: { group: "Místnosti", label: "místnost" },
   time: { group: "Čas a dům", label: "čas je mezi" },
   sun: { group: "Čas a dům", label: "podle slunce mezi" },
   days: stateCondition("Čas a dům", "den", { work: "je pracovní", weekend: "je víkend" }),
@@ -283,6 +285,16 @@ const sentenceConditions = {
   season: stateCondition("Čas a dům", "období", { summer: "je léto (duben–září)", winter: "je zima (říjen–březen)" }),
   home: stateCondition("Čas a dům", "někdo", { yes: "je doma", no: "není doma" }),
 };
+// What a room can say; the rooms themselves are filled in the settings of the heating.
+const roomFacts = { humidity: ["vlhkost", "%", 60, "ge"], temperature: ["teplota", "°C", 21, "ge"], window: ["okno", "", "open", ""] };
+const windowStates = { open: "je otevřené", closed: "je zavřené" };
+const roomNames = new Map();
+export const rememberRooms = (rooms) => { for (const { id, name } of rooms ?? []) roomNames.set(id, name); };
+function roomCondition(room, what) {
+  const [, , value, op] = roomFacts[what];
+  return { kind: "room", room, what, ...(what === "window" ? { value } : { op, value }) };
+}
+
 const untilLabels = { conditions: "podmínky platí", minutes: "neuplyne (minut)", time: "nebude (čas)",
   car: "auto nemá (%)", temp: "voda nemá (°C)", soc: "baterie nemá (%)", tariff_end: "neskončí nízký tarif", sunset: "nezapadne slunce" };
 const untilDefaults = { minutes: 60, time: "06:00", car: 80, temp: 55, soc: 80 };
@@ -308,6 +320,10 @@ function describeCondition(item) {
   if (item.kind === "time") return "čas je mezi " + item.from + " a " + item.to;
   if (item.kind === "sun") return "čas je mezi " + sunMoment(item.from, item.from_offset) + " a " + sunMoment(item.to, item.to_offset);
   if (item.kind === "weekdays") return "den je " + (item.days ?? []).map((day) => weekdays[day]?.[1] ?? day).join(", ");
+  if (item.kind === "room") {
+    const [fact, unit] = roomFacts[item.what];
+    return (roomNames.get(item.room) ?? "smazaná místnost") + ": " + fact + " " + (item.what === "window" ? windowStates[item.value] : operatorLabels[item.op] + " " + item.value + " " + unit);
+  }
   if (item.kind === "entity") return (item.entity || "entita") + " " + operatorLabels[item.op] + " " + item.value;
   if (spec.states) return spec.label + " " + spec.states[item.value];
   return spec.label + " " + operatorLabels[item.op] + " " + item.value + " " + spec.unit;
@@ -411,6 +427,11 @@ export function describeRule(rule, index, verbs = { on: "Zapni", off: "Vypni" })
     return "Pravidlo " + (index + 1) + ": Pošli oznámení „" + (rule.text ?? "") + "“" + (rule.to ? " na: " + phoneNames(rule.to) : "") + (conditions ? ", když " + conditions : "")
       + (rule.hold ? " aspoň " + span(rule.hold) : "") + (rule.after_w ? " po předchozím provozu" : "") + (rule.repeat ? ", opakuj po " + span(rule.repeat) : "")
       + "." + (rule.paused ? " (pozastaveno)" : "");
+  }
+  // The water says its source in words, and a rule without conditions needs no more of them.
+  if (verbs.sources) {
+    return "Pravidlo " + (index + 1) + ": " + (rule.action === "off" ? verbs.off : verbs.on + " " + verbs.sources[rule.source] + (rule.target != null ? " na " + rule.target + " °C" : ""))
+      + (conditions ? ", když " + conditions : "") + (rule.hold ? " aspoň " + span(rule.hold) : "") + (until === "conditions" ? "" : ", dokud " + end) + "." + (rule.paused ? " (pozastaveno)" : "");
   }
   const heat = [rule.mode, rule.preset, rule.target != null && rule.target + " °C"].filter(Boolean).join(", ");
   const level = [rule.reg_value != null && "na " + rule.reg_value, rule.reg_mode && "do režimu " + rule.reg_mode].filter(Boolean).join(" a ");
@@ -627,7 +648,7 @@ export class SentenceEditor {
     });
 
     const hint = create("p", { className: "hint", textContent: rules.length
-      ? "Pravidla se čtou shora, platí první, které sedí."
+      ? this.hint ?? "Pravidla se čtou shora, platí první, které sedí."
       : this.savedMode === "solar" ? "Teď se spíná podle přebytků FVE. Přidáním pravidla to nahradíš."
       : "Bez pravidla HEM zařízení nespíná." });
     if (this.device && !rules.length) hint.textContent = this.device.empty;
@@ -845,8 +866,8 @@ export class SentenceEditor {
       item.append(summary, action, ...order, only);
       return item;
     }
-    if (rule.action === "on" && !(moves && rule.reg_off)) action.append("z:", this.select("Zdroj", this.device ? Object.fromEntries((this.device.sources ?? ["solar", "low", "solar_low"]).map((key) => [key, sourceLabels[key]]))
-      : sourceLabels, rule.source, (value) => { rule.source = value; }));
+    if (rule.action === "on" && !(moves && rule.reg_off)) action.append("z:", this.select("Zdroj", this.device ? Object.fromEntries((this.device.sources ?? ["solar", "low", "solar_low"]).map((key) => [key, this.device.labels?.[key] ?? sourceLabels[key]]))
+      : sourceLabels, rule.source, (value) => { rule.source = value; if (this.device?.labels) this.draw(); }));
     if (rule.action === "notify") {
       const text = this.input("Text oznámení", "text", rule.text ?? "", (value) => { rule.text = value; });
       Object.assign(text, { required: true, maxLength: 250 });
@@ -855,7 +876,14 @@ export class SentenceEditor {
 
     let target = [];
     const thermostat = rule.action === "on" ? this.device?.thermostat?.() : null;
-    if (thermostat) target = [this.thermostatLine(rule, thermostat)];
+    if (rule.action === "on" && rule.source === "main") {
+      const heat = this.input("Teplota vody (prázdné = jak ji má kotel)", "number", rule.target ?? "", (value) => {
+        if (Number.isFinite(value)) rule.target = value;
+        else delete rule.target;
+      });
+      Object.assign(heat, { min: 30, max: 60, step: "1", placeholder: "jak má kotel", required: false });
+      target = [this.line("Teplota", "ohřát na", heat, "°C")];
+    } else if (thermostat) target = [this.thermostatLine(rule, thermostat)];
     if (rule.action === "notify") {
       const { all, preferred } = this.getPhones();
       const line = this.line("Komu", phonePicker(all, rule.to, (value) => {
@@ -880,15 +908,17 @@ export class SentenceEditor {
     const adder = create("select");
     adder.setAttribute("aria-label", "Přidat podmínku");
     adder.append(new Option("+ podmínka", ""));
-    for (const group of new Set(Object.values(sentenceConditions).map((spec) => spec.group))) {
+    const rooms = this.getRooms?.() ?? [];
+    const offered = Object.entries(sentenceConditions).filter(([kind, spec]) => (!spec.water || this.device?.labels) && (kind !== "room" || rooms.length));
+    for (const group of new Set(offered.map(([, spec]) => spec.group))) {
       const options = create("optgroup", { label: group });
-      for (const [kind, spec] of Object.entries(sentenceConditions)) {
+      for (const [kind, spec] of offered) {
         if (spec.group === group) options.append(new Option(spec.label, kind));
       }
       adder.append(options);
     }
     adder.addEventListener("change", () => {
-      if (adder.value && rule.when.length < 12) rule.when.push(newCondition(adder.value));
+      if (adder.value && rule.when.length < 12) rule.when.push(adder.value === "room" ? this.newRoom(rooms) : newCondition(adder.value));
       this.draw();
     });
 
@@ -911,7 +941,7 @@ export class SentenceEditor {
     earlier.setAttribute("aria-label", "Posunout pravidlo výš");
     const tools = create("div", { className: "buttons" });
     tools.append(earlier,
-      button(rule.paused ? "Obnovit pravidlo" : "Pozastavit", () => { rule.paused = !rule.paused; this.draw(); }),
+      button(rule.paused ? "Obnovit pravidlo" : "Pozastavit", () => { rule.paused = !rule.paused; delete rule.held; this.draw(); }),
       remove);
 
     // The entity, the usual value and the window belong to the appliance and show in the first rule.
@@ -963,6 +993,33 @@ export class SentenceEditor {
     return [amount, unit];
   }
 
+  // The first room that can say something, humidity before the rest.
+  newRoom(rooms) {
+    for (const what of Object.keys(roomFacts)) {
+      const room = rooms.find((item) => item[what] != null);
+      if (room) return roomCondition(room.id, what);
+    }
+    return roomCondition(rooms[0].id, "humidity");
+  }
+
+  roomFields(rule, condition, position) {
+    const rooms = this.getRooms?.() ?? [], room = rooms.find((item) => item.id === condition.room);
+    const names = { ...(room ? {} : { [condition.room]: roomNames.get(condition.room) ?? "smazaná místnost" }), ...Object.fromEntries(rooms.map((item) => [item.id, item.name])) };
+    const change = (id, what) => {
+      rule.when[position] = what === condition.what ? { ...condition, room: id } : roomCondition(id, what);
+      this.draw();
+    };
+    const facts = Object.fromEntries(Object.entries(roomFacts).filter(([key]) => condition.room !== "*" || key === "window").map(([key, [text]]) => [key, text]));
+    const [, unit] = roomFacts[condition.what], now = room?.[condition.what];
+    const said = now == null ? "teď nic neměří" : "teď " + (condition.what === "window" ? windowStates[now] : Math.round(now * 10) / 10 + " " + unit);
+    return [this.select("Místnost", names, condition.room, (id) => change(id, id === "*" ? "window" : condition.what)),
+      this.select("Co", facts, condition.what, (what) => change(condition.room, what)),
+      ...(condition.what === "window" ? [this.select("Okno", windowStates, condition.value, (value) => { condition.value = value; })]
+        : [this.select("Porovnání", operatorLabels, condition.op, (value) => { condition.op = value; }),
+          this.input("Hodnota", "number", condition.value, (value) => { condition.value = value; }), unit]),
+      create("small", { className: "hint", textContent: "(" + said + ")" })];
+  }
+
   condition(rule, condition, position) {
     const spec = sentenceConditions[condition.kind];
     const chip = create("span", { className: "sentence-chip" });
@@ -994,6 +1051,8 @@ export class SentenceEditor {
           chip.dispatchEvent(new Event("change", { bubbles: true }));
         }, "day-row"));
       }
+    } else if (condition.kind === "room") {
+      chip.append(...this.roomFields(rule, condition, position));
     } else if (condition.kind === "entity") {
       const entity = this.input("Entita", "text", condition.entity, change("entity"));
       entity.setAttribute("list", "sentence-entities");
@@ -1105,6 +1164,7 @@ export class ApplianceEditor {
     this.drawRules();
     this.sentenceEditor.overload = this.model;
     this.sentenceEditor.getStates = this.getStates;
+    this.sentenceEditor.getRooms = () => this.getRooms?.() ?? [];
     this.sentenceEditor.load(this.model);
     this.typeBox ??= create("div", { className: "form-grid appliance-type" });
     this.typeBox.replaceChildren();

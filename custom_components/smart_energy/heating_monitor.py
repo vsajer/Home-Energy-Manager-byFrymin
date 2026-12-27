@@ -52,7 +52,6 @@ class HeatingMonitor:
         self.settings = self._stored()
         self.entities = {}
         self.values = {}
-        self._coil_waits = False
         self._cold = False
         self._usable = None
         self._usable_since = None
@@ -144,7 +143,7 @@ class HeatingMonitor:
         try:
             self._update(regulate)
         except Exception:
-            self._coil_waits = False
+            self._usable = None
             self.thermostat.failed()
             self.tank.failed()
             _LOGGER.exception("Reading of the heating failed")
@@ -216,17 +215,17 @@ class HeatingMonitor:
         """Kč per kWh of heat from the main source, now or in the given tariff."""
         return heat_price(self.settings, self.gas_kwh_price(), self.controller.price(low))
 
-    def coil_waits(self):
-        """True when the main source heats the water cheaper than the coil would in the low tariff."""
-        return self._coil_waits
+    def main_wins(self, low=None):
+        """True when the main source works and heats the water cheaper than the coil would, now or in the given tariff."""
+        return main_source_wins(self.settings, self.values, self._usable, self._cold, self.heat_price(low), self.controller.price(low))
 
     def _update(self, regulate=False):
         now = dt_util.now()
         if not self.settings["enabled"]:
-            self.values, self._coil_waits, self._usable = {}, False, None
+            self.values, self._usable = {}, None
             self.thermostat.look(None, None)
             self.tank.look(None)
-            self.controller._publish("heating", {"state": "off", "enabled": False})
+            self.controller._publish("heating", {"state": "off", "enabled": False, "rooms": self.thermostat.rooms()})
             return
         values = self.values = {field: self._read(field) for field in FIELDS}
         found = mode(values)
@@ -235,8 +234,6 @@ class HeatingMonitor:
         self._count(now, values, found)
         self._steady(now, found is not None)
         self._cold = water_cold(values, self._cold)
-        self._coil_waits = main_source_wins(self.settings, values, self._usable, self._cold,
-                                            self.heat_price(True), self.controller.price(True))
         if regulate:
             self.thermostat.look(values, found)
             self.tank.look(values)
@@ -251,8 +248,8 @@ class HeatingMonitor:
             "state": "idle" if self.settings["source"] == "none" else found or "unavailable",
             "enabled": True,
             "mode": found,
-            **{key: self.settings[key] for key in ("source", "water", "emitter", "coil", "model", "cheaper_source")},
-            "coil_waits": self._coil_waits,
+            **{key: self.settings[key] for key in ("source", "water", "emitter", "coil", "model")},
+            "coil_waits": self.controller.night_waits() and self.main_wins(True),
             "warnings": warnings,
             **{field: values[field] for field in SHOWN if values[field] is not None},
             "today": today,
@@ -266,6 +263,7 @@ class HeatingMonitor:
             "coil_price_nt": self.controller.price(True),
             "entities": self._shown_entities(control),
             "control": control,
+            "rooms": self.thermostat.rooms(),
             "tank": self.tank.published,
         })
         if now.timestamp() >= self._next_save:

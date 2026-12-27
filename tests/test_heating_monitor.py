@@ -47,12 +47,12 @@ class House:
         self.module, self.now, self.states, self.published = module, START, {}, {}
         module.dt_util.now = module.dt_util.utcnow = lambda: self.now
         self.sat, self.refuse, self.options = [], False, {}
-        self.settings = {"enabled": True, "water": "tank", "coil": True, "cheaper_source": True, "entities": ENTITIES,
+        self.settings = {"enabled": True, "water": "tank", "coil": True, "entities": ENTITIES,
                          "low_pressure": 1, "gas": {"periods": [{"from": "2026-01-01", "supply": 1000}]}}
         self.controller = SimpleNamespace(
             active=True, action_lock=asyncio.Lock(),
             config={"ev_notify_service": "notify.phone", "has_boiler": True}, audit=MagicMock(),
-            price=lambda low=None: 3.0, supply_price=lambda: 3.0,
+            night_waits=lambda: True, price=lambda low=None: 3.0, supply_price=lambda: 3.0,
             _publish=lambda key, values: self.published.update(values))
         module.notify_targets = lambda value: [value]
         module.send_notice = AsyncMock()
@@ -130,10 +130,10 @@ def test_pressure_around_the_limit_does_not_repeat_the_notice(house):
 
 
 def test_outage_is_told_after_ten_minutes_and_not_again_after_a_restart(house):
-    assert house.monitor.coil_waits() is True
+    assert house.monitor.main_wins() is True
     house.silence()
     house.run(300)
-    assert house.kinds == [] and house.monitor.coil_waits() is False
+    assert house.kinds == [] and house.monitor.main_wins() is False
     house.run(400)
     assert house.kinds == ["offline"] and house.notices == 1
     house.start(house.monitor.memory)
@@ -172,17 +172,17 @@ def test_a_task_is_told_once(house):
 
 
 def test_a_mistake_in_the_reading_lets_the_coil_heat(house):
-    assert house.monitor.coil_waits() is True
+    assert house.monitor.main_wins() is True
     house.monitor._read = MagicMock(side_effect=RuntimeError)
     house.run()
-    assert house.monitor.coil_waits() is False
+    assert house.monitor.main_wins() is False
 
 
 def test_switched_off_does_nothing(house):
     house.settings = {}
     house.start()
     house.run()
-    assert house.monitor.coil_waits() is False and house.monitor.entities == {} and house.published["enabled"] is False
+    assert house.monitor.main_wins() is False and house.monitor.entities == {} and house.published["enabled"] is False
 
 
 def regulated(house, **control):
@@ -317,7 +317,7 @@ def test_the_table_of_the_weather_has_its_limits(house):
 
 def test_nothing_is_written_until_the_thermostat_is_on(house):
     regulated(house, enabled=False).run(600)
-    assert house.sent == [] and control(house) == {"enabled": False}
+    assert house.sent == [] and control(house) == {"enabled": False, "room": 20.0}
 
 
 def test_a_cold_room_asks_for_water_again_and_again(house):
@@ -491,3 +491,24 @@ def test_the_regulation_waits_for_the_return_of_the_source(house):
     house.start()
     assert house.monitor.settings["control"]["enabled"] is True and house.monitor.thermostat.control["enabled"] is False
     assert house.published["control"]["enabled"] is False
+
+
+def test_windows_have_a_delay_for_opening_and_for_closing(house):
+    house.set("sensor.hall", "20")
+    house.set("binary_sensor.window", "off")
+    zones = [{"name": "", "temperature": "sensor.hall", "window": "binary_sensor.window"}, {"id": "7", "name": "Sklep"}]
+    regulated(house, zones=zones, window_open=2, window_closed=5).run(60)
+
+    def window():
+        return {room["id"]: room["window"] for room in house.published["rooms"]}
+    assert window() == {"1": "closed", "7": None, "*": "closed"}
+    house.set("binary_sensor.window", "on")
+    house.run(90)
+    assert window()["1"] == "closed"
+    house.run(60)
+    assert window()["1"] == "open" and window()["*"] == "open"
+    house.set("binary_sensor.window", "off")
+    house.run(240)
+    assert window()["1"] == "open"
+    house.run(90)
+    assert window()["1"] == "closed"

@@ -32,9 +32,9 @@ Nabíjení má tři pevná pravidla **SOLAR**, **NT** a **ON**. SOLAR a NT mohou
 
 ## 3. Bojler
 
-Elektrický bojler nebo spirálu vyber v **Nastavení → Topení a bojler → Sestava**. Potom v **Teplá voda → Bojler** přiřaď termostat nebo relé spirály.
+Elektrický bojler nebo spirálu vyber v **Nastavení → Topení a bojler → Sestava**. Potom v **Teplá voda → Spirála** přiřaď termostat nebo relé spirály.
 
-Ohřev má stejná pevná pravidla jako auto: **SOLAR** ohřívá z přebytku, **NT** v nízkém tarifu, obě mohou běžet zároveň. **ON** ohřívá hned, **OFF** ohřev vypne. Dokud nezvolíš SOLAR nebo NT, HEM bojler podle přebytku ani tarifu neřídí.
+Ohřev řídí **Pravidla ohřevu** v části Teplá voda. Skládají se stejně jako [pravidla spotřebičů](pravidla.md), jen zdroj je jiný: **SOLAR** ohřívá spirálou z přebytku, **NT** spirálou v nízkém tarifu, **spirála kdykoli** i ze sítě a **KOTEL** (u čerpadla **TČ**) kotlem, který ohřívá stejný bojler. Tlačítka SOLAR, NT a KOTEL svoje pravidla zapínají a pozastavují, když žádné není, vytvoří ho. **ON** ohřívá hned, **OFF** ohřev vypne. Bez pravidla HEM ohřev neřídí.
 
 ## 4. Topení
 
@@ -48,11 +48,11 @@ Na záložce **Topení a bojler** vyber **Sestavu** a potvrď ji. Tím se topen�
 - **EMS‑ESP:** kotel připojený přes EMS‑ESP a MQTT najde HEM sám. Načte i počítadla teplé vody a termín servisu nastavený v kotli. Jiný kotel, čerpadlo nebo čidlo přiřaď v části **Odkud se berou údaje**. Co nemáš, to se neukáže.
 - **Přehled topení (ems-esp-boiler-monitor):** při prvním zapnutí HEM převezme sestavu, meze tlaku, plynoměr a termíny údržby. Pak můžeš starou integraci odebrat.
 - **Elektrická spirála:** s volbou **Ano** ukazuje bojler na kartě Topení režim spirály z kroku 3. Klepnutím na bojler otevřeš tlačítka ON, SOLAR, NT a OFF. Zároveň samostatná karta Bojler z přehledu zmizí.
-- **Teplá voda v kotli:** klepni na bojler. U kotle s EMS‑ESP tu nastavíš teplotu vody, zapneš nebo vypneš ohřev, spustíš jednorázový ohřev a vybereš režim. Hodnoty se zapisují přímo do kotle. Když běží společná pravidla, teplotu určují ona.
-- **Kotel a spirála společně:** v Sestavě vyber **Bojler** a El. spirála **Ano**. K tlačítkům bojleru přibude **KOTEL** (u čerpadla **TČ**): když svítí, ohřívá vodu i kotel; když nesvítí, jen hlídá, aby úplně nevychladla. Dá se kombinovat se SOLAR a NT, OFF vypne oba zdroje. Totéž zapíná **Řídit ohřev vody kotlem i spirálou**. HEM pak kotli nastavuje teplotu vody (entita `dhw_seltemp` z EMS‑ESP) a spirále teplotu na jejím termostatu. Pořadí je: tlačítko **Ohřát teď kotlem**, nejnižší teplota (ohřeje ji levnější zdroj), přebytek ze solárů spirálou, a nakonec časy pro kotel. Kotel může počkat na soláry, když je přiřazená předpověď výroby. Po vypnutí dostane kotel i spirála zpátky původní teplotu. Než pravidla zapneš, vypni vlastní automatizace, které řídí stejný bojler. Ochranný ohřev proti legionele zůstává na kotli.
+- **Teplá voda v kotli:** klepni na bojler. U kotle s EMS‑ESP tu zapneš nebo vypneš ohřev, spustíš jednorázový ohřev a vybereš režim. Hodnoty se zapisují přímo do kotle. Dokud kotel neřídí žádné pravidlo, nastavíš tu i teplotu vody.
+- **Kotel a spirála společně:** v Sestavě vyber **Bojler** a El. spirála **Ano**. Spirála i kotel pak berou každý první pravidlo, které pro něj platí. Kotel počká, když vodu ohřívá spirála podle pravidla nad ním. **Neohřívej** zastaví všechna pravidla pod sebou. Od prvního pravidla s kotlem mu HEM nastavuje teplotu vody (entita `dhw_seltemp` z EMS‑ESP). Když žádné pravidlo neplatí, drží kotel aspoň nejnižší teplotu z části **Kotel**. Po smazání posledního takového pravidla dostane kotel zpátky původní teplotu. Vypni vlastní automatizace, které řídí stejný bojler. Ochranný ohřev proti legionele zůstává na kotli.
 - **Plyn:** ceník a přepočet m³ na kWh zadej v **Nastavení → Ceny → Plyn**.
-- **Když přebytek ze solárů nestačí:** v pravidlech pro teplou vodu nastav hodinu. Když voda do té doby nemá běžnou teplotu, HEM ji jednou za den dohřeje levnějším zdrojem, u samostatného el. bojleru spirálou ze sítě. Platí i mimo časy pro kotel.
-- **Levnější ohřev vody:** se zapnutou volbou **Ohřívat vodu levnějším zdrojem** HEM v nízkém tarifu nezapne spirálu, když je teplo z kotle nebo čerpadla levnější.
+- **Když přebytek ze solárů nestačí:** přidej pravidlo KOTEL nebo spirála kdykoli s podmínkami „čas je mezi 17:00 a 23:59“ a „teplota vody < 50 °C“ a s koncem „voda nemá“.
+- **Levnější ohřev vody:** podmínka **vodu teď levněji ohřívá** porovná cenu tepla z kotle (čerpadla) a ze spirály. Dej ji třeba k pravidlu NT s hodnotou spirála.
 - **Upozornění a údržba:** porucha, výpadek údajů, tlak mimo meze a termín údržby chodí tam, co vybereš v **Upozornění → Kam posílat**. Bez výběru chodí na výstupy oznámení auta.
 
 ### Regulace topení

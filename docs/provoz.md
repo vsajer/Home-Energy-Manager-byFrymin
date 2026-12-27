@@ -37,7 +37,7 @@
 - Klepnutím otevřeš detail: všechny údaje, graf vybrané hodnoty za 6 hodin až 3 dny, cenu tepla, spotřebu po měsících, údržbu a události. Graf bere data z historie Home Assistantu.
 - Spotřeba se počítá od zapnutí topení z přírůstku plynoměru (u čerpadla a elektrokotle elektroměru). Krátký pokles nebo výpadek měřiče nic nepřičte. Nový měřič, který začíná od nuly, HEM přijme po hodině.
 - Cena tepla je cena plynu za kWh dělená účinností, u čerpadla cena elektřiny dělená topným faktorem (COP). Stálé platby v ní nejsou.
-- **Levnější ohřev vody** ovlivňuje jen spirálu a jen v pravidle NT. Spirála v NT dál hřeje, když topení neposílá údaje, příprava teplé vody v kotli je vypnutá, voda je studená (pod 40 °C nebo 12 °C pod cílem), chybí ceník nebo je elektřina levnější. Voda se pak musí ohřát blízko k cíli, než spirála zase počká. **SOLAR** a **ON** fungují beze změny.
+- **Vodu teď levněji ohřívá:** kotel (čerpadlo) vyhraje, jen když posílá údaje, má zapnutý ohřev, drží vodu teplou a HEM zná obě ceny. Jinak platí spirála.
 - **Regulace:** základ je topná křivka: čím větší zima, tím teplejší voda. K ní HEM přičte opravu podle teploty doma: jak daleko je od cíle, co se naučil za poslední hodiny a tlumení, aby se doma nepřetopilo. Vše vidíš v detailu v bloku Regulace.
 - **Malá potřeba tepla:** když kotel přehřívá vodu i na nejnižší výkon, HEM přejde na delší zátopy s přestávkami, nejvýš tři za hodinu (čerpadlo jeden).
 - **Místnosti s vlastním termostatem:** každá má svůj cíl a rozhoduje ta, která potřebuje nejteplejší vodu. Tlačítka DOMA, NOC a PRYČ mění jen hlavní teplotu doma.

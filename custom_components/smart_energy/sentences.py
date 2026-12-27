@@ -19,7 +19,9 @@ CHOICES = {
     "tariff": {"low", "high"}, "inverter": {"normal", "warning", "fault"}, "ats": {"solar", "grid"},
     "charger": {"connected", "disconnected"}, "climate": {"on", "off"}, "boiler": {"heating", "idle"},
     "device": {"on", "off"}, "days": {"work", "weekend"}, "season": {"summer", "winter"}, "home": {"yes", "no"},
+    "cheaper": {"coil", "main"},  # what heats the water of a shared tank cheaper just now
 }
+ROOM = {"temperature", "humidity", "window"}
 OPERATORS = {"ge", "le", "gt", "lt", "eq", "ne"}
 WEEKDAYS = ("mo", "tu", "we", "th", "fr", "sa", "su")  # in the order of datetime.weekday()
 SUN_EVENTS = {"sunrise", "sunset"}
@@ -46,7 +48,7 @@ def _entity(value):
             and bool(fullmatch(r"[a-z0-9_]+\.[a-z0-9_]+", value)))
 
 
-def valid_sentences(rules):
+def valid_sentences(rules, sources=SOURCES):
     """Return True when the stored list contains only supported data."""
     if not isinstance(rules, list) or len(rules) > 30:
         return False
@@ -85,7 +87,7 @@ def valid_sentences(rules):
         if rule["action"] == "notify" and not (isinstance(text, str) and 0 < len(text) <= 250
                                                and type(repeat) is int and 0 <= repeat <= 10080):
             return False
-        if rule["action"] == "on" and rule.get("source") not in SOURCES:
+        if rule["action"] == "on" and rule.get("source") not in sources:
             return False
         until = rule.get("until", "conditions")
         value = rule.get("until_value")
@@ -118,6 +120,11 @@ def _valid_condition(item):
         return item.get("op") in OPERATORS and _number(item.get("value")) is not None
     if kind in CHOICES:
         return item.get("value") in CHOICES[kind]
+    if kind == "room":
+        if not (isinstance(item.get("room"), str) and len(item["room"]) <= 20 and item.get("what") in ROOM):
+            return False
+        return (item.get("value") in {"open", "closed"} if item["what"] == "window"
+                else item.get("op") in OPERATORS and _number(item.get("value")) is not None)
     if kind == "entity":
         value = item.get("value")
         return (_entity(item.get("entity")) and item.get("op") in OPERATORS
@@ -171,6 +178,11 @@ def condition_holds(item, facts, states, local):
         if value is not None and expected is not None:
             return _compare(value, item["op"], expected)
         return item["op"] in {"eq", "ne"} and _compare(current, item["op"], item["value"])
+    if kind == "room":
+        current = facts.get("rooms", {}).get(item["room"], {}).get(item["what"])
+        if current is None:
+            return False
+        return current == item["value"] if item["what"] == "window" else _compare(current, item["op"], _number(item["value"]))
     current = facts.get(kind)
     if current is None:
         return False

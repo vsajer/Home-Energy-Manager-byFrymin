@@ -1,7 +1,11 @@
 # Změny
 
-## Připravuje se
+## 4.4.3
 
+- **Pravidla ohřevu** jdou upravovat stejně jako pravidla spotřebičů: pro spirálu ze SOLARU, v NT nebo kdykoli a nově i pro kotel. Nahrazují pevná pravidla, Pravidla pro teplou vodu i Levnější ohřev vody. Dosavadní nastavení se převede samo.
+- **Termostat na kartě Topení:** teplota doma, zadaná teplota a režim. Klepnutím otevřeš ovládání.
+- **Okna mají dvě prodlevy**, pro otevření a pro zavření. Platí pro topení i spotřebiče.
+- **Místnosti v pravidlech spotřebičů:** odvlhčovač a další se mohou řídit vlhkostí, teplotou a oknem místnosti.
 - Termostat, režimy DOMA, NOC, PRYČ a OFF i časový program jsou přímo v okně **Topení**. Když je Regulace topení vypnutá, okno to řekne a jde v něm rovnou zapnout.
 - **Místnosti** mají vlastní část nastavení. U každé vyplníš teplotu, vlhkost, okno a zaškrtneš, jestli řídí kotel. Dosavadní teploměry a termostaty se převedou samy.
 - **Upozornění topení** mají vlastní výběr, kam se posílají.

@@ -4,12 +4,15 @@ The rules only say whether the device may run and from which source. Current lim
 surplus, tariff delays and protections stay in the regulator that already owns them.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from .sentences import SentenceMemory, valid_sentences
 
 DEVICES = ("ev", "boiler", "battery")
 SOURCES = {"solar", "low", "solar_low"}
+# The water: the coil from a source or whenever, and the boiler or the heat pump of the same tank.
+WATER_SOURCES = {*SOURCES, "any", "main"}
+MAIN_RANGE = (30, 60)  # °C; the boiler is never asked for hotter water
 # The home battery rules only ever mean charging from the grid.
 GRID_SOURCES = {"low", "high", "any"}
 ACTIONS = {"on", "off", "notify"}
@@ -29,47 +32,20 @@ class DeviceDecision:
 
 
 def valid_device_rules(value, device="boiler"):
-    sources = GRID_SOURCES if device == "battery" else SOURCES
-    if not isinstance(value, dict) or set(value) - {"sentences", "override"}:
+    sources = {"battery": GRID_SOURCES, "boiler": WATER_SOURCES}.get(device, SOURCES)
+    if not isinstance(value, dict) or set(value) - {"sentences", "override", "v"} or value.get("v", 2) != 2:
         return False
     rules = value.get("sentences", [])
-    return (value.get("override") in {None, "on", "off"} and valid_sentences(rules)
+    return (value.get("override") in {None, "on", "off"} and valid_sentences(rules, sources)
             and all(rule["action"] in ACTIONS for rule in rules)
-            and all(rule["source"] in sources for rule in rules if rule["action"] == "on"))
+            and all(rule["source"] in sources for rule in rules if rule["action"] == "on")
+            and all(MAIN_RANGE[0] <= rule.get("target", 50) <= MAIN_RANGE[1] for rule in rules
+                    if rule["action"] == "on" and rule["source"] == "main"))
 
 
 def tariff_allows(source, facts):
     """A solar rule asks for solar energy; the regulator waits for the surplus itself."""
     return facts.get("tariff") == source if source in {"low", "high"} else True
-
-
-def fixed_decision(override, solar, night, tariff_low):
-    """SOLAR and NT of the boiler, the same choices as the car has.
-
-    solar and night are None until one of them is first chosen; HEM then only protects.
-    """
-    if override:
-        on = override == "on"
-        return DeviceDecision(on, solar=on, grid=on, forced=override)
-    if solar is None and night is None:
-        return None
-    run = bool(solar) or bool(night) and tariff_low is True
-    return DeviceDecision(run, solar=run and bool(solar), grid=run and bool(night))
-
-
-def tank_decision(decision, tank, tariff_low):
-    """The same for a coil that shares its tank with the boiler; tank is None while the common rules are off."""
-    if tank is None:
-        return decision
-    if tank["goal"] is not None and (tank["hand"] or decision is None or decision.forced != "off"):
-        return DeviceDecision(True, solar=True, grid=True, forced="on", target=tank["goal"])
-    if decision is None:
-        return DeviceDecision(False)
-    if not decision.run:
-        return decision
-    # From the sun the water may be hotter than from the grid, which feeds ON as well.
-    paid = decision.forced == "on" or decision.grid and tariff_low is True
-    return replace(decision, target=tank["target"] if paid else tank["solar"])
 
 
 def decide(config, memory: SentenceMemory, facts, states, local, clock):

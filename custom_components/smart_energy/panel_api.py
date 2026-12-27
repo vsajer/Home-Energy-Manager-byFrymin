@@ -489,19 +489,23 @@ def device_rules(hass, connection, msg):
             connection.send_error(msg["id"], "invalid_format", "Zkontroluj pravidla.")
             return
         difference = changed(saved.get(msg["device"]), msg["settings"])
+        if msg["device"] == "boiler":
+            controller = entry.runtime_data
+            if controller.save_water_rules(msg["settings"], automatic="sentences" in difference) and difference:
+                controller.audit.record("settings", "rules_save", details={"device": "boiler", "changed": difference})
+            # OFF means that nothing heats the water, not even the main source.
+            if msg["settings"].get("override") == "off":
+                controller.set_boiler_main(False)
+            connection.send_result(msg["id"], {"rules": entry.options.get("device_rules", {})})
+            return
         saved[msg["device"]] = msg["settings"]
         if hass.config_entries.async_update_entry(entry, options={**entry.options, "device_rules": saved}):
             if msg["device"] == "ev":
                 entry.runtime_data.drop_finished_plan()
             entry.runtime_data.apply_device_rules()
-            if msg["device"] == "boiler":
-                entry.runtime_data.tell_heating()
             if difference:
                 entry.runtime_data.audit.record("settings", "rules_save",
                                                 details={"device": msg["device"], "changed": difference})
-        # OFF means that nothing heats the water, not even the main source.
-        if msg["device"] == "boiler" and msg["settings"].get("override") == "off":
-            entry.runtime_data.set_boiler_main(False)
     connection.send_result(msg["id"], {"rules": saved})
 
 
@@ -764,15 +768,15 @@ async def finish_heating_task(hass, connection, msg):
 @websocket_api.require_admin
 @websocket_api.websocket_command({
     "type": "smart_energy/heating/heat_water", vol.Required("entry_id"): str,
-    vol.Required("source"): vol.In(("boiler", "coil", None)),
+    vol.Required("on"): bool,
 })
 @websocket_api.async_response
 async def heat_water(hass, connection, msg):
-    """Heat the tank now with the chosen source, or end it."""
+    """Heat the tank once with the boiler, or end it."""
     if (entry := _loaded_entry(hass, connection, msg)) is None:
         return
     try:
-        await entry.runtime_data.heating.tank.async_heat(msg["source"])
+        await entry.runtime_data.heating.tank.async_heat(msg["on"])
     except ValueError as err:
         connection.send_error(msg["id"], "blocked", str(err))
         return

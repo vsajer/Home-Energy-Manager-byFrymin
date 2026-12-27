@@ -12,6 +12,10 @@ Pravidla se čtou shora a **platí první, které sedí**. Každé pravidlo ří
 
 Pravidlo jde **pozastavit**. Pozastavené je zašedlé a nepočítá se.
 
+## Místnosti
+
+Podmínka **místnost** použije teplotu, vlhkost nebo okno z místností, které vyplníš v **Topení a bojler → Místnosti**. Odvlhčovač tak může běžet při vlhkosti nad 60 % a jen se zavřeným oknem. **Celý dům** hlídá všechna okna najednou. Okno platí za otevřené i zavřené až po nastavené prodlevě.
+
 ## Regulátor (termostat, hygrostat)
 
 Má-li spotřebič vlastní termostat nebo hygrostat (entita `climate` nebo `humidifier`), HEM zásuvku nespíná. Regulátoru jen nastavuje hodnotu a režim.
@@ -22,7 +26,7 @@ Má-li spotřebič vlastní termostat nebo hygrostat (entita `climate` nebo `hum
 
 - **Udělá:** nastaví hodnotu a případně režim, nebo regulátor vypne.
 - **Jinak** (v prvním pravidle): platí, když žádné pravidlo neplatí.
-- **Okno:** při otevřeném okně HEM hodnotu nezvyšuje.
+- **Okno:** při otevřeném okně HEM hodnotu nezvyšuje. Prodlevy pro otevření a zavření nastavíš v **Topení a bojler → Místnosti**.
 - Hodnota se posílá **jen při změně pravidla**, takže ruční přenastavení zůstane.
 - Regulátor, který HEM vypnul pravidlem, zase zapne, až pravidlo přestane platit. Vypneš-li mezitím celé řízení HEM, zůstane vypnutý.
 

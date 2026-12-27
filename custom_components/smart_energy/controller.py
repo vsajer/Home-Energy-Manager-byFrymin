@@ -21,7 +21,8 @@ from .charge_plan import advance as advance_plan, holds as plan_holds, new_plan,
 from .costs import clean as clean_prices, flows, period_for, price_history, unit_price
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, SOURCE_ROLES, notify_targets
 from .departure import plan_departure
-from .device_rules import decide, fixed_decision, tank_decision
+from . import water_rules
+from .device_rules import decide
 from .history import CHARGING_MIN_W, source_category, counts_hours
 from .entity_roles import quantity_value, vehicle_climate_active
 from .indicator import Indicator
@@ -79,6 +80,7 @@ class EnergyController:
         self._unsubscribe_indicator = None
         self._unsubscribe_notifications = None
         self._notifications = WallboxNotifications(self)
+        self.water = None  # what the rules of the water say; None until they are read
         self._device_memory = {"ev": SentenceMemory(), "boiler": SentenceMemory(), "battery": SentenceMemory()}
         self._device_index = {}
         self._tariff_warned = None
@@ -807,28 +809,27 @@ class EnergyController:
         price = self.price()
         return None if price is None else price * (self._grid_share if self.source_solar() else 1)
 
-    def coil_waits(self):
-        """True when the boiler or the heat pump warms the same water cheaper than the low tariff would."""
-        return self.heating is not None and self.heating.coil_waits()
+    @property
+    def water_sentences(self):
+        """The rules of the hot water; the ones of an older version are not used."""
+        saved = self.entry.options.get("device_rules", {}).get("boiler") or {}
+        return saved.get("sentences", []) if saved.get("v") == water_rules.VERSION else []
+
+    def night_waits(self):
+        """True when NT heats only while the coil is the cheaper source."""
+        return water_rules.night_waits(self.water_sentences)
+
+    def main_lit(self):
+        """True while a rule may let the boiler or the heat pump heat the water."""
+        return water_rules.lit(self.water_sentences, "main")
 
     def coil_facts(self):
         """What the rules of the tank need to know about the coil."""
         mode = self._value("boiler")
         attributes = self._state("boiler").attributes if mode is not None else {}
-        override = self.entry.options.get("device_rules", {}).get("boiler", {}).get("override")
         temperature = attributes.get("current_temperature")
-        return {
-            # ON heats even with the automation of the boiler switched off.
-            "ready": (self.active and self.config["has_boiler"] and (self.config["control_boiler"] or override == "on")
-                      and mode is not None and override != "off"),
-            "heating": mode not in (None, "off") and attributes.get("hvac_action") == "heating",
-            "temperature": temperature if isinstance(temperature, (int, float)) else None,
-            "chosen": "ON" if override == "on" else "" if override else " + ".join(
-                name for name, key in (("SOLAR", "solar"), ("NT", "night")) if self.boiler_mode(key) is True),
-            "solar": not override and self.boiler_mode("solar") is True,
-            "night": not override and self.boiler_mode("night") is True and self._flag("tariff") is True,
-            "forecast": quantity_value(self._state("pv_forecast_today"), "energy"),
-        }
+        return {"heating": mode not in (None, "off") and attributes.get("hvac_action") == "heating",
+                "temperature": temperature if isinstance(temperature, (int, float)) else None}
 
     def _record_costs(self, eps_w, house_on_inverter, house_solar, car_grid_w, grid_w, pv_w):
         """Count what was taken from the grid and what the own supply saved, by tariff."""
@@ -1370,7 +1371,7 @@ class EnergyController:
         if boiler_rule is not None and boiler_block is None:
             if not boiler_rule.run:
                 boiler_block = {"effect": "resume", "name": "Ručně vypnuto" if boiler_rule.forced
-                                else "Vodu levněji ohřívá topení" if data.tariff is True and self.boiler_mode("night")
+                                else "Vodu levněji ohřívá topení" if data.tariff is True and self.night_waits() and self.heating.main_wins()
                                 else "Pravidla neohřívají"}
             elif boiler_mode == "off" and self._restore_mode is None and self._boiler_pending is None:
                 # Hand the start to the normal recovery, which waits for a confirmed reserve.
@@ -1758,6 +1759,7 @@ class EnergyController:
             "night_enabled": self.ev_mode("night"),
             "boiler_solar": self.boiler_mode("solar"),
             "boiler_night": self.boiler_mode("night"),
+            "boiler_rules": any(water_rules.is_coil(rule) and not rule.get("paused") for rule in self.water_sentences),
             **self.boiler_main(),
             "ev_override": self.entry.options.get("device_rules", {}).get("ev", {}).get("override"),
             "boiler_override": self.entry.options.get("device_rules", {}).get("boiler", {}).get("override"),
@@ -1953,11 +1955,9 @@ class EnergyController:
         return value
 
     def boiler_mode(self, name):
-        """True or False for the SOLAR or NT rule of the boiler, None before the first choice."""
-        options = self.entry.options
-        if "boiler_solar" not in options and "boiler_night" not in options:
-            return None
-        return options.get(f"boiler_{name}", False)
+        """True while a SOLAR or NT rule of the boiler may heat, None when no rule speaks about the coil."""
+        rules = self.water_sentences
+        return water_rules.lit(rules, name) if any(water_rules.is_coil(rule) for rule in rules) else None
 
     def tell_heating(self):
         """The rules of the tank say at once what the pressed button does."""
@@ -1969,49 +1969,61 @@ class EnergyController:
         settings = self.heating.settings if self.heating is not None else None
         if not settings or not settings["enabled"] or settings["water"] != "tank" or settings["source"] == "none":
             return {"boiler_main": None, "boiler_main_name": None}
-        return {"boiler_main": settings["tank"]["enabled"] and settings["tank"]["main"],
+        return {"boiler_main": self.main_lit(),
                 "boiler_main_name": "TČ" if settings["source"] == "pump" else "KOTEL"}
 
+    def save_water_rules(self, saved, automatic=False):
+        """Store the rules of the water and what follows from them; returns True when something has changed.
+
+        automatic says that a rule which may heat also switches the automation of the boiler on.
+        """
+        rules = saved.get("sentences", [])
+        options = dict(self.entry.options)
+        options["device_rules"] = {**options.get("device_rules", {}), "boiler": {**saved, "v": water_rules.VERSION}}
+        heats = any(water_rules.is_coil(rule) and not rule.get("paused") for rule in rules)
+        automatic = automatic and heats and self.config["has_boiler"] and not self.config["control_boiler"]
+        if automatic:
+            options["control_boiler"] = True
+        heating = options.get("heating")
+        if heating:
+            tank = heating.get("tank") or {}
+            before = tank.get("enabled", False)
+            options["heating"] = {**heating, "tank": {**tank, "enabled": heating.get("water") == "tank"
+                                                      and water_rules.managed(rules, before)}}
+        if not self.hass.config_entries.async_update_entry(self.entry, options=options):
+            return False
+        self.water = None
+        if automatic:
+            self.apply_controls({**self.config, "control_boiler": True})
+        if heating and options["heating"]["tank"]["enabled"] != before:
+            self.heating.apply()
+        self.apply_device_rules()
+        return True
+
+    def _press_water(self, override, **pressed):
+        saved = self.entry.options.get("device_rules", {}).get("boiler") or {}
+        rules = self.water_sentences
+        for button, on in pressed.items():
+            if on is not None:
+                rules = water_rules.press(rules, button, on)
+        if self.save_water_rules({**saved, "sentences": rules, "override": override}, automatic="main" not in pressed):
+            self.audit.record("settings", "mode_change", details={f"boiler_{button}": on for button, on in pressed.items() if on is not None})
+
     def set_boiler_main(self, on):
-        """Let the main source heat the water by the common rules, or leave the water to the coil."""
-        now = self.boiler_main()["boiler_main"]
-        if now is None:
+        """Let the main source heat the water by its rules, or leave the water to the coil."""
+        if self.boiler_main()["boiler_main"] is None:
             if on:
                 raise ValueError("V Sestavě vyber, že kotel ohřívá bojler.")
             return
-        if now is on:
-            return
-        settings = self.heating.settings
-        tank = {**settings["tank"], "main": on, "enabled": True}
-        present = self.heating.values.get("water_target")
-        # The first time, the usual temperature is the one the boiler has.
-        if not settings["tank"]["enabled"] and tank["target"] == 52 and present and tank["minimum"] + 5 <= present <= 60:
-            tank["target"] = round(present)
-        options = {**self.entry.options, "heating": {**settings, "tank": tank}}
-        if self.hass.config_entries.async_update_entry(self.entry, options=options):
-            self.audit.record("settings", "mode_change", details={"boiler_main": on})
-            self.heating.apply()
-            self._request()
+        self._press_water((self.entry.options.get("device_rules", {}).get("boiler") or {}).get("override"), main=on)
 
     async def async_set_boiler_modes(self, *, solar=None, night=None):
-        """A press of SOLAR or NT: switch the rule and hand heating back to the automation."""
+        """A press of SOLAR or NT: switch the rules and hand heating back to the automation."""
         async with self.action_lock:
             if not self.config["has_boiler"]:
                 raise ValueError("Bojler je v nastavení systému vypnutý.")
-            options = {**self.entry.options, "control_boiler": True,
-                       "boiler_solar": bool(self.boiler_mode("solar")), "boiler_night": bool(self.boiler_mode("night"))}
-            for key, value in (("boiler_solar", solar), ("boiler_night", night)):
-                if value is not None:
-                    options[key] = value
-            rules = dict(options.get("device_rules", {}))
-            rules["boiler"] = {**rules.get("boiler", {}), "override": None}
-            options["device_rules"] = rules
-            if self.hass.config_entries.async_update_entry(self.entry, options=options):
-                self.apply_controls({**self.config, "control_boiler": True})
-                self.audit.record("settings", "mode_change",
-                                  details={"boiler_solar": options["boiler_solar"], "boiler_night": options["boiler_night"]})
-            self._request()
-            self.tell_heating()
+            # Without the automation the buttons are dark, so the first press lights them.
+            self._press_water(None, solar=solar, night=night)
 
     async def async_set_ev_modes(self, *, solar=None, night=None):
         """A press of SOLAR or NT: switch the rule and hand charging back to the automation."""
@@ -2038,14 +2050,9 @@ class EnergyController:
         """Read the rules of the charger, the boiler or the battery and send their notices."""
         saved = self.entry.options.get("device_rules", {}).get(device) or {}
         if device == "boiler":
-            # The boiler has the fixed SOLAR and NT rules, like the car; stored sentences are not used.
-            self._device_index[device] = None
-            if not self.active:
-                return None
-            night = self.boiler_mode("night")
-            decision = fixed_decision(saved.get("override"), self.boiler_mode("solar"),
-                                      False if night and self.coil_waits() else night, data.tariff)
-            return tank_decision(decision, self.heating.tank.coil() if self.heating is not None else None, data.tariff)
+            before, self.water = self.water, None
+            if saved.get("v") != water_rules.VERSION:
+                saved = {"override": saved["override"]} if saved.get("override") else {}
         if device == "ev":
             # The car has fixed rules (SOLAR, NT, ON); only the ON/OFF press is stored here.
             saved = {"override": saved["override"]} if saved.get("override") else {}
@@ -2080,6 +2087,8 @@ class EnergyController:
         facts = self._sentence_facts(item, data, dt_util.as_local(dt_util.utcnow()), surplus)
         facts.pop("running", None)
         facts["device"] = "on" if running else "off"
+        if device == "boiler":
+            return self._water_decision(item, saved, memory, facts, enabled, before)
         decision = decide(saved, memory, facts, self.hass.states, dt_util.as_local(dt_util.utcnow()), monotonic())
         for index in memory.notices:
             rule = saved["sentences"][index]
@@ -2088,6 +2097,27 @@ class EnergyController:
             self._device_index[device] = None
             return None
         self._device_index[device] = decision.index
+        return decision
+
+    def _water_decision(self, item, saved, memory, facts, enabled, before):
+        """The rules of the coil and of the boiler; what is for the boiler waits in self.water for the heating."""
+        rules = saved.get("sentences", [])
+        if self.heating is not None:
+            if facts["temp"] is None:
+                facts["temp"] = self.heating.values.get("water_temperature")
+            available = self.config["has_boiler"] and self._value("boiler") is not None and saved.get("override") != "off"
+            facts["cheaper"] = "coil" if available and not self.heating.main_wins() else "main"
+        self.water = water_rules.read(rules, memory, facts, self.hass.states, dt_util.as_local(dt_util.utcnow()), monotonic(),
+                                      saved.get("override"))
+        for index in memory.notices:
+            self._notify_in_background(item, rules[index]["text"], rules[index].get("to"))
+        if before is None or (before.main_index, before.main_target) != (self.water.main_index, self.water.main_target):
+            self.tell_heating()
+        decision = self.water.coil
+        self._device_index["boiler"] = self.water.coil_index
+        if decision is None or not (enabled or saved.get("override")):
+            self._device_index["boiler"] = None
+            return None
         return decision
 
     def _signed_power(self, key):
@@ -2416,6 +2446,7 @@ class EnergyController:
             "home": None if persons is None else "yes" if persons > 0 else "no",
             "sunrise": self._sun_minute("sunrise", local),
             "sunset": self._sun_minute("sunset", local),
+            "rooms": {room["id"]: room for room in self.heating.thermostat.rooms()} if self.heating is not None else {},
         }
 
     def _sun_minute(self, event, local):
@@ -2591,6 +2622,8 @@ class EnergyController:
 
     def _window_open(self, automation):
         window = window_of(automation)
+        if window and self.heating is not None:
+            return self.heating.thermostat.aired(window)  # with the delays the user has set for all windows
         return bool(window) and window_open(self.hass.states.get(window))
 
     async def _switch_appliance(self, item, desired, *, context=None):
@@ -2834,7 +2867,7 @@ class EnergyController:
 
     def _sun_covers_boiler(self, data, rule):
         """With SOLAR or ON and enough sun the boiler stays on the inverter."""
-        if not (rule.forced or self.boiler_mode("solar")) or None in (data.pv_w, self._house_base):
+        if not (rule.solar or self.boiler_mode("solar")) or None in (data.pv_w, self._house_base):
             return False
         return data.pv_w - self._house_base - self.config["pv_reserve_w"] >= self.config["boiler_w"]
 
@@ -2969,9 +3002,9 @@ class EnergyController:
         return value if value >= MIN_A else None
 
     async def _set_thermostat(self, wanted):
+        """Put a running thermostat into the mode, preset and temperature of the winning rule."""
         index = self._device_index.get("boiler")
         self._why["boiler"] = "Pravidlo ohřevu" if index is None else f"Pravidlo {index + 1}"
-        """Put a running thermostat into the mode, preset and temperature of the winning rule."""
         state = self._state("boiler")
         attributes = state.attributes
         if wanted.mode and wanted.mode != state.state and wanted.mode in attributes.get("hvac_modes", []):
@@ -2979,11 +3012,15 @@ class EnergyController:
         if (wanted.preset and wanted.preset != attributes.get("preset_mode")
                 and wanted.preset in attributes.get("preset_modes", [])):
             await self._call("boiler", "set_preset_mode", preset_mode=wanted.preset)
-        if wanted.target is not None and attributes.get("temperature") is not None:
-            goal = max(attributes.get("min_temp", wanted.target), min(wanted.target, attributes.get("max_temp", wanted.target)))
+        tank = self.heating.tank if self.heating is not None else None
+        if attributes.get("temperature") is None:
+            return
+        target = wanted.target if wanted.target is not None else tank and tank.own_coil()
+        if target is not None:
+            goal = max(attributes.get("min_temp", target), min(target, attributes.get("max_temp", target)))
             if goal != attributes["temperature"]:
-                if self.heating is not None and self.heating.tank.coil():
-                    self.heating.tank.replaced(attributes["temperature"])
+                if wanted.target is not None and tank is not None:
+                    tank.replaced(attributes["temperature"])
                 await self._call("boiler", "set_temperature", temperature=goal)
 
     async def _evaluate_boiler(self, demand, allowed, alarm=False, eps_hold=False, *, rule_block=None,
@@ -3064,6 +3101,7 @@ class EnergyController:
         self._publish("boiler", {
             "state": "blocked" if blocked else mode or "unknown",
             "rule_index": self._device_index.get("boiler"),
+            "rules_active": list(self.water.active) if self.water else [],
             "reason": reason,
             "control_enabled": control,
             "eps_active_w": overload_w,

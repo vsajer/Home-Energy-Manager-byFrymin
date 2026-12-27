@@ -186,3 +186,16 @@ def test_notice_target_must_be_a_phone():
     rule = {"action": "notify", "text": "Done", "when": []}
     assert valid_sentences([{**rule, "to": "notify.mobile_app_pixel"}])
     assert not valid_sentences([{**rule, "to": "script.open_door"}])
+
+
+def test_a_room_is_a_condition():
+    humid = {"kind": "room", "room": "2", "what": "humidity", "op": "ge", "value": 60}
+    closed = {"kind": "room", "room": "2", "what": "window", "value": "closed"}
+    rules = [on([humid, closed])]
+    assert valid_sentences(rules) and not valid_sentences([on([{**closed, "value": "on"}])])
+    assert not valid_sentences([on([{**humid, "what": "light"}])])
+    room = {"humidity": 65, "window": "closed"}
+    assert run(SentenceMemory(), rules, rooms={"2": room}) == 0
+    assert run(SentenceMemory(), rules, rooms={"2": {**room, "window": "open"}}) is None
+    assert run(SentenceMemory(), rules, rooms={"2": {**room, "humidity": None}}) is None
+    assert run(SentenceMemory(), rules, rooms={}) is None

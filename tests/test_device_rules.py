@@ -49,7 +49,9 @@ def test_reached_charge_releases_only_after_a_drop():
 
 def test_only_supported_rules_are_saved():
     assert valid_device_rules({"sentences": [rule()], "override": None})
-    assert not valid_device_rules({"sentences": [rule("any")]})
+    assert valid_device_rules({"sentences": [rule("any"), rule("main")], "v": 2}) and not valid_device_rules({"v": 1})
+    assert not valid_device_rules({"sentences": [rule("main")]}, "ev")
+    assert not valid_device_rules({"sentences": [{**rule("main"), "target": 70}]})
     assert not valid_device_rules({"sentences": [{"action": "manual"}]})
     assert not valid_device_rules({"override": "maybe"})
     assert not valid_device_rules({"extra": 1})

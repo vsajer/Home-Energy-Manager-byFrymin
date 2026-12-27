@@ -1,5 +1,5 @@
-import { describeRule } from "./appliance-editor.js?v=4.4.2";
-import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles } from "./heating.js?v=4.4.2";
+import { describeRule } from "./appliance-editor.js?v=4.4.3";
+import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts } from "./heating.js?v=4.4.3";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -1137,7 +1137,7 @@ export function newsLines(data, boiler, outlets, tank = {}, around = {}, now = D
     const degrees = (value) => value != null && number(Number(value)) ? Math.round(Number(value)) : null;
     const water = degrees(tank.current_temperature);
     const aim = degrees(tank.temperature);
-    const off = data.boiler_override === "off" || data.boiler_solar === false && data.boiler_night === false;
+    const off = data.boiler_override === "off" || data.boiler_solar === false && data.boiler_night === false && !data.boiler_rules;
     const byMain = data.boiler_main === true;
     let text = "Bojler" + (water === null ? "" : " má " + water + " °C");
     if (boiler.heating === true) text += (water === null ? "" : " a") + " hřeje" + (aim > water ? " na " + aim + " °C" : "");
@@ -1276,7 +1276,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=4.4.2" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=4.4.3" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -1503,7 +1503,7 @@ export function boilerPressed(data) {
   // The boiler of the heating is a choice of its own, whatever the coil does.
   const main = data?.boiler_main === true;
   return { on: forced === "on", solar, night, main,
-    off: !main && (forced === "off" || !forced && !solar && !night && data?.boiler_solar != null) };
+    off: !main && (forced === "off" || !forced && !solar && !night && !data?.boiler_rules && data?.boiler_solar != null) };
 }
 
 class SmartEnergyBoiler extends HTMLElement {
@@ -1645,6 +1645,12 @@ class SmartEnergyHeating extends HTMLElement {
       .card .stats dd { display:block; font-size:15px; line-height:19px; font-weight:700; min-height:0; }
       .stats small { display:block; line-height:15px; } .stats small:empty { display:none; }
       :host([panel-controls]) .stats [data-detail] { cursor:pointer; }
+      .room-heat { margin-top:9px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding:8px 10px; text-align:center;
+        border:1px solid #ff9a5c; border-radius:12px; background:linear-gradient(180deg,#3a2415cc,#1c1512cc); }
+      .room-heat[hidden] { display:none; } :host([panel-controls]) .room-heat { cursor:pointer; }
+      .room-heat[data-off] { border-color:#456581; background:#0b1b2b80; }
+      .room-heat dd { font-size:19px; line-height:23px; font-weight:700; color:#fff3e8; font-variant-numeric:tabular-nums; overflow-wrap:normal; white-space:nowrap; }
+      .room-heat small { display:block; font-size:11px; color:#b8cbdc; }
       .note { margin:0; color:#c1d9e8; font-size:11px; }
       .note[data-warning] { color:#ffc45e; font-weight:650; }
       .note:empty { display:none; }
@@ -1662,6 +1668,7 @@ class SmartEnergyHeating extends HTMLElement {
         </div>
         ${newsBox}
       </div>
+      <div class="room-heat" data-detail="heating-program" tabindex="0" role="button" hidden></div>
       <dl class="stats"></dl>
       </section>`;
     bindCardDetail(this, "heating");
@@ -1694,7 +1701,7 @@ class SmartEnergyHeating extends HTMLElement {
     const pressed = boilerPressed(ev);
     facts.live.coilAim = !shared ? null : pressed.on ? "ON" : pressed.solar && pressed.night ? "SOL+NT" : pressed.solar ? "SOLAR" : pressed.night ? "NT" : pressed.main ? ev.boiler_main_name : pressed.off ? "OFF" : null;
     if (data.tank?.enabled && data.tank.state !== "blocked" && !pressed.on && (data.tank.hand || pressed.main && (pressed.solar || pressed.night))) {
-      facts.live.coilAim = { boiler:ev?.boiler_main_name ?? "KOTEL", coil:"SPIRÁLA" }[data.tank.hand?.source] ?? "AUTO";
+      facts.live.coilAim = data.tank.hand ? ev?.boiler_main_name ?? "KOTEL" : "AUTO";
     }
     const setup = { source:data.source, water:data.water, emitter:data.emitter, coil:data.coil };
     this.draw(".picture", [setup, facts.live], (box) => {
@@ -1709,6 +1716,13 @@ class SmartEnergyHeating extends HTMLElement {
       return tile;
     };
     this.draw(".charge-stats", facts.stats, (box) => box.replaceChildren(...facts.stats.map(row)));
+    const room = heating?.enabled ? roomFacts(data) : null;
+    root.querySelector(".room-heat").hidden = !room;
+    if (room) this.draw(".room-heat", room, (box) => {
+      box.toggleAttribute("data-off", room.off);
+      box.setAttribute("aria-label", "Termostat: " + room.parts.map(([name, value]) => name + " " + value).join(", ") + ". Otevřít termostat");
+      box.replaceChildren(...room.parts.map(row));
+    });
     this.draw(".stats", [facts.tiles, shared], (box) => {
       const focused = [...box.children].indexOf(root.activeElement);
       box.replaceChildren(...facts.tiles.map((facts, index) => {
@@ -1918,7 +1932,7 @@ class SmartEnergyCard extends HTMLElement {
     holder.style.cssText = "position:fixed; width:0; height:0; overflow:hidden";
     this.detail = holder;
     try {
-      await import("./energy-panel.js?v=4.4.2");
+      await import("./energy-panel.js?v=4.4.3");
       const panel = document.createElement("smart-energy-panel");
       panel.route = { path: "/" };
       panel.narrow = window.matchMedia("(max-width: 870px)").matches;

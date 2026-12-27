@@ -19,15 +19,13 @@ def entry(uid, entity, platform="mqtt", disabled=None):
 
 def test_defaults_are_off_and_clean_is_stable():
     settings = clean(None)
-    assert settings["enabled"] is False and settings["cheaper_source"] is False
+    assert settings["enabled"] is False
     assert clean(settings) == settings
     assert clean({**settings, "gas": {"periods": [GAS], "kwh_per_m3": 10.5}})["gas"]["periods"] == [GAS]
 
 
 def test_coil_and_its_rule_need_a_tank_and_another_source():
     assert clean({"water": "flow", "coil": True, "cheaper_source": True})["coil"] is False
-    assert clean({"water": "tank", "coil": True, "cheaper_source": True})["cheaper_source"] is True
-    assert clean({"water": "tank", "coil": True, "cheaper_source": True, "source": "electric"})["cheaper_source"] is False
 
 
 @pytest.mark.parametrize("bad", [
@@ -96,10 +94,10 @@ def test_prices():
 
 def test_sources_without_a_meter_and_a_tank_of_its_own():
     alone = clean({"water": "electric", "cheaper_source": True})
-    assert alone["coil"] is True and alone["cheaper_source"] is False
+    assert alone["coil"] is True and "cheaper_source" not in alone
     for source in ("solid", "district"):
         settings = clean({"source": source, "water": "tank", "coil": True, "cheaper_source": True})
-        assert settings["coil"] is True and settings["cheaper_source"] is False
+        assert settings["coil"] is True
         assert heat_price(settings, 2, 5) is None
 
 
@@ -114,13 +112,10 @@ def test_the_coil_gives_way_only_to_a_cheaper_source_that_works():
     assert not main_source_wins(settings, warm, True, False, None, 3)
     assert not main_source_wins(settings, {**warm, "water_enabled": False}, True, False, 2, 3)
     assert not main_source_wins({**settings, "enabled": False}, warm, True, False, 2, 3)
-    assert not main_source_wins({**settings, "cheaper_source": False}, warm, True, False, 2, 3)
     # A tank of its own has only the coil, whatever the rules and the price of the gas.
     ruled = {"enabled": True, "tank": {"enabled": True}}
     assert main_source_wins(clean({**ruled, "water": "tank", "coil": True}), warm, True, False, 2, 3)
     assert not main_source_wins(clean({**ruled, "water": "electric"}), warm, True, False, 2, 3)
-    left_to_the_coil = {"enabled": True, "main": False}
-    assert not main_source_wins(clean({**ruled, "tank": left_to_the_coil, "water": "tank", "coil": True}), warm, True, False, 2, 3)
 
 
 def test_cold_water_lets_the_coil_heat_until_it_is_warm_again():
@@ -257,7 +252,7 @@ def test_pulses_are_counted_once_each():
 def test_a_house_without_a_boiler_keeps_only_a_tank_of_its_own():
     control = {"enabled": True, "room": "sensor.room", "outside": "sensor.out"}
     settings = clean({"source": "none", "water": "tank", "control": control, "tank": {"enabled": True}})
-    assert (settings["water"], settings["coil"], settings["control"]["enabled"], settings["tank"]["enabled"]) == ("electric", True, True, True)
+    assert (settings["water"], settings["coil"], settings["control"]["enabled"], settings["tank"]["enabled"]) == ("electric", True, True, False)
     assert clean({"source": "none", "water": "flow"})["water"] == "none"
     assert heat_price(settings, 2, 5) is None
 
