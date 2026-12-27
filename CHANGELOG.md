@@ -4,6 +4,8 @@
 
 - **Karta Topení** ukazuje v rohu obrázku teplotu a vlhkost doma. Vlhkost je průměr místností, nebo čidlo **Vlhkost doma** v Regulaci topení.
 - **Dlaždice Bojler** ukazuje zvlášť Kotel a Spirálu: jestli ohřívají, dnešní spotřebu, čas a cenu.
+- **ON u bojleru** znamená jen spirálu. KOTEL mezitím zhasne a po vypnutí ON zase pokračuje.
+- **Termostat ručně** jde ovládat hned, ruční volba sama vypne automatiku bojleru.
 
 ## 4.4.3
 

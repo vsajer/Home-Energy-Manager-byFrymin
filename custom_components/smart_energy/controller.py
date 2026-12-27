@@ -1065,8 +1065,24 @@ class EnergyController:
                 self._set_position(command, value)
                 return
             key, service, data = manual_service(self, command, value)
+            if key == "boiler":
+                self._release_boiler()
             if not await self._call(key, service, context=context, **data):
                 raise ValueError(self._errors.get(key, "Povel už byl odeslán. Zkontroluj stav zařízení."))
+
+    def _release_boiler(self):
+        """Whoever sets the thermostat by hand takes it from the automation and from ON and OFF."""
+        saved = self.entry.options.get("device_rules", {}).get("boiler") or {}
+        if not self.config["control_boiler"] and not saved.get("override"):
+            return
+        options = {**self.entry.options, "control_boiler": False}
+        if saved.get("override"):
+            options["device_rules"] = {**options["device_rules"], "boiler": {**saved, "override": None}}
+        if self.hass.config_entries.async_update_entry(self.entry, options=options):
+            self.water = None
+            self.apply_controls({**self.config, "control_boiler": False})
+            self.apply_device_rules()
+            self.audit.record("settings", "mode_change", details={"control_boiler": False})
 
     def _set_position(self, command, value):
         """A press on a three-position selector: a position set by hand, or back to the rules."""
@@ -2015,7 +2031,9 @@ class EnergyController:
             if on:
                 raise ValueError("V Sestavě vyber, že kotel ohřívá bojler.")
             return
-        self._press_water((self.entry.options.get("device_rules", {}).get("boiler") or {}).get("override"), main=on)
+        override = (self.entry.options.get("device_rules", {}).get("boiler") or {}).get("override")
+        # ON means the coil alone, so the boiler ends it. OFF of the coil may stay.
+        self._press_water(None if on and override == "on" else override, main=on)
 
     async def async_set_boiler_modes(self, *, solar=None, night=None):
         """A press of SOLAR or NT: switch the rules and hand heating back to the automation."""

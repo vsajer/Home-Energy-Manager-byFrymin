@@ -1138,7 +1138,7 @@ export function newsLines(data, boiler, outlets, tank = {}, around = {}, now = D
     const water = degrees(tank.current_temperature);
     const aim = degrees(tank.temperature);
     const off = data.boiler_override === "off" || data.boiler_solar === false && data.boiler_night === false && !data.boiler_rules;
-    const byMain = data.boiler_main === true;
+    const byMain = data.boiler_main === true && data.boiler_override !== "on";
     let text = "Bojler" + (water === null ? "" : " má " + water + " °C");
     if (boiler.heating === true) text += (water === null ? "" : " a") + " hřeje" + (aim > water ? " na " + aim + " °C" : "");
     else if (data.boiler_override === "on") text += ", je zapnutý na ON" + (aim === null ? "" : " a termostat drží " + aim + " °C");
@@ -1500,8 +1500,8 @@ export function boilerPressed(data) {
   const allowed = !forced && data?.modes?.control_boiler !== false;
   const solar = allowed && data?.boiler_solar === true;
   const night = allowed && data?.boiler_night === true;
-  // The boiler of the heating is a choice of its own, whatever the coil does.
-  const main = data?.boiler_main === true;
+  // The boiler of the heating is a choice of its own, but ON is the coil alone.
+  const main = data?.boiler_main === true && forced !== "on";
   return { on: forced === "on", solar, night, main,
     off: !main && (forced === "off" || !forced && !solar && !night && !data?.boiler_rules && data?.boiler_solar != null) };
 }

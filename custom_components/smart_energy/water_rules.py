@@ -100,6 +100,9 @@ def plan(rules, active, override, tariff_low, goal=None):
     result = {"main_index": main, "main_target": rules[main].get("target") if main is not None else None}
     if override:
         on = override == "on"
+        if on:  # ON is the coil alone; the boiler goes on with its rules once ON is over
+            result = {"main_index": None, "main_target": None}
+            main = None
         # ON takes from the grid, so it heats to what the rules for the grid ask for.
         coil = sorted((rule for rule in rules if is_coil(rule) and rule.get("target") is not None),
                       key=lambda rule: rule["source"] == "solar")

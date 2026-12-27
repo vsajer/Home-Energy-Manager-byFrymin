@@ -3,8 +3,6 @@
 def manual_service(controller, command, value):
     """Return a validated service call for a known action and configured target."""
     if command in {"boiler_on", "boiler_off", "boiler_preset"}:
-        if controller.config["control_boiler"]:
-            raise ValueError("Bojler právě řídí automatika. Pro ruční povel ji vypni v nastavení panelu.")
         return _boiler_service(controller, command, value)
     raise ValueError("Neznámý povel.")
 

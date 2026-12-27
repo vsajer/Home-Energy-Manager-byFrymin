@@ -2280,7 +2280,7 @@ class SmartEnergyPanel extends HTMLElement {
     }
     const active = ev.interventions_active === true;
     const boilerDisabled = !active || !this.entitySettings || this.commandPending
-      || !thermostatAvailable || ev.modes?.control_boiler === true || boiler.control_enabled === true;
+      || !thermostatAvailable;
     for (const button of this.boilerPresets.children) {
       const selected = button.value === thermostat?.attributes?.preset_mode;
       button.setAttribute("aria-pressed", String(selected));
@@ -2654,10 +2654,8 @@ class SmartEnergyPanel extends HTMLElement {
       boiler_reason: boiler.reason ?? "",
       boiler_error: boiler.last_error ?? "",
       boiler_manual: ev.interventions_active !== true ? ""
-        : ev.modes?.control_boiler === true ? "Tlačítka níže jsou zamčená, protože bojler řídí automatika. Pro ruční ovládání ji vypni."
-          : boiler.control_enabled !== true ? ""
-            : ["on", "off"].includes(ev.boiler_override) ? `Tlačítka níže jsou zamčená, protože termostat drží tlačítko ${ev.boiler_override.toUpperCase()} nahoře. Stiskni ho znovu a odemknou se.`
-              : "Tlačítka níže jsou zamčená, protože ohřev teď řídí pravidla pro teplou vodu.",
+        : ev.modes?.control_boiler === true || boiler.control_enabled === true ? "Ruční volba níže vypne automatiku bojleru. Zpátky ji zapneš tady nebo tlačítkem SOLAR či NT."
+          : "Spirálu řídíš ručně, pravidla pro ni stojí. Zpátky je pustíš zapnutím automatiky.",
     };
     for (const [key, value] of Object.entries(values)) {
       const target = this.fields[key];

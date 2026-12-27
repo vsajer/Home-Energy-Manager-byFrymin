@@ -45,8 +45,16 @@ def test_do_not_heat_ends_the_reading():
 def test_whenever_takes_from_the_grid_and_on_too():
     assert look([on("any", 45)]).coil.forced == "on" and look([on("any", 45)]).coil.grid
     pressed = look([on("solar", 60), on("low", 52), on("main")], "on")
-    assert (pressed.coil.target, pressed.coil.forced, pressed.main_index) == (52, "on", 2)
+    assert (pressed.coil.target, pressed.coil.forced, pressed.main_index) == (52, "on", None)
     assert look([on("solar")], "off").coil.run is False
+
+
+def test_on_is_the_coil_alone():
+    rules = [on("solar", 60), on("main", 53)]
+    assert look(rules).main_index == 1
+    forced = look(rules, override="on")
+    assert forced.coil.grid and forced.main_index is None and forced.main_target is None and forced.active == ()
+    assert look(rules, override="off").main_index == 1
 
 
 def test_the_cheaper_source_is_a_condition():

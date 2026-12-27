@@ -34,7 +34,7 @@ Nabíjení má tři pevná pravidla **SOLAR**, **NT** a **ON**. SOLAR a NT mohou
 
 Elektrický bojler nebo spirálu vyber v **Nastavení → Topení a bojler → Sestava**. Potom v **Teplá voda → Spirála** přiřaď termostat nebo relé spirály.
 
-Ohřev řídí **Pravidla ohřevu** v části Teplá voda. Skládají se stejně jako [pravidla spotřebičů](pravidla.md), jen zdroj je jiný: **SOLAR** ohřívá spirálou z přebytku, **NT** spirálou v nízkém tarifu, **spirála kdykoli** i ze sítě a **KOTEL** (u čerpadla **TČ**) kotlem, který ohřívá stejný bojler. Tlačítka SOLAR, NT a KOTEL svoje pravidla zapínají a pozastavují, když žádné není, vytvoří ho. **ON** ohřívá hned, **OFF** ohřev vypne. Bez pravidla HEM ohřev neřídí.
+Ohřev řídí **Pravidla ohřevu** v části Teplá voda. Skládají se stejně jako [pravidla spotřebičů](pravidla.md), jen zdroj je jiný: **SOLAR** ohřívá spirálou z přebytku, **NT** spirálou v nízkém tarifu, **spirála kdykoli** i ze sítě a **KOTEL** (u čerpadla **TČ**) kotlem, který ohřívá stejný bojler. Tlačítka SOLAR, NT a KOTEL svoje pravidla zapínají a pozastavují, když žádné není, vytvoří ho. **ON** ohřívá hned a jen spirálou, kotel mezitím čeká. **OFF** ohřev vypne. V detailu bojleru je i **Termostat ručně**: ruční volba vypne automatiku bojleru, zpátky ji vrátí přepínač nebo tlačítko SOLAR či NT. Bez pravidla HEM ohřev neřídí.
 
 ## 4. Topení
 

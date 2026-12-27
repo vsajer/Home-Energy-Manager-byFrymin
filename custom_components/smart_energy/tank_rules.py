@@ -202,6 +202,8 @@ class TankRules:
             return "Ohřev vody je vypnutý přímo v kotli."
         if not ready:
             return "Kotel teď ohřev vody nenabízí."
+        if found == "idle" and plan.coil is not None and plan.coil_index is None and plan.coil.forced == "on":
+            return f"Tlačítko ON: vodu ohřívá spirála, kotel hlídá jen {wish:.0f} °C."
         return {"hand": f"Kotel jednou ohřeje vodu na {wish:.0f} °C.",
                 "sun": f"Vodu ohřívá spirála, kotel čeká a hlídá jen {wish:.0f} °C.",
                 "idle": f"Žádné pravidlo teď kotel nepouští, hlídá jen {wish:.0f} °C.",
