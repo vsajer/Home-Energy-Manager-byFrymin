@@ -100,6 +100,10 @@ class RoomHeads:
     def zones(self):
         return [zone for zone in self.thermostat.monitor.settings["control"]["zones"] if self.works(zone)]
 
+    def closed(self, zone):
+        """Whether an open window keeps the heads of the zone shut."""
+        return zone["window_heads"] and self.thermostat.aired(zone["window"])
+
     def turned_on(self, zone):
         return self.hand.get(zone["id"], {}).get("on", True)
 
@@ -130,7 +134,7 @@ class RoomHeads:
         now, result = dt_util.utcnow().timestamp(), {}
         for zone in self.zones():
             temperature = self.thermostat.held(zone["temperature"], now)
-            if zone["drives"] and self.turned_on(zone) and temperature is not None and not self.thermostat.aired(zone["window"]):
+            if zone["drives"] and self.turned_on(zone) and temperature is not None and not self.closed(zone):
                 result["room:" + zone["id"]] = (temperature, self.aim(zone)["target"], zone["name"])
         return result
 
@@ -170,12 +174,12 @@ class RoomHeads:
         target, output = aim["target"], zone["output"]
         temperature = self.thermostat.held(zone["temperature"], now)
         frozen = temperature is not None and temperature < FROST
-        opened = self.thermostat.aired(zone["window"])
+        opened = self.closed(zone)
         closed = (opened or not on) and not frozen
         error = None if temperature is None else (FROST + 1 if frozen and not on else target) - temperature
         name = zone["name"] or zone["temperature"]
         if temperature is None:
-            self.warnings.append(f"{name}: chybí teplota místnosti, hlavice jedou nouzově")
+            self.warnings.append(f"{name}: chybí teplota TH zóny, hlavice jedou nouzově")
         shown = {**aim, "output": output, "on": on, "runs": runs, "temperature": temperature}
         head.learn(now, error or 0, output, not runs or closed or error is None)
         calls = []
@@ -201,7 +205,7 @@ class RoomHeads:
             for entity in zone["heads"]:
                 calls += self._switch(entity, wants, now, name)
         shown["text"] = ("Vypnuto, hlídá se jen mráz." if not on else "Otevřené okno, hlavice jsou zavřené." if closed
-                         else "Kotel netopí, hlavice čekají." if not runs else "Chybí teplota místnosti." if error is None
+                         else "Kotel netopí, hlavice čekají." if not runs else "Chybí teplota TH zóny." if error is None
                          else "Přitápí." if error > .2 else "Je teplo, nepřitápí." if error < -.2 else "Drží teplotu.")
         self.published[zone["id"]] = shown
         return calls

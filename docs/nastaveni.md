@@ -62,10 +62,10 @@ Na záložce **Topení a bojler** vyber **Sestavu** a potvrď ji. Tím se topen�
 HEM z venkovní teploty a teploty doma počítá, jak teplou vodu má kotel posílat. Potřebuješ kotel s entitou `number` pro požadovanou teplotu vody (v EMS‑ESP `selflowtemp`), teplotu doma (jedno čidlo nebo průměr) a teplotu venku nebo počasí.
 
 1. Jiný regulátor kotle (třeba SAT) v **Nastavení → Zařízení a služby** zakaž nebo odeber, dokud běží, HEM neřídí. SAT mohl v kotli nechat nízkou nejvyšší teplotu topení (`heatingtemp`), zkontroluj ji.
-2. Vyber **Teplotu doma** a **Teplotu venku nebo počasí**. **Vlhkost doma** je jen pro zobrazení na kartě, prázdná znamená průměr místností.
+2. Vyber **Teplotu doma** a **Teplotu venku nebo počasí**. **Vlhkost doma** je jen pro zobrazení na kartě, prázdná znamená průměr TH zón.
 3. Nastav **Teplotu vody při −12 °C venku**. Pro radiátory začni na 50 °C, pro podlahovku na 35 °C. Přesnou hodnotu ti HEM časem navrhne v detailu topení.
 4. Nastav **Nejvyšší teplotu vody**. U podlahovky se řiď tím, co dovolí podlaha.
-5. Na kartě **Místnosti** přidej postupně místnosti a u každé vyplň teplotu, vlhkost a okno. Z místností se zaškrtnutým **Řídí kotel** počítá HEM průměr, který platí místo Teploty doma. Místnost s otevřeným oknem vynechá. Místnost, která má místo teploměru termostat, má svůj cíl a kotel topí i jen kvůli ní. **Okna celého domu** zastaví celé topení. V **Počasí a předpověď** vyber počasí s hodinovou předpovědí; HEM pak topí dopředu podle oteplení a ochlazení. V tabulce **Koeficient podle počasí** nastav, o kolik stupňů topit víc (+) nebo míň (−), když prší, svítí slunce nebo fouká.
+5. Na kartě **TH zóny** přidej postupně zóny a u každé vyplň teplotu, vlhkost a okno. Ze zón se zaškrtnutým **TH řídí kotel** počítá HEM průměr, který platí místo Teploty doma. Zónu s otevřeným oknem vynechá. Zóna, která má místo teploměru termostat, má svůj cíl a kotel topí i jen kvůli ní. Okno se zaškrtnutým **Okno blokuje kotel** zastaví celé topení. Stav všech oken počítá HEM sám do `binary_sensor.smart_energy_windows`. V **Počasí a předpověď** vyber počasí s hodinovou předpovědí; HEM pak topí dopředu podle oteplení a ochlazení. V tabulce **Koeficient podle počasí** nastav, o kolik stupňů topit víc (+) nebo míň (−), když prší, svítí slunce nebo fouká.
 6. Ve **Výstupu termostatu** nech **Vodu v kotli**, nebo zvol **Jen PWM výstup**, když má termostat řídit něco jiného než kotel. Kotel pak HEM nechá být a `climate.smart_energy_heating` funguje jako samostatný virtuální termostat. Příklad automatizace pro relé:
 
    ```yaml
@@ -82,21 +82,21 @@ HEM z venkovní teploty a teploty doma počítá, jak teplou vodu má kotel pos�
 
 Podlahovku chraň i mechanicky (termostatický ventil, havarijní termostat). HEM ji nenahrazuje.
 
-### Termostat místnosti a hlavice na radiátorech
+### Termostat TH zóny a hlavice na radiátorech
 
-Na kartě **Místnosti** může mít každá místnost vlastní termostat. Potřebuje samostatný teploměr v pokoji a jednu až čtyři hlavice.
+Na kartě **TH zóny** může mít každá zóna vlastní termostat. Potřebuje samostatný teploměr v pokoji a jednu až čtyři hlavice.
 
-1. Vyber **Teplotu** místnosti a případně **Okno**.
+1. Vyber **Teplotu** zóny a případně **Okno**. **Okno zavře hlavice v této zóně** je zapnuté samo.
 2. V části **Termostat a hlavice** zvol **Výstup**:
    - **Termohlavice Zigbee** (`climate`): HEM ji přepne na ruční režim a posílá jí zadanou teplotu. Hlavice měří u horkého radiátoru víc, než je v pokoji, a HEM to vyrovnává. Povel posílá při změně aspoň o 0,5 °C a nejvýš jednou za 5 minut; změnu cíle a otevření okna hned.
    - **PWM** (`switch`, `input_boolean`): relé je v každém cyklu zapnuté tak dlouho, kolik tepla je potřeba.
    - **Binární**: relé zapne o 0,2 °C pod cílem a vypne o 0,1 °C nad ním.
 3. Vyber hlavice a nastav **Základní teplotu**. Tlačítkem **Přidat čas** přidáš jinou teplotu na část dne.
-4. Zaškrtni **Řídí kotel**, když má kotel topit i jen kvůli této místnosti. Do průměru teploty doma se pak nepočítá.
+4. Zaškrtni **TH řídí kotel**, když má kotel topit i jen kvůli této zóně. Do průměru teploty doma se pak nepočítá.
 
-Hlavice pracují, jen když kotel topí, a ještě 15 minut potom. Při otevřeném okně se zavřou, mráz pod 6 °C je zase otevře. Když vypadne teploměr, řídí se termohlavice vlastním čidlem a relé běží na 30 %. PRYČ sníží i teplotu místností. Relé musí ovládat pohon, který se otevírá pod napětím.
+Hlavice pracují, jen když kotel topí, a ještě 15 minut potom. Při otevřeném okně se zavřou, mráz pod 6 °C je zase otevře. Když vypadne teploměr, řídí se termohlavice vlastním čidlem a relé běží na 30 %. PRYČ sníží i teplotu TH zón. Relé musí ovládat pohon, který se otevírá pod napětím.
 
-Každá místnost s hlavicemi má v Home Assistantu termostat `climate.hem_…`. Ruční změna na něm platí do další změny času. Jiné automatizace, které hlavice nastavují, vypni; HEM na ně upozorní. Aspoň jeden radiátor nech bez hlavice, aby měla voda z kotle kudy téct.
+Každá zóna s hlavicemi má v Home Assistantu termostat `climate.hem_…`. Ruční změna na něm platí do další změny času. Jiné automatizace, které hlavice nastavují, vypni; HEM na ně upozorní. Aspoň jeden radiátor nech bez hlavice, aby měla voda z kotle kudy téct.
 
 ### Plynoměr
 

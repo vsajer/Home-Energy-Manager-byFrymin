@@ -128,7 +128,7 @@ class DecisionSensor(SensorEntity):
 class HeatingSensor(DecisionSensor):
     """What the boiler or the heat pump is doing. The figures have entities of their own, so they are not stored twice."""
 
-    _unrecorded_attributes = frozenset({*SHOWN, "today", "entities", "warnings", "control", "rooms"})
+    _unrecorded_attributes = frozenset({*SHOWN, "today", "entities", "warnings", "control", "rooms", "windows"})
 
     def __init__(self, entry):
         super().__init__(entry, "heating", "Heating", "mdi:radiator")

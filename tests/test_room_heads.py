@@ -80,6 +80,13 @@ def test_an_open_window_closes_the_valve_at_once_and_frost_opens_it(flat):
     assert flat.calls[-1][2] > 20
 
 
+def test_a_window_may_leave_the_heads_alone(flat):
+    flat.start({**VALVE, "window_heads": False, "drives": True})
+    flat.house.set("binary_sensor.mum_window", "on")
+    flat.house.run(400)
+    assert flat.calls[-1][2] == 27 and flat.shown["text"] == "Přitápí."
+
+
 def test_something_else_moving_the_valve_is_told(flat):
     flat.start(VALVE)
     for _ in range(40):
@@ -126,7 +133,7 @@ def test_a_lost_thermometer_leaves_the_valve_to_itself(flat):
     flat.start(VALVE)
     flat.house.set("sensor.mum", "unavailable")
     flat.house.run(1000)
-    assert flat.calls[-1][2] == 23 and any("chybí teplota místnosti" in text for text in flat.house.published["warnings"])
+    assert flat.calls[-1][2] == 23 and any("chybí teplota TH zóny" in text for text in flat.house.published["warnings"])
 
 
 def test_a_released_head_is_not_left_with_an_odd_order(flat):

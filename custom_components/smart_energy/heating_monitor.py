@@ -233,7 +233,7 @@ class HeatingMonitor:
             self.values, self._usable = {}, None
             self.thermostat.look(None, None)
             self.tank.look(None)
-            self.controller._publish("heating", {"state": "off", "enabled": False, "rooms": self.thermostat.rooms()})
+            self.controller._publish("heating", {"state": "off", "enabled": False, "rooms": self.thermostat.rooms(), "windows": self.thermostat.windows()})
             return
         values = self.values = {field: self._read(field) for field in FIELDS}
         found = mode(values)
@@ -272,6 +272,7 @@ class HeatingMonitor:
             "entities": self._shown_entities(control),
             "control": control,
             "rooms": self.thermostat.rooms(),
+            "windows": self.thermostat.windows(),
             "tank": self.tank.published,
         })
         if now.timestamp() >= self._next_save:

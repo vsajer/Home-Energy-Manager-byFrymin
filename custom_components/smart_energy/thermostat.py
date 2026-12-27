@@ -134,8 +134,8 @@ class HeatingThermostat:
     def _home(self, now):
         """The temperature at home: the average of the rooms that drive the boiler, else the one thermometer."""
         zones = self.zones("sensor")
-        # A room that is being aired says nothing about the house, unless all of them are.
-        zones = [zone for zone in zones if not self._open(zone["window"])] or zones
+        # A room that is being aired says nothing about the house; with all of them aired the one thermometer decides.
+        zones = [zone for zone in zones if not self._open(zone["window"])] or ([] if self.control["room"] else zones)
         found = [self._held(entity, now, HOLD_SECONDS)
                  for entity in dict.fromkeys(zone["temperature"] for zone in zones) or [self.control["room"]]]
         found = [value for value in found if value is not None]
@@ -210,6 +210,20 @@ class HeatingThermostat:
             (self._aired.add if opened else self._aired.discard)(entity)
         return (state.attributes.get("friendly_name") or entity) if entity in self._aired else None
 
+    def _name(self, entity):
+        state = self.hass.states.get(entity) if entity else None
+        return state.attributes.get("friendly_name") if state is not None else None
+
+    def windows(self):
+        """HEM's own state of all the windows: {open: names, blocking: names}, or None without a window that answers."""
+        zones = self.monitor.settings["control"]["zones"]
+        states = {zone["window"]: self.hass.states.get(zone["window"]) for zone in zones if zone["window"]}
+        if not any(state is not None and state.state in ("on", "off") for state in states.values()):
+            return None
+        names = {entity: self._open(entity) for entity in states}
+        return {"open": [name for name in names.values() if name],
+                "blocking": list(dict.fromkeys(names[zone["window"]] for zone in zones if zone["window_boiler"] and names.get(zone["window"])))}
+
     def aired(self, entity):
         return self._open(entity) is not None
 
@@ -224,22 +238,22 @@ class HeatingThermostat:
             state = self.hass.states.get(zone["humidity"]) if zone["humidity"] else None
             measured = self.hass.states.get(zone["temperature"]) if zone["temperature"] else None
             result.append({
-                "id": zone["id"], "name": zone["name"] or measured and measured.attributes.get("friendly_name") or f"Místnost {index + 1}",
+                "id": zone["id"], "name": zone["name"] or measured and measured.attributes.get("friendly_name") or self._name(zone["window"]) or f"TH zóna {index + 1}",
                 "temperature": self._temperature(zone["temperature"])[0] if zone["temperature"] else None,
                 "humidity": reading(state.state, state.attributes.get("unit_of_measurement"), "%") if state is not None else None,
                 "window": window(zone["window"]),
                 **({"heating": self.heads.published[zone["id"]]} if zone["id"] in self.heads.published else {})})
-        windows = [found for found in map(window, dict.fromkeys([*control["windows"], *(zone["window"] for zone in control["zones"])])) if found]
+        windows = [found for found in map(window, dict.fromkeys(zone["window"] for zone in control["zones"])) if found]
         if windows:
             result.append({"id": "*", "name": "celý dům", "temperature": None, "humidity": None,
                            "window": "open" if "open" in windows else "closed"})
         return result
 
     def _window(self):
-        """The window that stops the heating: one of the whole house, or those of all the averaged rooms."""
-        found = next((name for name in map(self._open, self.control["windows"]) if name), None)
+        """The window that stops the heating: one chosen to block the boiler, or those of all the averaged rooms when nothing else tells the temperature."""
+        found = next((name for name in (self._open(zone["window"]) for zone in self.control["zones"] if zone["window_boiler"]) if name), None)
         rooms = [self._open(zone["window"]) for zone in self.zones("sensor")]
-        return found or (rooms[0] if rooms and all(rooms) else None)
+        return found or (rooms[0] if rooms and all(rooms) and not self.control["room"] else None)
 
     def _blocked(self, values):
         """(why HEM must not regulate, whether to take its request back)."""

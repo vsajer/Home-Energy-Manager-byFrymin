@@ -277,7 +277,7 @@ const sentenceConditions = {
   power: numberCondition("Zařízení", "příkon zařízení", "W", 10, "lt"),
   entity: { group: "Zařízení", label: "jiná entita" },
   cheaper: { ...stateCondition("Voda", "vodu teď levněji ohřívá", { coil: "spirála", main: "kotel (čerpadlo)" }), water: true },
-  room: { group: "Místnosti", label: "místnost" },
+  room: { group: "TH zóny", label: "TH zóna" },
   time: { group: "Čas a dům", label: "čas je mezi" },
   sun: { group: "Čas a dům", label: "podle slunce mezi" },
   days: stateCondition("Čas a dům", "den", { work: "je pracovní", weekend: "je víkend" }),
@@ -322,7 +322,7 @@ function describeCondition(item) {
   if (item.kind === "weekdays") return "den je " + (item.days ?? []).map((day) => weekdays[day]?.[1] ?? day).join(", ");
   if (item.kind === "room") {
     const [fact, unit] = roomFacts[item.what];
-    return (roomNames.get(item.room) ?? "smazaná místnost") + ": " + fact + " " + (item.what === "window" ? windowStates[item.value] : operatorLabels[item.op] + " " + item.value + " " + unit);
+    return (roomNames.get(item.room) ?? "smazaná TH zóna") + ": " + fact + " " + (item.what === "window" ? windowStates[item.value] : operatorLabels[item.op] + " " + item.value + " " + unit);
   }
   if (item.kind === "entity") return (item.entity || "entita") + " " + operatorLabels[item.op] + " " + item.value;
   if (spec.states) return spec.label + " " + spec.states[item.value];
@@ -1004,7 +1004,7 @@ export class SentenceEditor {
 
   roomFields(rule, condition, position) {
     const rooms = this.getRooms?.() ?? [], room = rooms.find((item) => item.id === condition.room);
-    const names = { ...(room ? {} : { [condition.room]: roomNames.get(condition.room) ?? "smazaná místnost" }), ...Object.fromEntries(rooms.map((item) => [item.id, item.name])) };
+    const names = { ...(room ? {} : { [condition.room]: roomNames.get(condition.room) ?? "smazaná TH zóna" }), ...Object.fromEntries(rooms.map((item) => [item.id, item.name])) };
     const change = (id, what) => {
       rule.when[position] = what === condition.what ? { ...condition, room: id } : roomCondition(id, what);
       this.draw();
@@ -1012,7 +1012,7 @@ export class SentenceEditor {
     const facts = Object.fromEntries(Object.entries(roomFacts).filter(([key]) => condition.room !== "*" || key === "window").map(([key, [text]]) => [key, text]));
     const [, unit] = roomFacts[condition.what], now = room?.[condition.what];
     const said = now == null ? "teď nic neměří" : "teď " + (condition.what === "window" ? windowStates[now] : Math.round(now * 10) / 10 + " " + unit);
-    return [this.select("Místnost", names, condition.room, (id) => change(id, id === "*" ? "window" : condition.what)),
+    return [this.select("TH zóna", names, condition.room, (id) => change(id, id === "*" ? "window" : condition.what)),
       this.select("Co", facts, condition.what, (what) => change(condition.room, what)),
       ...(condition.what === "window" ? [this.select("Okno", windowStates, condition.value, (value) => { condition.value = value; })]
         : [this.select("Porovnání", operatorLabels, condition.op, (value) => { condition.op = value; }),

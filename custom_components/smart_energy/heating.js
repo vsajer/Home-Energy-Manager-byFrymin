@@ -489,7 +489,7 @@ const weekStyles = `.heat-window { display:grid; grid-template-columns:minmax(0,
 const HEAD_OUTPUTS = [["", "Bez hlavic"], ["valve", "Termohlavice Zigbee"], ["pwm", "PWM (relé v cyklech)"], ["switch", "Binární (zapnuto / vypnuto)"]];
 const HEAD_NOTES = {
   valve:"HEM hlavici přepne na ruční režim a posílá jí zadanou teplotu. Počítá s tím, že hlavice měří u horkého radiátoru víc, než je v pokoji. Povel pošle nejvýš jednou za 5 minut, aby šetřil baterie. Otočíš-li hlavicí rukou, HEM ji zase přestaví.",
-  pwm:"HEM relé v každém cyklu zapne na tak dlouho, kolik tepla místnost potřebuje. Hodí se pro termopohony, které se otevírají pod napětím.",
+  pwm:"HEM relé v každém cyklu zapne na tak dlouho, kolik tepla TH zóna potřebuje. Hodí se pro termopohony, které se otevírají pod napětím.",
   switch:"HEM relé zapne, když je o 0,2 °C méně, a vypne, když je o 0,1 °C více. Hodí se pro ventily, které se otevírají pod napětím." };
 
 class HeatingPart extends HTMLElement {
@@ -624,6 +624,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         ${weekStyles}
         .heat-room-heat { margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; } .heat-room-heat h3 { margin:0 0 4px; font-size:14px; }
         .heat-room-heat[data-off] > :not(h3, .heat-room-output) { display:none; } .heat-room-now { font-weight:650; } .heat-room-now:empty { display:none; }
+        .heat-house-windows { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; }
+        .heat-house-windows span { margin-inline-start:auto; text-align:end; } .heat-house-windows[data-open] :is(ha-icon, span) { color:#ffc45e; }
         .heat-room-list { margin-bottom:12px; } .heat-notify { min-width:0; }
         .heat-choice > div { display:flex; flex-wrap:wrap; gap:6px; }
         .heat-preview { max-width:420px; margin:12px auto 4px; padding:10px 14px 4px; border:1px solid #456581; border-radius:14px;
@@ -664,19 +666,19 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             <div class="heat-sky-table">${Object.entries(SKIES).map(([key, name]) =>
               `<label data-kind="${key}"><span>${name}</span><input type="number" min="-2" max="2" step="0.1" data-sky="${key}"><span>°C</span></label>`).join("")}</div>
             <p class="hint">Plus topí víc, minus míň. HEM hodnotu připočte k požadované teplotě doma, skutečný průměr nechá, jak je. Oteplení a ochlazení hlídá sám podle předpovědi.</p></div>
-          <p class="hint">Místnosti, jejich teploměry a okna vyplníš na kartě <a href="/smart-energy/nastaveni/mistnosti">Místnosti</a>. Když v některé zaškrtneš Řídí kotel, platí místo Teploty doma průměr takových místností.</p>
+          <p class="hint">Teploměry, hlavice a okna vyplníš na kartě <a href="/smart-energy/nastaveni/mistnosti">TH zóny</a>. Když v některé zaškrtneš TH řídí kotel, platí místo Teploty doma průměr takových zón.</p>
           ${field("Řídit topení", '<input type="checkbox" data-control="enabled">')}
         </details>
         <div class="heat-rooms">
-          <p class="hint">Přidávej místnosti postupně, vyplnit stačí jen to, co máš. Z místností se zaškrtnutým <b>Řídí kotel</b> počítá HEM průměrnou teplotu doma; tu, kde je otevřené okno, vynechá. Místnost s hlavicemi nebo vlastním termostatem má svůj cíl a kotel topí, i když teplo potřebuje jen ona.</p>
+          <p class="hint">TH zóna je teploměr s vlhkoměrem, k němu okno a hlavice na radiátorech. Vyplnit stačí jen to, co máš. Ze zón se zaškrtnutým <b>TH řídí kotel</b> počítá HEM průměrnou teplotu doma; tu, kde je otevřené okno, vynechá. Zóna s hlavicemi nebo vlastním termostatem má svůj cíl a kotel topí, i když teplo potřebuje jen ona.</p>
           <p class="hint heat-rooms-now"></p>
           <div class="heat-room-list"></div>
-          <div class="buttons"><button type="button" class="action heat-room-add">Přidat místnost</button></div>
-          <div class="heat-choice"><span>Okna celého domu</span><div class="heat-windows"></div></div>
-          <p class="hint">Když je některé z oken celého domu otevřené, topení se zastaví.</p>
+          <div class="buttons"><button type="button" class="action heat-room-add">Přidat TH zónu</button></div>
+          <div class="heat-house-windows" role="status"><ha-icon></ha-icon><b>Okna celého domu</b><span></span></div>
+          <p class="hint">Stav počítá HEM sám z oken všech TH zón. V Home Assistantu ho najdeš jako <b>binary_sensor.smart_energy_windows</b>.</p>
           <div class="form-grid">${field("Otevřené okno počítat až po (min)", '<input type="number" min="0" max="120" step="0.5" data-control="window_open">')}
             ${field("Zavřené okno počítat až po (min)", '<input type="number" min="0" max="120" step="0.5" data-control="window_closed">')}</div>
-          <p class="hint">Prodlevy platí pro topení i pro spotřebiče. Teplotu, vlhkost a okno místnosti použiješ v pravidlech spotřebiče: + podmínka → místnost.</p></div>
+          <p class="hint">Prodlevy platí pro topení i pro spotřebiče. Teplotu, vlhkost a okno zóny použiješ v pravidlech spotřebiče: + podmínka → TH zóna.</p></div>
         <details class="fold heat-meter"><summary>Plynoměr</summary>
           <p class="hint">Máš-li v Home Assistantu stav plynoměru, vyber ho. Když ho nemáš, stačí jazýčkový kontakt na plynoměru: HEM počítá jeho sepnutí sám
             a vytvoří čidlo <b>HEM Gas Meter</b>, které jde použít i v panelu Energie.</p>
@@ -735,7 +737,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     this.find(".heat-setup-back").addEventListener("click", () => { this.draft = {}; this.show(); });
     this.find(".heat-room-add").addEventListener("click", () => {
       this.openRooms.add(this.state.settings.control.zones.length);
-      this.save(({ control }) => { control.zones.push({ id:Date.now().toString(36), name:"", drives:false, temperature:"", humidity:"", window:"", output:"", heads:[], target:21, period:20, program:{ rows:[] } }); });
+      this.save(({ control }) => { control.zones.push({ id:Date.now().toString(36), name:"", drives:false, temperature:"", humidity:"", window:"", window_heads:true, window_boiler:false, output:"", heads:[], target:21, period:20, program:{ rows:[] } }); });
     });
     this.find(".heat-task-add").addEventListener("click", () => this.save((settings) => {
       settings.tasks.push({ label:"Roční prohlídka", due:todayIso().replace(/^\d+/, (year) => Number(year) + 1).replace("-02-29", "-02-28"), months:12 });
@@ -744,7 +746,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
 
   changed(input) {
     if (!this.state) return;
-    const { flag, text, task, control, list, sky, room, row } = input.dataset;
+    const { flag, text, task, control, sky, room, row } = input.dataset;
     if (room) {
       const [index, key] = room.split(":");
       if (input.type === "number" && input.value === "") return this.show();
@@ -771,11 +773,6 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       });
     }
     if (sky) return input.value === "" ? this.show() : this.save((settings) => { settings.control.sky[sky] = Number(input.value); });
-    if (list) {
-      const value = input.value;
-      input.blur();
-      return value ? this.save((settings) => { settings.control[list].push(value); }) : undefined;
-    }
     if (amount) return this.save((settings) => { settings[amount] = Number(input.value || 0); });
     if (text) return this.save((settings) => { settings[text] = input.value; });
     if (task !== undefined && input.value !== "") {
@@ -942,7 +939,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const degrees = (state) => ["°C", "°F"].includes(state.attributes.unit_of_measurement);
     const of = (domain) => (state) => state.entity_id.startsWith(domain + ".") && state.entity_id !== "climate.smart_energy_heating";
     if (!this.find(".heat-control-fields").contains(typing)) {
-      this.find(".heat-control-fields").replaceChildren(...[["room", "Teplota doma", "climate"], ["humidity", "Vlhkost doma (prázdné = průměr místností)", ""], ["outside", "Teplota venku nebo počasí", "weather"], ["weather", "Počasí a předpověď", "weather"]].map(([key, label, domain]) =>
+      this.find(".heat-control-fields").replaceChildren(...[["room", "Teplota doma", "climate"], ["humidity", "Vlhkost doma (prázdné = průměr TH zón)", ""], ["outside", "Teplota venku nebo počasí", "weather"], ["weather", "Počasí a předpověď", "weather"]].map(([key, label, domain]) =>
         this.entityRow({ label, id:control[key], fits:(state) => key === "humidity" ? of("sensor")(state) && state.attributes.unit_of_measurement === "%" && state.attributes.device_class === "humidity"
           : of(domain)(state) || key !== "weather" && of("sensor")(state) && degrees(state), clear:control[key] && "Bez entity",
           choose:(entity) => this.save((settings) => { settings.control[key] = entity ?? ""; }) })));
@@ -1014,9 +1011,19 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       make("div", {}, ...this.windowRows(rows, (settings) => settings.control.zones[index].program, { min:5, max:28, step:.5 }, index + "/")),
       make("div", { className:"buttons" }, add),
       make("p", { className:"hint", textContent:rows.length ? "Mimo tyto časy platí základní teplota." : "Přidej čas, kdy má být jiná teplota." }),
-      ...!zone.temperature.startsWith("sensor.") ? [make("p", { className:"hint", textContent:"Místnost potřebuje samostatný teploměr, teplota z hlavice nestačí." })] : []);
+      ...!zone.temperature.startsWith("sensor.") ? [make("p", { className:"hint", textContent:"TH zóna potřebuje samostatný teploměr, teplota z hlavice nestačí." })] : []);
     box.toggleAttribute("data-off", !zone.output);
     return box;
+  }
+
+  showWindows() {
+    const found = this.hass.states["sensor.smart_energy_heating"]?.attributes.windows, box = this.find(".heat-house-windows");
+    const open = found?.open ?? [], blocking = found?.blocking ?? [];
+    box.toggleAttribute("data-open", open.length > 0);
+    box.querySelector("ha-icon").setAttribute("icon", open.length ? "mdi:window-open-variant" : "mdi:window-closed-variant");
+    const text = !found ? "v zónách není žádné okno" : !open.length ? "zavřená"
+      : `otevřené: ${open.join(", ")}` + (blocking.length ? ` · kotel blokuje: ${blocking.join(", ")}` : "");
+    if (box.querySelector("span").textContent !== text) box.querySelector("span").textContent = text;
   }
 
   roomNow(id) {
@@ -1031,7 +1038,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const name = (id) => states[id]?.attributes.friendly_name ?? id;
     const gone = (state) => ["unavailable", "unknown"].includes(state.state);
     const degrees = (state) => ["°C", "°F"].includes(state.attributes.unit_of_measurement);
-    const opening = (state) => state.entity_id.startsWith("binary_sensor.") && ["window", "door", "opening", "garage_door"].includes(state.attributes.device_class);
+    const opening = (state) => this.hass.entities?.[state.entity_id]?.platform !== "smart_energy" && state.entity_id.startsWith("binary_sensor.") && ["window", "door", "opening", "garage_door"].includes(state.attributes.device_class);
     const fits = {
       // The thermostat of the hot water, water, flue gas and the freezer are no rooms.
       temperature: (state) => state.entity_id.startsWith("climate.") ? !["climate.smart_energy_heating", this.state.coil].includes(state.entity_id) && (gone(state) || known(state.attributes.current_temperature))
@@ -1042,21 +1049,26 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       const state = states[id];
       return !state || gone(state) ? null : id.startsWith("climate.") ? state.attributes.current_temperature : Number(state.state);
     };
-    const title = (zone, index) => zone.name || (zone.temperature ? name(zone.temperature) : `Místnost ${index + 1}`);
+    const title = (zone, index) => zone.name || (zone.temperature ? name(zone.temperature) : zone.window ? name(zone.window) : `TH zóna ${index + 1}`);
     const facts = (zone) => [zone.temperature && (known(reading(zone.temperature)) ? number(reading(zone.temperature)) + " °C" : "teplota chybí"),
       zone.humidity && known(reading(zone.humidity)) && number(reading(zone.humidity), 0) + " %",
       zone.window && states[zone.window] && !gone(states[zone.window]) && (states[zone.window].state === "on" ? "okno otevřené" : "okno zavřené"),
+      zone.window && zone.window_boiler && "okno blokuje kotel",
       zone.output && (zone.heads.length ? zone.heads.length === 1 ? "1 hlavice" : zone.heads.length + " hlavice" : "vyber hlavici"),
-      zone.drives && (zone.temperature ? "řídí kotel" : "vyber teplotu, bez ní kotel neřídí")].filter(Boolean).join(" · ");
+      zone.drives && (zone.temperature ? "TH řídí kotel" : "vyber teplotu, bez ní kotel neřídí")].filter(Boolean).join(" · ");
     const host = this.find(".heat-room-list");
     const works = (zone) => zone.output && zone.heads.length && zone.temperature.startsWith("sensor.");
     const drivers = zones.filter((zone) => zone.drives && zone.temperature.startsWith("sensor.")), plain = drivers.filter((zone) => !works(zone));
     // A room with heads has its own target, so it is averaged only when nothing else tells the temperature at home.
     const driving = plain.length || control.room ? plain : drivers;
-    this.find(".heat-rooms-now").textContent = !zones.length ? "" : driving.length ? `Teplotu doma počítá HEM z místností: ${driving.map((zone) => title(zone, zones.indexOf(zone))).join(", ")}.`
-      : control.room ? `Teplotu doma určuje ${name(control.room)}. Zaškrtni Řídí kotel u místností, ze kterých se má počítat průměr.` : "";
+    this.find(".heat-rooms-now").textContent = !zones.length ? "" : driving.length ? `Teplotu doma počítá HEM ze zón: ${driving.map((zone) => title(zone, zones.indexOf(zone))).join(", ")}.`
+      : control.room ? `Teplotu doma určuje ${name(control.room)}. Zaškrtni TH řídí kotel u zón, ze kterých se má počítat průměr.` : "";
     // A field that is being filled in must not be replaced under the hand.
-    this.liveRooms = () => this.all(".heat-room-now").forEach((line) => { line.textContent = this.roomNow(line.dataset.zone); });
+    this.liveRooms = () => {
+      this.all(".heat-room-now").forEach((line) => { line.textContent = this.roomNow(line.dataset.zone); });
+      this.showWindows();
+    };
+    this.showWindows();
     if (host.contains(typing) && typing.matches("input:not([type=checkbox])")) {
       zones.forEach((zone, index) => { const small = host.children[index]?.querySelector("summary small"); if (small) small.textContent = facts(zone); });
     } else {
@@ -1066,8 +1078,11 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         box.addEventListener("toggle", () => { if (box.isConnected) this.openRooms[box.open ? "add" : "delete"](index); });
         const label = make("input", { type:"text", maxLength:60, value:zone.name, placeholder:title(zone, index) });
         label.dataset.room = index + ":name";
-        const drives = make("input", { type:"checkbox", checked:zone.drives });
-        drives.dataset.room = index + ":drives";
+        const tick = (key, text) => {
+          const input = make("input", { type:"checkbox", checked:zone[key] });
+          input.dataset.room = index + ":" + key;
+          return make("div", { className:"form-grid" }, make("label", { className:"form-row" }, make("span", { textContent:text }), input));
+        };
         const row = (key, text) => this.entityRow({ label:text, id:zone[key], fits:fits[key], clear:zone[key] && "Bez entity", choose:(entity) => this.save((settings) => {
           const own = settings.control.zones[index];
           own[key] = entity ?? "";
@@ -1075,31 +1090,21 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           const twin = key === "temperature" && entity?.replace(/_(temperature|teplota)$/, (_all, word) => word === "teplota" ? "_vlhkost" : "_humidity");
           if (twin && twin !== entity && !own.humidity && states[twin] && fits.humidity(states[twin])) own.humidity = twin;
         }) });
-        const remove = make("button", { type:"button", className:"action remove", textContent:"Smazat místnost" });
+        const remove = make("button", { type:"button", className:"action remove", textContent:"Smazat TH zónu" });
         remove.addEventListener("click", () => {
           this.openRooms = new Set([...this.openRooms].filter((item) => item !== index).map((item) => item > index ? item - 1 : item));
           this.save((settings) => { settings.control.zones.splice(index, 1); });
         });
         box.append(make("div", { className:"form-grid" }, make("label", { className:"form-row" }, make("span", { textContent:"Název" }), label)),
-          make("div", { className:"entity-lines" }, row("temperature", "Teplota"), row("humidity", "Vlhkost"), row("window", "Okno")),
+          make("div", { className:"entity-lines" }, row("temperature", "Teplota"), row("humidity", "Vlhkost")),
+          tick("drives", "TH řídí kotel"),
+          make("div", { className:"entity-lines" }, row("window", "Okno")),
+          ...zone.window ? [...zone.output ? [tick("window_heads", "Okno zavře hlavice v této zóně")] : [], tick("window_boiler", "Okno blokuje kotel")] : [],
           this.roomHeat(zone, index),
-          make("div", { className:"form-grid" }, make("label", { className:"form-row" }, make("span", { textContent:"Řídí kotel" }), drives)),
           make("div", { className:"buttons" }, remove));
         return box;
       }));
     }
-    const box = this.find(".heat-windows");
-    if (box.contains(typing) && typing.matches("select")) return;
-    const left = Object.values(states).filter((state) => opening(state) && !control.windows.includes(state.entity_id))
-      .map((state) => [name(state.entity_id), state.entity_id]).sort(([a], [b]) => a.localeCompare(b, "cs"));
-    const add = make("select", { ariaLabel:"Přidat okno", disabled:!left.length }, new Option(left.length ? "Přidat okno…" : "Žádný další kontakt", ""),
-      ...left.map(([text, id]) => new Option(text + (left.filter(([other]) => other === text).length > 1 ? ` (${id.split(".")[1]})` : ""), id)));
-    add.dataset.list = "windows";
-    box.replaceChildren(...control.windows.map((id) => {
-      const button = make("button", { type:"button", className:"action", textContent:name(id) + " ✕", title:"Odebrat " + id });
-      button.addEventListener("click", () => this.save((settings) => { settings.control.windows = settings.control.windows.filter((item) => item !== id); }));
-      return button;
-    }), add);
   }
 
   showFields(typing) {

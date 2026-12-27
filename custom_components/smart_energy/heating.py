@@ -196,28 +196,46 @@ def clean_zones(raw):
         average, own = raw.get("average") or [], raw.get("rooms") or []
         found = dict.fromkeys([*([raw["room"]] if average and raw.get("room") else []), *average, *own])
         zones = [{"temperature": entity, "drives": True} for entity in found]
-    rows = _rows(zones, 30, "místnosti")
+    rows = _rows(zones, 30, "TH zóny")
     # The rules of the appliances point at a room by its ID, so it may be renamed.
     used, result, taken = {str(item.get("id")) for item in rows if item.get("id")}, [], set()
     for item in rows:
-        own = _text(str(item.get("id") or ""), 20, "místnost") or next(str(n) for n in range(1, 100) if str(n) not in used)
+        own = _text(str(item.get("id") or ""), 20, "TH zóna") or next(str(n) for n in range(1, 100) if str(n) not in used)
         used.add(own)
-        zone = {"id": own, "name": _text(item.get("name", ""), 60, "název místnosti"), "drives": item.get("drives", False)}
+        zone = {"id": own, "name": _text(item.get("name", ""), 60, "název TH zóny"), "drives": item.get("drives", False)}
         if type(zone["drives"]) is not bool:
-            raise ValueError("Neplatná volba: místnost řídí kotel.")
-        zone["output"] = _choice(item.get("output", ""), ZONE_OUTPUTS, "výstup místnosti")
+            raise ValueError("Neplatná volba: TH řídí kotel.")
+        # An open window closes the heads of its own zone, and only when chosen so stops the boiler for the whole house.
+        for key, default in (("window_heads", True), ("window_boiler", False)):
+            zone[key] = item.get(key, default)
+            if type(zone[key]) is not bool:
+                raise ValueError("Neplatná volba: okno TH zóny.")
+        zone["output"] = _choice(item.get("output", ""), ZONE_OUTPUTS, "výstup TH zóny")
         heads = item.get("heads", [])
         if not isinstance(heads, list) or len(heads) > 4:
             raise ValueError("Neplatný seznam: hlavice.")
         zone["heads"] = list(dict.fromkeys(_entity(head, ZONE_OUTPUTS[zone["output"]]) for head in heads)) if zone["output"] else []
         if taken & set(zone["heads"]):
-            raise ValueError("Jedna hlavice nemůže být ve dvou místnostech.")
+            raise ValueError("Jedna hlavice nemůže být ve dvou TH zónách.")
         taken.update(zone["heads"])
-        zone["target"] = _number(item.get("target", 21), 5, 28, "teplota místnosti")
+        zone["target"] = _number(item.get("target", 21), 5, 28, "teplota TH zóny")
         zone["period"] = _number(item.get("period", 20), 10, 60, "délka cyklu PWM")
         zone["program"] = {"rows": clean_program(item.get("program"))["rows"]}
         result.append({**zone, **{key: _entity(item[key], domains) if item.get(key) else "" for key, domains in ZONE.items()}})
     return result
+
+
+def _windows_to_zones(windows, zones):
+    """Until 4.4.5 the windows that stop the boiler had a list of their own; now each belongs to a zone."""
+    if not isinstance(windows, list) or len(windows) > 20:
+        raise ValueError("Neplatný seznam: okna.")
+    for window in dict.fromkeys(_entity(item, ("binary_sensor",)) for item in windows):
+        own = [zone for zone in zones if zone["window"] == window]
+        for zone in own:
+            zone["window_boiler"] = True
+        if not own:
+            zones = clean_zones({"zones": [*zones, {"window": window, "window_boiler": True}]})
+    return zones
 
 
 def clean_control(raw, emitter):
@@ -229,11 +247,7 @@ def clean_control(raw, emitter):
         raise ValueError("Neplatná volba: regulace.")
     for key, domains in (("room", ("sensor", "climate")), ("humidity", ("sensor",)), ("outside", ("sensor", "weather")), ("weather", ("weather",))):
         result[key] = _entity(raw[key], domains) if raw.get(key) else ""
-    windows = raw.get("windows", [])
-    if not isinstance(windows, list) or len(windows) > 20:
-        raise ValueError("Neplatný seznam: okna.")
-    result["windows"] = list(dict.fromkeys(_entity(item, ("binary_sensor",)) for item in windows))
-    result["zones"] = clean_zones(raw)
+    result["zones"] = _windows_to_zones(raw.get("windows", []), clean_zones(raw))
     # Minutes before an opened window counts as open and a closed one as closed.
     for key, default in (("window_open", 1), ("window_closed", 0)):
         result[key] = _number(raw.get(key, default), 0, 120, "prodleva okna")

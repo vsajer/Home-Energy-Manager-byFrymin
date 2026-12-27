@@ -221,8 +221,16 @@ def test_rooms_drive_the_boiler_only_when_chosen(house):
     # An aired room is left out and the heating goes on.
     assert control(house)["room"] == 18 and control(house)["state"] == "heating"
     house.monitor.settings["control"]["zones"][1]["window"] = "binary_sensor.kitchen_window"
+    house.set("sensor.room", "19.5")
     house.run(60)
-    assert control(house)["room"] == 20 and control(house)["text"].startswith("Otevřené okno")
+    # With every room aired the main thermometer decides; only a window chosen to block the boiler stops it.
+    assert control(house)["room"] == 19.5 and control(house)["state"] == "heating"
+    house.monitor.settings["control"]["zones"][1]["window_boiler"] = True
+    house.run(60)
+    assert control(house)["text"].startswith("Otevřené okno") and control(house)["state"] == "idle"
+    house.monitor.settings["control"].update(room="", zones=[{**zone, "window_boiler": False} for zone in house.monitor.settings["control"]["zones"]])
+    house.run(60)
+    assert control(house)["text"].startswith("Otevřené okno")
 
 
 def test_rooms_alone_are_enough(house):
@@ -239,6 +247,29 @@ def test_older_lists_become_rooms(house):
         ("sensor.room", True), ("sensor.kitchen", True), ("climate.attic", True)]
     assert house.module.clean({"control": found})["control"] == found
     assert house.module.clean({"control": {"room": "sensor.room"}})["control"]["zones"] == []
+
+
+def test_the_older_list_of_windows_goes_to_the_zones(house):
+    old = {"windows": ["binary_sensor.a", "binary_sensor.door"], "zones": [{"id": "1", "name": "Kuchyň", "window": "binary_sensor.a"}]}
+    found = house.module.clean({"control": old})["control"]
+    assert "windows" not in found
+    assert [(zone["name"], zone["window"], zone["window_heads"], zone["window_boiler"]) for zone in found["zones"]] == [
+        ("Kuchyň", "binary_sensor.a", True, True), ("", "binary_sensor.door", True, True)]
+    assert house.module.clean({"control": found})["control"] == found
+
+
+def test_hem_tells_the_state_of_all_windows(house):
+    regulated(house).run()
+    assert house.published["windows"] is None
+    house.set("binary_sensor.a", "on")
+    house.set("binary_sensor.b", "off")
+    regulated(house, zones=[{"window": "binary_sensor.a"}, {"window": "binary_sensor.b", "window_boiler": True}]).run(90)
+    assert house.published["windows"] == {"open": ["binary_sensor.a"], "blocking": []}
+    assert control(house)["state"] == "heating"
+    house.set("binary_sensor.b", "on")
+    house.run(90)
+    assert house.published["windows"] == {"open": ["binary_sensor.a", "binary_sensor.b"], "blocking": ["binary_sensor.b"]}
+    assert control(house)["state"] == "idle"
 
 
 def test_notices_have_their_own_outputs(house):

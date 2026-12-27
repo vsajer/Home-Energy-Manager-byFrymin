@@ -565,7 +565,7 @@ const layout = `
         <a class="settings" href="/smart-energy/nastaveni/wallbox" data-settings-link="wallbox">EV</a>
         <a class="settings" href="/smart-energy/nastaveni/topeni" data-settings-link="topeni">Topení a bojler</a>
         <a class="settings" href="/smart-energy/nastaveni/spotrebice" data-settings-link="spotrebice">Spotřebiče</a>
-        <a class="settings" href="/smart-energy/nastaveni/mistnosti" data-settings-link="mistnosti">Místnosti</a>
+        <a class="settings" href="/smart-energy/nastaveni/mistnosti" data-settings-link="mistnosti">TH zóny</a>
         <a class="settings" href="/smart-energy/nastaveni/ceny" data-settings-link="ceny">Ceny</a>
         <a class="settings" href="/smart-energy/protokol" data-settings-link="protokol">Protokol</a>
       </nav>
@@ -766,7 +766,7 @@ const applianceModeKeys = { ...Object.fromEntries(Object.entries(applianceModes)
   "Auto z FVE": "solar" };
 const outletNumbers = ["watts", "min_on_s", "min_off_s"];
 const settingsTitles = { solar: "Solární systém", wallbox: "EV", topeni: "Topení a bojler",
-  spotrebice: "Spotřebiče", mistnosti: "Místnosti", notifikace: "Oznámení", ceny: "Ceny" };
+  spotrebice: "Spotřebiče", mistnosti: "TH zóny", notifikace: "Oznámení", ceny: "Ceny" };
 const viewAliases = { bojler: "topeni", auto: "wallbox", notifikace: "wallbox", limity: "solar", kokpit: "spotrebice", entity: "spotrebice" };
 const deviceRoles = {
   // Order: solar, battery, EPS, grid, ATS, inverter.
