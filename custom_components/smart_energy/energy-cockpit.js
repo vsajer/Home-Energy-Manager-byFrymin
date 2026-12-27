@@ -465,7 +465,7 @@ class SmartEnergySolar extends HTMLElement {
       <div class="loads">
         <svg class="circuit" viewBox="0 0 100 136" preserveAspectRatio="none" aria-hidden="true">
           ${wire("load-heater","M81 0 V38")}
-          ${wire("gas","M10 18 V38")}
+          ${wire("gas","M10 25 V39")}
           ${wire("load-boiler","M81 0 V22 Q81 28 75 28 H19 Q13 28 13 34 V38")}
           ${wire("load-wallbox","M81 0 V22 Q81 28 75 28 H42.5 Q36.5 28 36.5 34 V38")}
           ${wire("load-monitored","M81 0 V22 Q81 28 75 28 H66 Q60 28 60 34 V38")}
