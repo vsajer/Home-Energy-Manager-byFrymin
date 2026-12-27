@@ -8,25 +8,14 @@ const czechDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("cs-CZ
 const todayIso = () => new Date().toLocaleDateString("sv-SE");
 
 const SETUP = [
-  ["source", "Zdroj tepla", [["gas", "Plynový kotel"], ["pump", "Tepelné čerpadlo"], ["electric", "Elektrokotel"]]],
-  ["water", "Teplá voda", [["none", "Neřeší"], ["flow", "Průtokem"], ["tank", "Bojler"]]],
+  ["source", "Zdroj tepla", [["gas", "Plynový kotel"], ["pump", "Tepelné čerpadlo"], ["electric", "Elektrokotel"],
+    ["solid", "Dřevo nebo pelety"], ["district", "Dálkové teplo"]]],
+  ["water", "Teplá voda", [["none", "Neřeší"], ["flow", "Průtokem"], ["tank", "Bojler"], ["electric", "Samostatný el. bojler"]]],
   ["emitter", "Topení", [["radiator", "Radiátory"], ["floor", "Podlahové"], ["both", "Obojí"]]],
   ["coil", "El. spirála", [[false, "Ne"], [true, "Ano"]]],
 ];
-const PRESETS = [
-  ["Plynový kotel", "gas", "none", "radiator", false],
-  ["Plynový kotel s průtokem", "gas", "flow", "radiator", false],
-  ["Plynový kotel + bojler", "gas", "tank", "radiator", false],
-  ["Plynový kotel + bojler + spirála", "gas", "tank", "radiator", true],
-  ["Tepelné čerpadlo", "pump", "none", "radiator", false],
-  ["Tepelné čerpadlo + bojler", "pump", "tank", "radiator", false],
-  ["Tepelné čerpadlo + bojler + spirála", "pump", "tank", "radiator", true],
-  ["Tepelné čerpadlo + bojler + podlahovka", "pump", "tank", "floor", false],
-  ["Plynový kotel + podlahovka", "gas", "none", "floor", false],
-  ["Plyn + bojler + spirála + podlahovka i radiátory", "gas", "tank", "both", true],
-  ["Elektrokotel", "electric", "none", "radiator", false],
-  ["Elektrokotel + bojler", "electric", "tank", "radiator", false],
-];
+// The sources that take electricity, and with it have an electricity meter.
+export const takesPower = (source) => source === "pump" || source === "electric";
 const LABELS = {
   room:"Teplota doma",
   burner:"Hořák", modulation:"Výkon hořáku", heating:"Vytápění", hot_water:"Ohřev vody", water_charging:"Nabíjení bojleru",
@@ -64,8 +53,10 @@ function aimText(control) {
 
 const PUMP_LABELS = { burner:"Kompresor", modulation:"Výkon čerpadla", starts:"Starty kompresoru", runtime:"Kompresor celkem" };
 const ELECTRIC_LABELS = { burner:"Topné těleso", modulation:"Výkon kotle", starts:"Starty kotle", runtime:"Kotel celkem" };
-const labelOf = (field, source) => (source === "pump" ? PUMP_LABELS : source === "electric" ? ELECTRIC_LABELS : {})[field] ?? LABELS[field];
-export const SOURCE_NAMES = { gas:"Kotel", pump:"Čerpadlo", electric:"Kotel" };
+const SOLID_LABELS = { burner:"Kotel hoří", modulation:"Výkon kotle", starts:"Zátopy", runtime:"Kotel celkem" };
+const DISTRICT_LABELS = { burner:"Odběr tepla", modulation:"Otevření ventilu", starts:"Sepnutí", runtime:"V provozu celkem" };
+const labelOf = (field, source) => ({ pump:PUMP_LABELS, electric:ELECTRIC_LABELS, solid:SOLID_LABELS, district:DISTRICT_LABELS }[source] ?? {})[field] ?? LABELS[field];
+export const SOURCE_NAMES = { gas:"Kotel", pump:"Čerpadlo", electric:"Kotel", solid:"Kotel", district:"Výměník" };
 
 function shown(field, value) {
   if (typeof value === "boolean") return value ? "Zapnuto" : "Vypnuto";
@@ -132,11 +123,14 @@ export function heatingScene(setup, live = {}) {
     <path d="M83 72h16m-16 7h16m-16 7h16" stroke="#7f97ab" stroke-width="2" stroke-linecap="round"/>
     <rect class="led" x="85" y="97" width="12" height="4" rx="2"/>${aim(16, 56)}</g>`;
   const boiler = () => {
-    const gas = setup.source === "gas";
-    const inside = gas ? `<g class="flames" fill="${paint("fire")}">${[30, 44, 58, 72].map((x) =>
+    const gas = setup.source === "gas", solid = setup.source === "solid";
+    const inside = solid ? `<g class="flames" fill="${paint("wood")}">${[34, 46, 58, 70].map((x) =>
+      `<path d="M${x - 6} 78c-1-9 5-11 6-22 5 9 8 14 6 22z"/>`).join("")}</g><g fill="#8a5a34" stroke="#5f3b20"><rect x="24" y="78" width="38" height="7" rx="3.5"/><rect x="42" y="80" width="38" height="7" rx="3.5"/></g>`
+      : setup.source === "district" ? '<path class="heater" d="M25 80V60l9 20V60l9 20V60l9 20V60l9 20V60l9 20V60l9 20V60" stroke-width="3" stroke-linejoin="round"/>'
+      : gas ? `<g class="flames" fill="${paint("fire")}">${[30, 44, 58, 72].map((x) =>
       `<path d="M${x - 6} 83c-1-9 5-12 6-24 5 9 8 16 6 24z"/>`).join("")}</g><rect x="22" y="83" width="60" height="4" rx="2" fill="#6f8598"/>`
       : '<path class="heater" d="M26 70q5-14 9 0t9 0 9 0 9 0 9 0 8 0" stroke-width="4"/>';
-    return `<g class="${state}">${gas ? '<rect x="45" y="1" width="14" height="18" rx="3" fill="#b9c7d2" stroke="#7f97ab"/>' : ""}
+    return `<g class="${state}">${gas || solid ? '<rect x="45" y="1" width="14" height="18" rx="3" fill="#b9c7d2" stroke="#7f97ab"/>' : ""}
       <rect x="10" y="13" width="84" height="94" rx="13" fill="${paint("steel")}" stroke="#dcebf4"/>
       <rect x="18" y="21" width="42" height="22" rx="5" fill="#101c2a"/><text class="screen" x="39" y="37" text-anchor="middle">${temp}</text>
       <circle cx="77" cy="32" r="10" fill="#f7fbfd" stroke="#7f97ab" stroke-width="1.5"/>
@@ -176,21 +170,22 @@ export function heatingScene(setup, live = {}) {
   const middle = setup.water !== "none", radiators = setup.emitter === "radiator";
   const edge = pump ? 106 : 94, bottom = pump ? 112 : 107;
   const pipes = middle
-    ? pipe(`M${edge} 78H${setup.water === "tank" ? 150 : 160}`, live.water)
+    ? (setup.water === "electric" ? "" : pipe(`M${edge} 78H${setup.water === "tank" ? 150 : 160}`, live.water))
       + pipe(`M54 ${bottom}V128q0 9 9 9H${radiators ? 299 : 297}q9 0 9-9V${radiators ? 116 : 122}`, live.heating)
     : pipe(radiators ? `M${edge} 84H222` : `M${edge - 4} 96H226`, live.heating);
   return `<svg class="heat-scene" viewBox="0 0 360 146" ${live.aim || live.coilAim ? 'role="group" aria-label="Topení"' : 'aria-hidden="true"'}><defs>
       <linearGradient id="${id}steel" x2="1" y2="1"><stop stop-color="#f2f7fa"/><stop offset=".45" stop-color="#c3d2dd"/><stop offset="1" stop-color="#7f97ab"/></linearGradient>
       <linearGradient id="${id}warm" x2="0" y2="1"><stop stop-color="#ffc48a"/><stop offset="1" stop-color="#e8763a"/></linearGradient>
       <linearGradient id="${id}fire" y1="1" x2="0" y2="0"><stop stop-color="#1e5bff"/><stop offset=".55" stop-color="#4fb4ff"/><stop offset="1" stop-color="#d9f6ff"/></linearGradient>
+      <linearGradient id="${id}wood" y1="1" x2="0" y2="0"><stop stop-color="#ff5a1f"/><stop offset=".55" stop-color="#ffa02e"/><stop offset="1" stop-color="#ffe9a0"/></linearGradient>
       <linearGradient id="${id}water" x2="0" y2="1"><stop stop-color="#ff9a5e"/><stop offset="1" stop-color="#2f7fb8"/></linearGradient></defs>
     <g transform="translate(${middle ? 0 : 26} 0)"><ellipse cx="${middle ? 180 : 160}" cy="128" rx="${middle ? 168 : 150}" ry="8" fill="#060d19" opacity=".5"/>
-      ${pipes}${live.aim ? `<g data-detail="heating-program" tabindex="0" role="button" aria-label="Teplota a program topení: ${live.aim}">` : "<g>"}${pump ? outdoorUnit() : boiler()}</g>${setup.water === "tank" ? tank() : setup.water === "flow" ? tap() : ""}
+      ${pipes}${live.aim ? `<g data-detail="heating-program" tabindex="0" role="button" aria-label="Teplota a program topení: ${live.aim}">` : "<g>"}${pump ? outdoorUnit() : boiler()}</g>${["tank", "electric"].includes(setup.water) ? tank() : setup.water === "flow" ? tap() : ""}
       ${middle ? heaters : `<g transform="translate(-46 0)">${heaters}</g>`}</g></svg>`;
 }
 
 // True when the electric boiler of HEM is the coil in the tank drawn on the heating card.
-export const heatsTank = (data, ev) => data?.enabled === true && data.water === "tank" && data.coil === true
+export const heatsTank = (data, ev) => data?.enabled === true && ["tank", "electric"].includes(data.water) && data.coil === true
   && ev?.devices?.has_boiler !== false;
 
 // Everything the card says, worked out of the sensor of the heating and of the electric boiler.
@@ -199,31 +194,36 @@ export function heatingFacts(data, shared, boiler = {}, tank = {}) {
   const heating = data.mode === "heating", water = data.mode === "water";
   const coil = shared && (tank.hvac_action ? tank.hvac_action === "heating" : boiler.heating === true);
   const today = data.today ?? {};
-  const waterNow = known(data.water_temperature) ? data.water_temperature
+  const alone = data.water === "electric";
+  const waterNow = !alone && known(data.water_temperature) ? data.water_temperature
     : shared && known(tank.current_temperature) ? tank.current_temperature : null;
   const ran = (seconds) => !known(seconds) || seconds < 60 ? "" : "dnes "
     + (seconds >= 3600 ? Math.floor(seconds / 3600) + " h " : "") + Math.floor(seconds % 3600 / 60) + " min";
   // What went into the rooms and what into the water, in the unit the user has chosen, with the money it cost.
   const gas = data.source === "gas";
-  const metered = gas ? data.entities?.gas_meter || data.gas_counted : data.entities?.electricity_meter;
+  const metered = gas ? data.entities?.gas_meter || data.gas_counted : takesPower(data.source) && data.entities?.electricity_meter;
   const field = !gas ? "kwh" : data.show_unit === "kwh" ? "gas_kwh" : "gas";
   const used = (part) => {
     if (!metered) return known(today[part === "water" ? "water" : "heat"]) ? number(today[part === "water" ? "water" : "heat"]) + " kWh" : "—";
     const share = (key) => part === "water" ? today[key + "_water"] ?? 0 : Math.max(0, (today[key] ?? 0) - (today[key + "_water"] ?? 0));
     return number(share(field), field === "gas" ? 2 : 1) + " " + (field === "gas" ? data.gas_unit ?? "m³" : "kWh") + (known(today.kc) ? ` (${money(share("kc"))})` : "");
   };
+  const coilToday = shared && known(boiler.statistics?.today_kwh) ? number(boiler.statistics.today_kwh, 2) + " kWh" + (known(boiler.cost_today) ? ` (${money(boiler.cost_today)})` : "") : "";
   const waterName = data.water === "tank" ? "Bojler" : "Teplá voda";
-  const stats = [["Topení dnes", used("heating")], ...(data.water === "none" ? [] : [[waterName + " dnes", used("water")]])];
+  const stats = [["Topení dnes", used("heating")], ...(data.water === "none" ? [] : alone ? [["Bojler dnes", coilToday || "—"]] : [[waterName + " dnes", used("water")]])];
   const control = data.control?.enabled ? data.control : null;
   const lines = (...parts) => parts.filter(Boolean).join(" · ");
   const tiles = [[SOURCE_NAMES[data.source] ?? "Kotel", off ? "—" : heating ? "Topí" : water ? "Ohřívá vodu" : "Stojí",
     lines(known(data.supply) && "voda " + number(data.supply, 0) + (data.target > 0 ? " → " + number(data.target, 0) : "") + " °C", ran(today.heating_s)),
     lines(control && known(control.room) && "doma " + number(control.room) + " °C", known(data.outdoor) && "venku " + number(data.outdoor) + " °C"),
     lines(known(data.return) && "zpátečka " + shown("return", data.return), known(data.pressure) && shown("pressure", data.pressure))]];
-  if (data.water === "tank") {
+  if (alone) {
+    tiles.push(["Bojler", waterNow === null ? "—" : Math.round(waterNow) + (known(tank.temperature) ? " → " + Math.round(tank.temperature) : "") + " °C",
+      shared ? coil ? "ohřívá se" : "neohřívá se" : "přiřaď ho v Nastavení → Bojler"]);
+  } else if (data.water === "tank") {
     tiles.push(["Bojler", waterNow === null ? "—" : Math.round(waterNow) + (known(data.water_target) && data.water_target > 0
       ? " → " + Math.round(data.water_target) : "") + " °C", lines(coil ? "hřeje spirála" : water ? "ohřívá se" : off ? "" : "neohřívá se", ran(today.water_s)),
-    shared && known(boiler.statistics?.today_kwh) ? `spirála ${number(boiler.statistics.today_kwh, 2)} kWh` + (known(boiler.cost_today) ? ` (${money(boiler.cost_today)})` : "") : ""]);
+    coilToday && "spirála " + coilToday]);
   } else if (data.water === "flow") {
     tiles.push([waterName, off ? "—" : !water ? "Neteče" : known(data.water_flow) ? shown("water_flow", data.water_flow) : "Teče", lines("průtokem", ran(today.water_s))]);
   }
@@ -390,11 +390,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         smart-energy-heating-settings input[type=checkbox] { width:20px; height:20px; justify-self:end; }
         .heat-choice { display:grid; grid-template-columns:100px minmax(0,1fr); align-items:center; gap:10px; margin-top:8px; font-size:13px; }
         .heat-choice > div { display:flex; flex-wrap:wrap; gap:6px; }
-        .heat-gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; margin-top:12px; }
-        .heat-gallery button { padding:8px; border:1px solid #456581; border-radius:12px; color:#eaf5ff; font-size:12px; text-align:start; cursor:pointer;
+        .heat-preview { max-width:420px; margin:12px auto 4px; padding:10px 14px 4px; border:1px solid #456581; border-radius:14px;
           background:radial-gradient(ellipse at 60% 60%,#243f56,#121f30 76%); }
-        .heat-gallery button[aria-pressed=true] { border-color:#8de474; box-shadow:0 0 0 1px #8de474; }
-        .heat-gallery button:focus-visible { outline:2px solid var(--energy-accent); outline-offset:2px; }
         .heat-entity { display:grid; gap:3px; min-width:0; } .heat-entity small { color:#8fd3a8; font-variant-numeric:tabular-nums; }
         .heat-entity small[data-missing] { color:#ffc45e; } .heat-entity small:empty { display:none; }
         .heat-setup small { margin-inline-start:8px; font-weight:400; opacity:.75; }
@@ -405,8 +402,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       <p class="hint heat-intro"></p>
       ${tick("enabled", "Zobrazit topení v HEM")}
       <div class="heat-body">
-        <details class="fold"><summary class="heat-setup">Sestava</summary><div class="heat-choices"></div></details>
-        <details class="fold"><summary>Hotové sestavy</summary><div class="heat-gallery"></div></details>
+        <details class="fold"><summary class="heat-setup">Sestava</summary><div class="heat-preview"></div><div class="heat-choices"></div></details>
         <details class="fold heat-cheaper"><summary>Levnější ohřev vody</summary>
           <p class="hint">Když je v nízkém tarifu teplo z kotle nebo čerpadla levnější, HEM elektrickou spirálu v NT nezapne. SOLAR a ON fungují dál.
             Spirála hřeje jako dřív, když topení neposílá údaje nebo je voda studená.</p>
@@ -549,7 +545,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       // Water for radiators would harm a floor, so another emitter starts from its own numbers.
       if (change.emitter && change.emitter !== settings.emitter) Object.assign(settings.control, CONTROL_DEFAULTS[change.emitter]);
       Object.assign(settings, change);
-      if (settings.water !== "tank") settings.coil = false;
+      if (settings.water !== "tank") settings.coil = settings.water === "electric";
     });
   }
 
@@ -571,26 +567,20 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       button.addEventListener("click", run);
       return button;
     };
-    this.find(".heat-choices").replaceChildren(...SETUP.map(([key, title, options]) => make("div", { className:"heat-choice" },
+    this.find(".heat-choices").replaceChildren(...SETUP.filter(([key]) => key !== "coil" || settings.water === "tank").map(([key, title, options]) => make("div", { className:"heat-choice" },
       make("span", { textContent:title }), make("div", {}, ...options.map(([value, label]) => choice(label, settings[key] === value,
-        () => this.choose({ [key]:value }), key === "coil" && settings.water !== "tank"))))));
+        () => this.choose({ [key]:value })))))));
     this.find(".heat-setup").replaceChildren("Sestava", make("small", { textContent:SETUP.filter(([key]) => key !== "coil" && !(key === "water" && settings.water === "none"))
-      .map(([key, , options]) => options.find(([value]) => value === settings[key])[1]).concat(settings.coil ? "spirála" : []).join(" · ") }));
-    this.find(".heat-gallery").replaceChildren(...PRESETS.map(([name, source, water, emitter, coil]) => {
-      const preset = { source, water, emitter, coil };
-      const button = make("button", { type:"button", innerHTML:heatingScene(preset) });
-      button.append(name);
-      button.setAttribute("aria-pressed", String(Object.entries(preset).every(([key, value]) => settings[key] === value)));
-      button.addEventListener("click", () => this.choose(preset));
-      return button;
-    }));
-    this.find(".heat-cheaper").hidden = !settings.coil || settings.source === "electric";
+      .map(([key, , options]) => options.find(([value]) => value === settings[key])[1]).concat(settings.coil && settings.water === "tank" ? "spirála" : []).join(" · ") }));
+    this.find(".heat-preview").innerHTML = heatingScene(settings);
+    this.find(".heat-cheaper").hidden = !settings.coil || settings.water !== "tank" || !["gas", "pump"].includes(settings.source);
     const source = settings.source === "pump" ? "čerpadla" : "kotle";
     this.find(".heat-compare").textContent = known(prices.heat_nt) && known(prices.nt)
       ? `V nízkém tarifu: teplo z ${source} ${money(prices.heat_nt)}, spirála ${money(prices.nt)} za kWh. Levnější je ${prices.heat_nt < prices.nt ? "teplo z " + source : "spirála"}.`
       : "Pro porovnání doplň v Nastavení → Ceny ceník elektřiny" + (settings.source === "gas" ? " a plynu." : ".");
     this.find('[data-number="efficiency"]').closest("label").hidden = settings.source !== "gas";
     this.find('[data-number="cop"]').closest("label").hidden = settings.source !== "pump";
+    this.find('[data-number="cop"]').closest("details").hidden = !["gas", "pump"].includes(settings.source);
     this.find(".heat-efficiency").textContent = settings.source === "gas" && known(efficiency)
       ? `Podle plynoměru a tepla z kotle vychází ${efficiency} %.` : "Používá se pro cenu tepla.";
     this.showControl(typing);
@@ -660,7 +650,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const meters = ["gas_meter", "gas_pulse"], electric = ["electricity_meter", "power"];
     const entries = Object.entries(fields);
     hosts[1].replaceChildren(...entries.filter(([key]) => meters.includes(key)).map(row));
-    hosts[0].replaceChildren(...entries.filter(([key]) => !meters.includes(key) && !(gas && electric.includes(key))).map(row), ...Object.values(lists));
+    hosts[0].replaceChildren(...entries.filter(([key]) => !meters.includes(key) && !(!takesPower(settings.source) && electric.includes(key))).map(row), ...Object.values(lists));
     this.showValues();
   }
 
@@ -857,11 +847,11 @@ class SmartEnergyHeatingDetail extends HeatingPart {
     this.live();
     this.advise();
     const { settings, months, messages, prices } = this.state;
-    const parts = [known(prices.heat_vt) && settings.source === "gas" ? "plynový kotel " + money(prices.heat_vt) : "",
-      settings.source !== "gas" && known(prices.heat_vt) ? (settings.source === "pump" ? "čerpadlo" : "elektrokotel") + ` ${money(prices.heat_vt)} ve VT a ${money(prices.heat_nt)} v NT` : "",
-      settings.coil && known(prices.nt) ? `elektrická spirála ${money(prices.vt)} ve VT, ${money(prices.nt)} v NT a zdarma ze slunce` : ""].filter(Boolean);
-    this.find(".heat-prices p").textContent = parts.length ? parts.join(" · ") : "Doplň ceník v Nastavení → Ceny.";
     const gas = settings.source === "gas";
+    const parts = [known(prices.heat_vt) && settings.source === "gas" ? "plynový kotel " + money(prices.heat_vt) : "",
+      takesPower(settings.source) && known(prices.heat_vt) ? (settings.source === "pump" ? "čerpadlo" : "elektrokotel") + ` ${money(prices.heat_vt)} ve VT a ${money(prices.heat_nt)} v NT` : "",
+      settings.coil && known(prices.nt) ? `elektrická spirála ${money(prices.vt)} ve VT, ${money(prices.nt)} v NT a zdarma ze slunce` : ""].filter(Boolean);
+    this.find(".heat-prices p").textContent = parts.length ? parts.join(" · ") : !gas && !takesPower(settings.source) ? "Cenu tepla z tohoto zdroje HEM nepočítá." : "Doplň ceník v Nastavení → Ceny.";
     const cell = (value, unit, digits = 0) => known(value) ? number(value, digits) + " " + unit : "—";
     const table = make("table", {}, make("thead", {}, make("tr", {}, ...["Měsíc", gas ? "Plyn" : "Elektřina", "Do topení", "Do vody", "Cena bez stálých plateb"]
       .map((textContent) => make("th", { textContent })))), make("tbody", {}, ...months.map((row) => make("tr", {}, ...[

@@ -246,7 +246,7 @@ class EnergyController:
             measured = self._power("boiler_power")
             boiler_w = measured if measured is not None else self.config["boiler_w"] if heating else 0
         heater_w = 0
-        if self.heating is not None and self.heating.settings["source"] != "gas":
+        if self.heating is not None and self.heating.settings["source"] in ("pump", "electric"):
             heater_w = self.heating.values.get("power") or 0
         return boiler_w + heater_w + sum(item.measured_w or 0 for item in outlets if item.entity != self.entities["boiler"])
 

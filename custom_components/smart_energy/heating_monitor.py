@@ -267,7 +267,8 @@ class HeatingMonitor:
     def _count(self, now, values, found):
         for field, name in (("heat_energy", "heat"), ("water_energy", "water")):
             self.counters.meter(now, field, self.entities.get(field), values[field], lambda gained, name=name: {name: gained})
-        field = METERS[self.settings["source"]]
+        if (field := METERS.get(self.settings["source"])) is None:
+            return
         entity, value, unit = self.gas_meter(values) if field == "gas_meter" else (self.entities.get(field), values[field], None)
         if value is None:
             return

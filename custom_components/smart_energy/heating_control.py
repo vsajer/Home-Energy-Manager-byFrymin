@@ -14,7 +14,8 @@ EXPONENT = {"radiator": 1.3, "both": 1.3, "floor": 1.1}
 # °C of water per °C of room for each °C the curve is above the room, seconds of the integral, of the slope and of its window.
 TUNING = {"radiator": (.6, 7200, 900, 1800), "both": (.5, 9000, 1200, 2400), "floor": (.35, 18000, 1800, 3600)}
 # Seconds: one cycle, the shortest run and the shortest rest.
-CYCLE = {"gas": (1200, 240, 300), "electric": (1200, 240, 300), "pump": (3600, 900, 900)}
+CYCLE = {"gas": (1200, 240, 300), "electric": (1200, 240, 300), "pump": (3600, 900, 900),
+         "solid": (3600, 900, 900), "district": (1200, 240, 300)}
 LONGEST_REST = 3600
 SETTLED = 180  # a burner needs this long before its water says anything
 OVERSHOOT, UNDERSHOOT = 3, 1

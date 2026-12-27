@@ -1,5 +1,5 @@
 import { describeRule } from "./appliance-editor.js?v=4.2.0";
-import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, gasMeter, weatherFacts, weatherScene, weatherStyles } from "./heating.js?v=4.2.0";
+import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, weatherFacts, weatherScene, weatherStyles } from "./heating.js?v=4.2.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -571,8 +571,8 @@ class SmartEnergySolar extends HTMLElement {
     const carWatts = data.ev_w ?? (data.vehicle_charging === false ? 0 : null);
     const boilerWatts = boiler?.boiler_w ?? (boiler?.heating === false ? 0 : null);
     // The heating: what burns gas has a meter of its own, what takes electricity hangs on the house.
-    const heats = heating?.enabled === true, burnsGas = heats && heating.source === "gas";
-    const heaterWatts = heats && !burnsGas && Number.isFinite(heating.power) ? heating.power : null;
+    const heats = heating?.enabled === true, burnsGas = heats && heating.source === "gas", burns = heats && !takesPower(heating.source);
+    const heaterWatts = heats && !burns && Number.isFinite(heating.power) ? heating.power : null;
     const otherWatts = rest(house, has("has_wallbox") ? carWatts : 0, has("has_boiler") ? boilerWatts : 0,
       monitoredWatts ?? 0, heaterWatts ?? 0);
     const partsToday = [has("has_wallbox") ? data.statistics?.today_kwh : 0,
@@ -606,12 +606,12 @@ class SmartEnergySolar extends HTMLElement {
       updateGauge(root, id, load?.watts, load?.max);
     }
     this.placeLoads(heats);
-    this.wires["load-heater"].style.display = heats && !burnsGas ? "" : "none";
+    this.wires["load-heater"].style.display = heats && !burns ? "" : "none";
     const heater = root.querySelector(".heater");
-    heater.querySelector(".dial ha-icon").setAttribute("icon", burnsGas ? "mdi:fire" : heating?.source === "pump" ? "mdi:heat-pump" : "mdi:water-boiler");
+    heater.querySelector(".dial ha-icon").setAttribute("icon", heating?.source === "district" ? "mdi:pipe-valve" : burns ? "mdi:fire" : heating?.source === "pump" ? "mdi:heat-pump" : "mdi:water-boiler");
     // Gas: the meter above, the boiler with its burner below it.
     const metersGas = burnsGas && Boolean(heating.entities?.gas_meter || heating.gas_counted);
-    const burning = burnsGas && (heating.burner ?? ["heating", "water"].includes(heating.mode));
+    const burning = burns && (heating.burner ?? ["heating", "water"].includes(heating.mode));
     const gas = root.querySelector(".gas");
     gas.hidden = !metersGas;
     root.querySelector(".stage").toggleAttribute("data-gas", metersGas);
@@ -624,7 +624,7 @@ class SmartEnergySolar extends HTMLElement {
       this.meterDrawn = heating.gas_total;
       gas.querySelector(".meter").innerHTML = gasMeter(heating.gas_total);
     }
-    if (burnsGas) {
+    if (burns) {
       heater.dataset.tone = burning ? "alert" : "idle";
       updateGauge(root, "heater", burning ? heating.modulation ?? 100 : 0, 100);
     }
@@ -634,9 +634,9 @@ class SmartEnergySolar extends HTMLElement {
     const spent = Number.isFinite(burnt.kc) ? amount(burnt.kc, burnt.kc < 10 ? 1 : 0) + " Kč" : "";
     const heaterFields = !heats ? {} : {
       gas: amount(gasShown[0], 2) + " " + gasShown[1], "gas-cost": spent ? "Plyn " + spent : "Plyn",
-      heater: !burnsGas ? power(heaterWatts) : Number.isFinite(heating.modulation) ? amount(heating.modulation, 0) + " %" : burning ? "Hoří" : "—",
+      heater: !burns ? power(heaterWatts) : Number.isFinite(heating.modulation) ? amount(heating.modulation, 0) + " %" : burning ? (burnsGas || heating.source === "solid" ? "Hoří" : "Topí") : "—",
       "heater-name": SOURCE_NAMES[heating.source],
-      "heater-today": burnsGas ? (Number.isFinite(heating.supply) ? amount(heating.supply, 0) + " °C" : "") : [amount(burnt.kwh, 1) + " kWh", spent].filter(Boolean).join(" · "),
+      "heater-today": burns ? (Number.isFinite(heating.supply) ? amount(heating.supply, 0) + " °C" : "") : [amount(burnt.kwh, 1) + " kWh", spent].filter(Boolean).join(" · "),
       "heater-now": { heating:"topí", water:"ohřívá vodu", idle:"stojí" }[heating.mode] ?? "",
     };
     root.querySelector(".loads").hidden = !loads.wallbox && !loads.boiler && !loads.monitored && !heats;

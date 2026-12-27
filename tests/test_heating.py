@@ -94,6 +94,15 @@ def test_prices():
     assert heat_price(clean({"source": "electric"}), None, 5) == 5
 
 
+def test_sources_without_a_meter_and_a_tank_of_its_own():
+    alone = clean({"water": "electric", "cheaper_source": True})
+    assert alone["coil"] is True and alone["cheaper_source"] is False
+    for source in ("solid", "district"):
+        settings = clean({"source": source, "water": "tank", "coil": True, "cheaper_source": True})
+        assert settings["coil"] is True and settings["cheaper_source"] is False
+        assert heat_price(settings, 2, 5) is None
+
+
 def test_the_coil_gives_way_only_to_a_cheaper_source_that_works():
     settings = clean({"enabled": True, "water": "tank", "coil": True, "cheaper_source": True})
     warm = {"water_temperature": 52, "water_target": 53, "water_enabled": True}

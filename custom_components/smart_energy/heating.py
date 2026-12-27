@@ -7,8 +7,8 @@ from datetime import date, datetime, time, timedelta
 from math import isfinite
 from re import fullmatch, match
 
-SOURCES = ("gas", "pump", "electric")
-WATERS = ("none", "flow", "tank")
+SOURCES = ("gas", "pump", "electric", "solid", "district")
+WATERS = ("none", "flow", "tank", "electric")  # electric: a tank of its own, which the main source does not heat
 EMITTERS = ("radiator", "floor", "both")
 SWITCHES = {"enabled": False, "coil": False, "cheaper_source": False,
             "notify_fault": True, "notify_offline": True, "notify_pressure": True, "notify_task": True}
@@ -58,6 +58,7 @@ FIELDS = {
     "electricity_meter": (("sensor",), "kWh", ()),
 }
 # The main thing each source burns.
+# Wood, pellets and district heating have no meter HEM could price.
 METERS = {"gas": "gas_meter", "pump": "electricity_meter", "electric": "electricity_meter"}
 NOTHING = {"", "unknown", "unavailable", "none", "-", "--", "—"}
 
@@ -229,8 +230,8 @@ def clean(raw):
     result["water"] = _choice(raw.get("water", "none"), WATERS, "teplá voda")
     result["emitter"] = _choice(raw.get("emitter", "radiator"), EMITTERS, "topení")
     if result["water"] != "tank":
-        result["coil"] = False
-    if not result["coil"] or result["source"] == "electric":
+        result["coil"] = result["water"] == "electric"
+    if not result["coil"] or result["water"] != "tank" or result["source"] not in ("gas", "pump"):
         result["cheaper_source"] = False
     result["show_unit"] = _choice(raw.get("show_unit", "m3"), SHOW_UNITS, "jednotka plynu")
     result["model"] = _text(raw.get("model", ""), 80, "název")
@@ -375,7 +376,7 @@ def heat_price(settings, gas_kwh_price, electricity_price):
     """Kč per kWh of heat from the main source now, or None without its price."""
     if settings["source"] == "gas":
         return None if gas_kwh_price is None else round(gas_kwh_price / (settings["efficiency"] / 100), 3)
-    if electricity_price is None:
+    if electricity_price is None or settings["source"] not in METERS:
         return None
     return round(electricity_price / (settings["cop"] if settings["source"] == "pump" else 1), 3)
 

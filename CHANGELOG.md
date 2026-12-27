@@ -7,6 +7,7 @@
 - Tlačítka spirály ON, SOLAR, NT a OFF zmizela z karty Topení. Zvolený režim je malým písmem v bojleru a klepnutím na bojler se otevřou.
 - V rohu karty Topení je pohyblivé počasí z Home Assistantu (první entita `weather`) s venkovní teplotou. Klepnutím se otevře předpověď.
 - **Nastavení → Ceny** je rozdělené na dva rámečky: **Elektřina** a **Plyn**. Každý má nahoře dnešní cenu a pod ní svůj ceník.
+- **Nastavení → Topení → Sestava** ukazuje obrázek přesně podle výběru, galerie hotových sestav zmizela. Přibyly zdroje **Dřevo nebo pelety** a **Dálkové teplo** a teplá voda ze **samostatného elektrického bojleru**.
 
 ## 4.2.0
 
