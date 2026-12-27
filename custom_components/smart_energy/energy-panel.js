@@ -517,7 +517,7 @@ const layout = `
         <div class="panel-heading"><ha-icon icon="mdi:water-boiler"></ha-icon><h2 id="boiler-detail-title">Bojler</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
         <p class="boiler-now"><b data-field="boiler_temp"></b><span data-field="boiler_aim"></span></p>
         <div class="detail-modes" data-modes="boiler" role="group" aria-label="Ovládání bojleru">
-          <button type="button" data-value="on">ON</button><button type="button" data-value="solar">SOLAR</button><button type="button" data-value="night">NT</button><button type="button" data-value="off">OFF</button>
+          <button type="button" data-value="on">ON</button><button type="button" data-value="solar">SOLAR</button><button type="button" data-value="night">NT</button><button type="button" data-value="main" hidden>KOTEL</button><button type="button" data-value="off">OFF</button>
         </div>
         <smart-energy-heating-tank hidden></smart-energy-heating-tank>
         <dl>
@@ -580,10 +580,11 @@ const layout = `
         <div class="water-coil">
         <div class="device-rules" data-fold>
           <div class="device-rules" data-device="boiler"></div>
-          <details class="settings-group"><summary>Co dělá SOLAR, NT a EPS</summary>
+          <details class="settings-group"><summary>Pravidla ohřevu</summary>
           <div class="fixed-rules boiler-rules">
             <details data-rule="solar"><summary><strong>SOLAR</strong> <span></span></summary><div></div></details>
             <details data-rule="night"><summary><strong>NT</strong> <span></span></summary><div></div></details>
+            <details data-rule="main" hidden><summary><strong>KOTEL</strong> <span></span></summary><div></div></details>
             <details data-rule="guard"><summary><strong>EPS</strong> <span></span></summary><div></div></details>
           </div>
           </details>
@@ -2142,7 +2143,10 @@ class SmartEnergyPanel extends HTMLElement {
       const pressed = group.dataset.modes === "ev"
         ? { on: forced === "on", solar, night, off: forced === "off" || !forced && !solar && !night }
         : boilerPressed(ev);
-      for (const button of group.children) button.setAttribute("aria-pressed", String(Boolean(pressed[button.dataset.value])));
+      for (const button of group.children) {
+        button.setAttribute("aria-pressed", String(Boolean(pressed[button.dataset.value])));
+        if (button.dataset.value === "main") this.nameMain(button, ev.boiler_main_name);
+      }
     }
     for (const box of root.querySelectorAll(".detail-rules[data-rules]")) {
       const device = box.dataset.rules;
@@ -2157,7 +2161,8 @@ class SmartEnergyPanel extends HTMLElement {
       }
       if (device === "boiler") {
         const pressed = boilerPressed(ev);
-        lines.push(["SOLAR: ohřívá z přebytku FVE.", pressed.solar], ["NT: ohřívá v nízkém tarifu.", pressed.night]);
+        lines.push(["SOLAR: ohřívá z přebytku FVE.", pressed.solar], ["NT: ohřívá v nízkém tarifu.", pressed.night],
+          ...ev.boiler_main_name ? [[ev.boiler_main_name + ": ohřívá podle pravidel pro teplou vodu.", pressed.main]] : []);
       }
       if (!lines.length) lines.push([this.detailRules ? "Zatím bez pravidel. Přidáš je v Nastavení." : "Načítám pravidla…", false]);
       const signature = JSON.stringify(lines);
@@ -2177,14 +2182,15 @@ class SmartEnergyPanel extends HTMLElement {
     this.queueUpdate();
     try {
       const ev = this.currentHass?.states?.[this.panelConfig?.diagnostics?.ev]?.attributes ?? {};
-      if (value === "solar" || value === "night") {
+      if (["solar", "night", "main"].includes(value)) {
         await this.callSettings("smart_energy/ev_modes", { device: "boiler", [value]: !boilerPressed(ev)[value] });
       } else {
         const { rules } = await this.callSettings("smart_energy/device_rules");
-        const override = ev.boiler_override === value ? null : value;
+        const override = ev.boiler_override === value && boilerPressed(ev)[value] ? null : value;
         await this.callSettings("smart_energy/device_rules", { device: "boiler", settings: { ...rules.boiler, override } });
       }
       delete this.deviceCards?.boiler;
+      this.refreshTank();
       this.chargeProfileMessage = "";
     } catch (err) {
       this.chargeProfileMessage = err.message || "Režim bojleru se nepodařilo přepnout.";
@@ -3091,7 +3097,7 @@ class SmartEnergyPanel extends HTMLElement {
     const battery = device === "battery";
     const shared = published.ev ?? {};
     const values = device === "boiler" ? { ...published.boiler, boiler_solar: shared.boiler_solar,
-      boiler_night: shared.boiler_night, modes: shared.modes } : published[battery ? "ev" : device] ?? {};
+      boiler_night: shared.boiler_night, boiler_main: shared.boiler_main, boiler_main_name: shared.boiler_main_name, modes: shared.modes } : published[battery ? "ev" : device] ?? {};
     card.values = values;
     const power = battery ? values.battery_power_w : device === "ev" ? values.ev_w : values.boiler_w;
     const info = battery
@@ -3106,15 +3112,16 @@ class SmartEnergyPanel extends HTMLElement {
     let summary;
     if (device !== "battery") {
       const active = this.pressCharging(card, device);
-      summary = card.override ? "Ručně " + (card.override === "on" ? "zapnuto" : "vypnuto")
-        : [active.solar && "SOLAR", active.night && "NT"].filter(Boolean).join(" + ")
+      const main = active.main && values.boiler_main_name;
+      summary = card.override && !(main && card.override === "off") ? "Ručně " + (card.override === "on" ? "zapnuto" : "vypnuto") + (main ? " + " + main : "")
+        : [active.solar && "SOLAR", active.night && "NT", main].filter(Boolean).join(" + ")
           || (device === "boiler" && values.boiler_solar == null ? "Zatím bez volby" : "Vypnuto");
       if (device === "ev" && info && Number.isFinite(values.vehicle_target_soc)) summary += " · cíl " + values.vehicle_target_soc + " %";
     } else {
       summary = card.override ? "Ručně " + (card.override === "on" ? "zapnuto" : "vypnuto")
         : rules.length ? describeRule(rules[index], index, card.verbs) : "Bez pravidel";
     }
-    const text = [...new Set([info, summary, battery ? values.battery_charge?.reason : values.reason,
+    const text = [...new Set([info, summary, battery ? values.battery_charge?.reason : device === "boiler" && values.boiler_main && card.override === "off" ? "" : values.reason,
       shared.interventions_active === false && "Aktivní řízení HEM je vypnuté, volba se jen uloží"])]
       .filter(Boolean).join(" · ");
     for (const [target, value] of [[card.state, text], [card.power, Number.isFinite(power) ? quantity(power, "W") : "—"]]) {
@@ -3139,7 +3146,7 @@ class SmartEnergyPanel extends HTMLElement {
     if (!battery) {
       title.className = "device-title";
       // The fixed rules of the car and the boiler stand in their own fold below.
-      this.previewRules(head, title, () => [...root.parentElement.querySelectorAll(".fixed-rules [data-rule]")].map((rule) =>
+      this.previewRules(head, title, () => [...root.parentElement.querySelectorAll(".fixed-rules [data-rule]:not([hidden])")].map((rule) =>
         [rule.querySelector("summary strong").textContent + ": " + rule.querySelector("summary span").textContent,
           rule.hasAttribute("data-active")]));
     }
@@ -3182,6 +3189,7 @@ class SmartEnergyPanel extends HTMLElement {
       try {
         await this.callSettings("smart_energy/device_rules", { device, settings: JSON.parse(next) });
         stored = next;
+        if (device === "boiler") this.refreshTank();
         message.textContent = "Uloženo.";
         message.classList.remove("error");
       } catch (err) {
@@ -3193,14 +3201,26 @@ class SmartEnergyPanel extends HTMLElement {
       clearTimeout(timer);
       timer = setTimeout(save, 700);
     };
-    const choices = !battery ? [["on", "ON"], ["solar", "SOLAR"], ["night", "NT"], ["off", "OFF"]]
+    const choices = !battery ? [["on", "ON"], ["solar", "SOLAR"], ["night", "NT"], ...ev ? [] : [["main", "KOTEL"]], ["off", "OFF"]]
       : [["on", "ON"], ["auto", "RULES"], ["off", "OFF"]];
     for (const [value, label] of choices) {
       const choice = element("button", "", label);
       choice.type = "button";
       choice.dataset.value = value;
       choice.addEventListener("click", async () => {
-        if (value === "solar" || value === "night") {
+        if (value === "main") {
+          const boiler_main = choice.getAttribute("aria-pressed") !== "true";
+          try {
+            await this.callSettings("smart_energy/ev_modes", { device, main: boiler_main });
+            card.values = { ...card.values, boiler_main };
+            this.refreshTank();
+            message.textContent = "Uloženo.";
+            message.classList.remove("error");
+          } catch (err) {
+            message.textContent = err.message || "Režim se nepodařilo přepnout.";
+            message.classList.add("error");
+          }
+        } else if (value === "solar" || value === "night") {
           const enabled = choice.getAttribute("aria-pressed") !== "true";
           try {
             await this.callSettings("smart_energy/ev_modes", { device, [value]: enabled });
@@ -3215,7 +3235,11 @@ class SmartEnergyPanel extends HTMLElement {
             message.classList.add("error");
           }
         } else {
-          card.override = value === "auto" || !battery && card.override === value ? null : value;
+          const lit = choice.getAttribute("aria-pressed") === "true";
+          // OFF ends the boiler of the heating as well, so it is sent even when the coil has been off.
+          if (value === "off" && !lit && card.override === "off") stored = "";
+          card.override = value === "auto" || !battery && lit ? null : value;
+          if (value === "off" && card.values) card.values = { ...card.values, boiler_main: false };
           save();
         }
         press();
@@ -3262,6 +3286,40 @@ class SmartEnergyPanel extends HTMLElement {
     return entity?.startsWith("climate.") ? this.currentHass?.states[entity]?.attributes ?? null : null;
   }
 
+  // The button is there only when the boiler or the heat pump heats the same water.
+  nameMain(button, name) {
+    button.hidden = !name;
+    if (name && button.textContent !== name) button.textContent = name;
+  }
+
+  // The button has changed the rules of the hot water shown below it.
+  refreshTank() {
+    this.shadowRoot.querySelectorAll("smart-energy-heating-tank").forEach((tank) => tank.refresh());
+  }
+
+  showMainRule(values) {
+    const rule = this.shadowRoot.querySelector('.boiler-rules [data-rule="main"]'), heating = this.heatingNow;
+    const name = values?.boiler_main_name, source = heating?.source === "pump" ? "čerpadlo" : "kotel";
+    rule.hidden = !name && !(heating?.enabled && heating.source !== "none" && heating.water === "electric");
+    if (rule.hidden) return;
+    const target = this.shadowRoot.querySelector('.water-fold [data-tank="target"]')?.value;
+    const [short, lines] = name ? [`Ohřívej ${source === "kotel" ? "kotlem" : "čerpadlem"}${target ? " na " + target + " °C" : ""} podle pravidel pro teplou vodu.`,
+      [["Když", "voda klesne pod běžnou teplotu a není levnější nebo vhodnější spirála"], ["Pak", `ji ohřeje ${source}; časy a teploty nastavíš níže v pravidlech pro teplou vodu`],
+        ["Jinak", `když volba nesvítí, ${source} jen hlídá, aby voda úplně nevychladla`]]]
+      : [`Ohřívá bojler i ${source}? Nastav to v Sestavě.`,
+        [["Nahoře", "v Sestavě vyber Teplá voda: Bojler a El. spirála: Ano"], ["Pak", `tu přibude tlačítko ${source === "kotel" ? "KOTEL" : "TČ"}`]]];
+    const drawn = JSON.stringify([name, short, lines]);
+    if (rule.dataset.drawn === drawn) return;
+    rule.dataset.drawn = drawn;
+    rule.querySelector("strong").textContent = name ?? (source === "kotel" ? "KOTEL" : "TČ");
+    rule.querySelector("summary span").textContent = short;
+    rule.querySelector("div").replaceChildren(...lines.map(([lead, text]) => {
+      const line = Object.assign(document.createElement("div"), { className: "sentence-line" });
+      line.append(Object.assign(document.createElement("b"), { textContent: lead }), Object.assign(document.createElement("span"), { textContent: text }));
+      return line;
+    }));
+  }
+
   // SOLAR and NT can be lit together; ON and OFF replace them while pressed.
   pressCharging(card, device = "ev") {
     const root = this.shadowRoot.querySelector(`.device-rules[data-device="${device}"]`);
@@ -3269,7 +3327,9 @@ class SmartEnergyPanel extends HTMLElement {
       const lit = boilerPressed({ ...card.values, boiler_override: card.override });
       for (const button of root.querySelectorAll(".appliance-switch button")) {
         button.setAttribute("aria-pressed", String(lit[button.dataset.value]));
+        if (button.dataset.value === "main") this.nameMain(button, card.values?.boiler_main_name);
       }
+      this.showMainRule(card.values);
       for (const rule of this.shadowRoot.querySelectorAll(".boiler-rules [data-rule]")) {
         rule.toggleAttribute("data-active", Boolean(lit[rule.dataset.rule]));
       }

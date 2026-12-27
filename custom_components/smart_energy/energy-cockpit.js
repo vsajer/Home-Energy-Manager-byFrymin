@@ -1164,9 +1164,10 @@ export function newsLines(data, boiler, outlets, tank = {}, around = {}, now = D
     const water = degrees(tank.current_temperature);
     const aim = degrees(tank.temperature);
     const off = data.boiler_override === "off" || data.boiler_solar === false && data.boiler_night === false;
+    const byMain = data.boiler_main === true;
     let text = "Bojler" + (water === null ? "" : " má " + water + " °C");
     if (boiler.heating === true) text += (water === null ? "" : " a") + " hřeje" + (aim > water ? " na " + aim + " °C" : "");
-    else if (off) text += ", ohřev je vypnutý";
+    else if (off) text += byMain ? ", ohřívá ho " + (data.boiler_main_name === "TČ" ? "čerpadlo" : "kotel") : ", ohřev je vypnutý";
     else {
       if (data.boiler_night === true && nextLow && !around.heating?.coil_waits) event(nextLow, "bojler se může ohřát v nízkém tarifu");
       if (data.boiler_solar === true) text += ", z přebytku ze soláru se ohřeje sám";
@@ -1524,8 +1525,10 @@ export function boilerPressed(data) {
   const allowed = !forced && data?.modes?.control_boiler !== false;
   const solar = allowed && data?.boiler_solar === true;
   const night = allowed && data?.boiler_night === true;
-  return { on: forced === "on", solar, night,
-    off: forced === "off" || !forced && !solar && !night && data?.boiler_solar != null };
+  // The boiler of the heating is a choice of its own, whatever the coil does.
+  const main = data?.boiler_main === true;
+  return { on: forced === "on", solar, night, main,
+    off: !main && (forced === "off" || !forced && !solar && !night && data?.boiler_solar != null) };
 }
 
 class SmartEnergyBoiler extends HTMLElement {
@@ -1711,9 +1714,9 @@ class SmartEnergyHeating extends HTMLElement {
     }
     // The small text in the tank says what the coil may do; a click on the tank opens its buttons.
     const pressed = boilerPressed(ev);
-    facts.live.coilAim = !shared ? null : pressed.on ? "ON" : pressed.solar && pressed.night ? "SOL+NT" : pressed.solar ? "SOLAR" : pressed.night ? "NT" : pressed.off ? "OFF" : null;
-    if (data.tank?.enabled && data.tank.state !== "blocked" && !pressed.on) {
-      facts.live.coilAim = { boiler:"KOTEL", coil:"SPIRÁLA" }[data.tank.hand?.source] ?? "AUTO";
+    facts.live.coilAim = !shared ? null : pressed.on ? "ON" : pressed.solar && pressed.night ? "SOL+NT" : pressed.solar ? "SOLAR" : pressed.night ? "NT" : pressed.main ? ev.boiler_main_name : pressed.off ? "OFF" : null;
+    if (data.tank?.enabled && data.tank.state !== "blocked" && !pressed.on && (data.tank.hand || pressed.main && (pressed.solar || pressed.night))) {
+      facts.live.coilAim = { boiler:ev?.boiler_main_name ?? "KOTEL", coil:"SPIRÁLA" }[data.tank.hand?.source] ?? "AUTO";
     }
     const setup = { source:data.source, water:data.water, emitter:data.emitter, coil:data.coil };
     this.draw(".picture", [setup, facts.live], (box) => {

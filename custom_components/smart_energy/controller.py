@@ -1757,6 +1757,7 @@ class EnergyController:
             "night_enabled": self.ev_mode("night"),
             "boiler_solar": self.boiler_mode("solar"),
             "boiler_night": self.boiler_mode("night"),
+            **self.boiler_main(),
             "ev_override": self.entry.options.get("device_rules", {}).get("ev", {}).get("override"),
             "boiler_override": self.entry.options.get("device_rules", {}).get("boiler", {}).get("override"),
             "vehicle_battery_capacity_kwh": self.vehicle_capacity(),
@@ -1961,6 +1962,35 @@ class EnergyController:
         """The rules of the tank say at once what the pressed button does."""
         if self.heating is not None:
             self.heating.refresh()
+
+    def boiler_main(self):
+        """The button of the boiler or the heat pump, when one heats the same water as the coil."""
+        settings = self.heating.settings if self.heating is not None else None
+        if not settings or not settings["enabled"] or settings["water"] != "tank" or settings["source"] == "none":
+            return {"boiler_main": None, "boiler_main_name": None}
+        return {"boiler_main": settings["tank"]["enabled"] and settings["tank"]["main"],
+                "boiler_main_name": "TČ" if settings["source"] == "pump" else "KOTEL"}
+
+    def set_boiler_main(self, on):
+        """Let the main source heat the water by the common rules, or leave the water to the coil."""
+        now = self.boiler_main()["boiler_main"]
+        if now is None:
+            if on:
+                raise ValueError("V Sestavě vyber, že kotel ohřívá bojler.")
+            return
+        if now is on:
+            return
+        settings = self.heating.settings
+        tank = {**settings["tank"], "main": on, "enabled": True}
+        present = self.heating.values.get("water_target")
+        # The first time, the usual temperature is the one the boiler has.
+        if not settings["tank"]["enabled"] and tank["target"] == 52 and present and tank["minimum"] + 5 <= present <= 60:
+            tank["target"] = round(present)
+        options = {**self.entry.options, "heating": {**settings, "tank": tank}}
+        if self.hass.config_entries.async_update_entry(self.entry, options=options):
+            self.audit.record("settings", "mode_change", details={"boiler_main": on})
+            self.heating.apply()
+            self._request()
 
     async def async_set_boiler_modes(self, *, solar=None, night=None):
         """A press of SOLAR or NT: switch the rule and hand heating back to the automation."""

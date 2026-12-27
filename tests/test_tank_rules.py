@@ -217,3 +217,19 @@ def test_a_tank_of_its_own_says_what_the_chosen_button_does(tank):
         tank.coil["chosen"] = chosen
         tank.run()
         assert words in tank.published["tank"]["text"]
+
+
+def test_the_boiler_switched_off_for_the_water_stays_a_reserve(tank):
+    tank.settings = {**tank.settings, "tank": {"enabled": True, "main": False}}
+    tank.set("sensor.water", "45")
+    tank.start()
+    published = tank.published["tank"]
+    assert tank.sent == [35] and published["main"] is False and "pod 35 °C" in published["text"]
+    # Short of warm water, the coil helps although the gas is cheaper.
+    tank.set("sensor.water", "38")
+    tank.run()
+    assert tank.monitor.tank.coil()["goal"] == 45 and tank.sent == [35]
+    tank.settings = {**tank.settings, "tank": {"enabled": True, "main": True}}
+    tank.monitor.settings = {**tank.monitor.settings, "tank": clean_tank({"enabled": True, "main": True})}
+    tank.run(700)
+    assert tank.sent[-1] == 52 and tank.monitor.tank.coil()["goal"] is None

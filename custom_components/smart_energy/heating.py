@@ -155,7 +155,7 @@ def clean_program(raw, low=5, high=28):
 def clean_tank(raw):
     """The common rules for a tank heated by the main source and by the coil; raises ValueError."""
     raw = _dict(raw or {}, "pravidla bojleru")
-    result = {key: raw.get(key, default) for key, default in (("enabled", False), ("wait_sun", True), ("late", False))}
+    result = {key: raw.get(key, default) for key, default in (("enabled", False), ("main", True), ("wait_sun", True), ("late", False))}
     if any(type(value) is not bool for value in result.values()):
         raise ValueError("Neplatná volba: pravidla bojleru.")
     for key, (default, low, high, name) in TANK.items():
@@ -465,6 +465,8 @@ def main_source_wins(settings, values, usable, cold, heat, coil):
     """
     if settings["water"] != "tank":
         return False  # nothing but the coil heats that water
+    if settings["tank"]["enabled"] and not settings["tank"]["main"]:
+        return False  # the user has left the water to the coil
     if not (settings["enabled"] and (settings["cheaper_source"] or settings.get("tank", {}).get("enabled")) and usable) or cold or None in (heat, coil):
         return False
     return values.get("water_enabled") is not False and heat < coil

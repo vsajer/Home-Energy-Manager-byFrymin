@@ -8,6 +8,7 @@
 - **Teplá voda** je srozumitelnější: nahoře jsou volby ON, SOLAR, NT a OFF, pod nimi teploty a pravidla. Texty rozlišují přebytek ze solárů a elektřinu ze sítě. Bez elektrické spirály se volby pro soláry neukazují.
 - Opraveno: samostatný el. bojler se zapnutými pravidly v NT neohříval, když byl levnější plyn, a hlásil „Vodu levněji ohřívá topení“.
 - Tlačítko **Ohřát teď spirálou** zmizelo, stejně slouží **ON**. ON se zapnutými pravidly ohřívá na běžnou teplotu, ne na vyšší teplotu pro soláry. Text pod pravidly říká, co dělá právě zvolené tlačítko.
+- Nové tlačítko **KOTEL** (u čerpadla **TČ**) vedle ON, SOLAR, NT a OFF pro bojler, který ohřívá kotel i spirála. Když svítí, ohřívá vodu kotel podle pravidel pro teplou vodu. Když nesvítí, ohřívá spirála a kotel jen hlídá, aby voda nevychladla. Stejné pravidlo je i v Pravidlech ohřevu. **OFF** vypne oba zdroje.
 
 ## 4.4.0
 

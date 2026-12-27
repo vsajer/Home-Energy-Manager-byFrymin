@@ -119,6 +119,8 @@ def test_the_coil_gives_way_only_to_a_cheaper_source_that_works():
     ruled = {"enabled": True, "tank": {"enabled": True}}
     assert main_source_wins(clean({**ruled, "water": "tank", "coil": True}), warm, True, False, 2, 3)
     assert not main_source_wins(clean({**ruled, "water": "electric"}), warm, True, False, 2, 3)
+    left_to_the_coil = {"enabled": True, "main": False}
+    assert not main_source_wins(clean({**ruled, "tank": left_to_the_coil, "water": "tank", "coil": True}), warm, True, False, 2, 3)
 
 
 def test_cold_water_lets_the_coil_heat_until_it_is_warm_again():

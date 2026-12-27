@@ -499,13 +499,16 @@ def device_rules(hass, connection, msg):
             if difference:
                 entry.runtime_data.audit.record("settings", "rules_save",
                                                 details={"device": msg["device"], "changed": difference})
+        # OFF means that nothing heats the water, not even the main source.
+        if msg["device"] == "boiler" and msg["settings"].get("override") == "off":
+            entry.runtime_data.set_boiler_main(False)
     connection.send_result(msg["id"], {"rules": saved})
 
 
 @websocket_api.require_admin
 @websocket_api.websocket_command({
     "type": "smart_energy/ev_modes", vol.Required("entry_id"): str,
-    vol.Optional("solar"): bool, vol.Optional("night"): bool,
+    vol.Optional("solar"): bool, vol.Optional("night"): bool, vol.Optional("main"): bool,
     vol.Optional("device"): vol.In(("ev", "boiler")),
 })
 @websocket_api.async_response
@@ -514,6 +517,11 @@ async def ev_modes(hass, connection, msg):
         return
     try:
         controller = entry.runtime_data
+        if "main" in msg and msg.get("device") == "boiler":
+            async with controller.action_lock:
+                controller.set_boiler_main(msg["main"])
+            connection.send_result(msg["id"])
+            return
         change = controller.async_set_boiler_modes if msg.get("device") == "boiler" else controller.async_set_ev_modes
         await change(solar=msg.get("solar"), night=msg.get("night"))
     except ValueError as err:

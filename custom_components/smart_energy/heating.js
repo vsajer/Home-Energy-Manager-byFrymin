@@ -1296,8 +1296,24 @@ class SmartEnergyHeatingTank extends HeatingPart {
     this.hass = hass;
     this.data = data;
     this.hidden = !data?.enabled || (data.water ?? "none") === "none";
+    // KOTEL, or somebody else, has changed the rules since they were loaded here.
+    const now = JSON.stringify([data?.tank?.enabled, data?.tank?.main]), before = this.seen;
+    this.seen = now;
+    if (before !== undefined && now !== before && this.state && this.call) this.refresh();
     const dialog = this.closest("dialog");
     if (dialog ? dialog.open : this.offsetParent) this.live();
+  }
+
+  refresh() {
+    if (this.state && this.call) this.saving = (this.saving ?? Promise.resolve()).then(() => this.reload());
+  }
+
+  // Every open part of the settings has to start from the same rules, or its next change would be refused.
+  async reload() {
+    await this.open(this.hass, this.call);
+    for (const part of this.getRootNode().querySelectorAll("smart-energy-heating-settings, smart-energy-heating-tank")) {
+      if (part !== this && part.state && this.state) part.take(this.state);
+    }
   }
 
   async heat(source) {
@@ -1390,7 +1406,7 @@ class SmartEnergyHeatingTank extends HeatingPart {
     };
     // The coil has its ON above.
     this.find(".tank-hand").replaceChildren(...tank.hand ? [press("Zastavit ohřev", null, false)]
-      : [...this.data.water === "electric" ? [] : [press("Ohřát teď kotlem", "boiler", !tank.ready?.boiler)]]);
+      : [...this.data.water === "electric" || tank.main === false || ["target", "low", "late"].includes(tank.state) ? [] : [press("Ohřát teď kotlem", "boiler", !tank.ready?.boiler)]]);
     this.find(".tank-hand").hidden = !this.find(".tank-hand").childElementCount;
     this.find(".tank-forecast").textContent = known(tank.forecast) ? `Předpověď na dnes je ${number(tank.forecast)} kWh.`
       : "Předpověď výroby HEM nemá, kotel proto nečeká. Přiřadíš ji v Nastavení → Solární systém.";

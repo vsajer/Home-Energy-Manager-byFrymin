@@ -104,6 +104,11 @@ class TankRules:
         """True for a tank only the coil heats; the boiler, if there is one, has nothing to do with it."""
         return self.monitor.settings["water"] == "electric"
 
+    @property
+    def main(self):
+        """False when the user has switched the boiler off for the water and left it to the coil."""
+        return self.alone or self.settings["main"]
+
     def _water(self, source=None):
         """The temperature of the tank; the coil stops by the sensor of its own thermostat."""
         coil = self.controller.coil_facts()["temperature"]
@@ -175,9 +180,11 @@ class TankRules:
         # The hours of the program are for the boiler.
         tank = {**self.settings, "program": {"enabled": False, "rows": []}} if self.alone else self.settings
         plan = tank_plan(
-            tank, dt_util.now(), water, self.memory.get("low", False), boiler=boiler_ready, coil=coil["ready"],
+            tank, dt_util.now(), water, self.memory.get("low", False), boiler=boiler_ready and self.main, coil=coil["ready"],
             heat_price=self.monitor.heat_price(), coil_price=self.controller.price(), sun=sun,
             night=coil["night"], hand=hand, late=self._late(water) and now >= self._sun_until)
+        if not self.main and not (hand and hand["source"] == "boiler"):
+            plan["boiler"] = tank["minimum"] - 5  # only a reserve against cold water
         if plan["low"] != self.memory.get("low", False):
             self.memory["low"] = plan["low"]
             self._save()
@@ -192,9 +199,9 @@ class TankRules:
                       "Voda v bojleru je pod minimem a není čím ji ohřát.")
         self.published = {
             "enabled": True, "state": plan["state"], "setpoint": plan["boiler"] if boiler_ready else None,
-            "text": self._text(plan, hand, off, boiler_ready) if hand or not self.alone else self._coil_text(plan, coil), "until": plan["until"], "next": plan["next"], "water": water,
+            "text": self._text(plan, hand, off, boiler_ready) if hand or not self.alone and self.main else self._coil_text(plan, coil, boiler_ready), "until": plan["until"], "next": plan["next"], "water": water,
             "hand": hand and {"source": hand["source"], "goal": hand["goal"]}, "ready": {"boiler": boiler_ready, "coil": coil["ready"]},
-            "forecast": coil["forecast"], "cheaper": plan["cheaper"]}
+            "forecast": coil["forecast"], "cheaper": plan["cheaper"], "main": self.main and not self.alone}
 
     def _hand(self, now, ready):
         hand = self.memory.get("hand")
@@ -249,7 +256,10 @@ class TankRules:
                 "idle": "Mimo nastavené časy kotel hlídá jen minimum.",
                 "target": f"Kotel drží vodu na {plan['boiler']:.0f} °C."}[plan["state"]] + tail
 
-    def _coil_text(self, plan, coil):
+    def _coil_text(self, plan, coil, boiler_ready):
+        if boiler_ready:
+            reserve = f"Kotel jen hlídá, aby voda neklesla pod {plan['boiler']:.0f} °C."
+            return f"{self._coil_text(plan, coil, False)} {reserve}" if coil["ready"] else reserve
         if not coil["ready"]:
             return "Pravidla teď neohřívají: bojler je na OFF nebo má vypnutou automatiku. Zvol SOLAR nebo NT."
         return {"low": "Voda je pod minimem, ohřívá ji spirála.",
