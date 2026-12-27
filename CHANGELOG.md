@@ -1,6 +1,6 @@
 # Změny
 
-## Připravuje se
+## 4.1.0
 
 **Regulace topení**
 - HEM umí topení nejen sledovat, ale i řídit: z počasí a teploty v pokoji počítá, jak teplou vodu má kotel posílat. Do kotle zapisuje jen tuto teplotu. Volba **Řídit topení** je ve výchozím stavu vypnutá.

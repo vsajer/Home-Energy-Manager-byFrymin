@@ -1,9 +1,9 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=4.0.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=4.1.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=4.0.0";
-import "./prices.js?v=4.0.0";
-import { heatsTank } from "./heating.js?v=4.0.0";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=4.1.0";
+import "./prices.js?v=4.1.0";
+import { heatsTank } from "./heating.js?v=4.1.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
