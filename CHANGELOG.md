@@ -13,6 +13,9 @@
 
 Princip vychází z integrace [Smart Autotune Thermostat](https://github.com/Alexwijn/SAT), výpočet je vlastní.
 
+**Licence**
+- HEM přechází z licence MIT na GNU GPL verze 3. Platí od této verze, verze do 4.0.0 včetně zůstávají pod MIT.
+
 ## 4.0.0
 
 Do HEM přibylo topení. Nahrazuje samostatnou integraci Přehled topení (ems-esp-boiler-monitor).

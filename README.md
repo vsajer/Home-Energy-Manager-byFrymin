@@ -3,7 +3,7 @@
 [![Release](https://img.shields.io/github/v/release/vsajer/Home-Energy-Manager-byFrymin)](https://github.com/vsajer/Home-Energy-Manager-byFrymin/releases/latest)
 [![CI](https://github.com/vsajer/Home-Energy-Manager-byFrymin/actions/workflows/ci.yml/badge.svg)](https://github.com/vsajer/Home-Energy-Manager-byFrymin/actions/workflows/ci.yml)
 [![HACS](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 Integrace pro Home Assistant, která řídí nabíjení auta, bojler a spotřebiče podle přebytku z fotovoltaiky, tarifu a zatížení měniče a ukazuje, jak běží topení.
 
@@ -43,4 +43,6 @@ HEM spíná elektrická zařízení a po zapnutí regulace nastavuje teplotu vod
 
 ## Přispění a podpora
 
-[Nahlásit chybu nebo nápad](https://github.com/vsajer/Home-Energy-Manager-byFrymin/issues) · [Jak přispět](CONTRIBUTING.md) · [Bezpečnost](SECURITY.md) · [Licence MIT](LICENSE)
+[Nahlásit chybu nebo nápad](https://github.com/vsajer/Home-Energy-Manager-byFrymin/issues) · [Jak přispět](CONTRIBUTING.md) · [Bezpečnost](SECURITY.md) · [Licence GPL‑3.0](LICENSE)
+
+Copyright (c) 2026 vsajer. HEM je svobodný software pod licencí GNU GPL verze 3. Verze do 4.0.0 včetně vyšly pod licencí MIT.
