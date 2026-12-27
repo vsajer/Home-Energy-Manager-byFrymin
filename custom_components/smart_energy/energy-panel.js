@@ -539,16 +539,11 @@ const layout = `
         </div>
       </section>
     </dialog>
-    <dialog class="detail-dialog" data-detail="heating-program" aria-labelledby="heating-program-title">
-      <section class="card">
-        <div class="panel-heading"><ha-icon icon="mdi:home-thermometer"></ha-icon><h2 id="heating-program-title">Teplota doma</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
-        <smart-energy-heating-program></smart-energy-heating-program>
-      </section>
-    </dialog>
     <dialog class="detail-dialog" data-detail="heating" aria-labelledby="heating-detail-title">
       <section class="card" id="heating">
         <div class="panel-heading"><ha-icon icon="mdi:radiator"></ha-icon><h2 id="heating-detail-title">Topení</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
         <div class="buttons heating-coil" hidden><button type="button" class="action">Elektrická spirála: pravidla a ruční ovládání</button></div>
+        <smart-energy-heating-program></smart-energy-heating-program>
         <smart-energy-heating-detail></smart-energy-heating-detail>
       </section>
     </dialog>
@@ -1240,12 +1235,14 @@ class SmartEnergyPanel extends HTMLElement {
       dialog.querySelector(".dialog-close").addEventListener("click", () => dialog.close());
     }
     this.cockpit.addEventListener("hem-open-detail", (event) => {
-      const dialog = detailDialogs.get(event.detail);
+      // The thermostat stands at the top of the detail of the heating.
+      const dialog = detailDialogs.get(event.detail === "heating-program" ? "heating" : event.detail);
       if (dialog && !dialog.open) {
         dialog.showModal();
-        if (event.detail === "heating") this.openHeating("detail");
-        else if (event.detail === "heating-program") this.openHeating("program");
-        else {
+        if (["heating", "heating-program"].includes(event.detail)) {
+          this.openHeating("program");
+          this.openHeating("detail");
+        } else {
           if (event.detail === "boiler") this.openHeating("boiler");
           if (event.detail === "boiler" && !dialog.querySelector("smart-energy-heating-tank").hidden) this.openHeating("tank");
           this.loadDetailRules();

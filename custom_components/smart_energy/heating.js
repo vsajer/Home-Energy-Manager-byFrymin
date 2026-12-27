@@ -426,12 +426,12 @@ export function heatingNews(data, facts, ev, weather, forecast, now = Date.now()
 
 // A small gas meter with its number wheels and a hand.
 export function gasMeter(total) {
-  const text = known(total) ? total.toFixed(2).padStart(8, "0").slice(-8) : "-----.--";
+  const text = known(total) ? total.toFixed(1).padStart(7, "0").slice(-7) : "-----.-";
   const angle = known(total) ? Math.round(total * 10 % 1 * 360) : 0;
   return `<svg class="gas-meter" viewBox="0 0 64 44" aria-hidden="true"><path d="M17 8V1m30 7V1" stroke="#9fb4c4" stroke-width="5"/>
     <rect x="4" y="6" width="56" height="36" rx="8" fill="#dfe8ee" stroke="#8ba3b8"/><rect x="8" y="11" width="48" height="13" rx="3" fill="#101c2a"/>
-    <text x="10" y="21" fill="#fff" font-size="10" font-weight="700" font-family="ui-monospace,monospace" textLength="29" lengthAdjust="spacingAndGlyphs">${text.slice(0, 5)}</text>
-    <text x="42" y="21" fill="#ff8a70" font-size="10" font-weight="700" font-family="ui-monospace,monospace" textLength="12" lengthAdjust="spacingAndGlyphs">${text.slice(6)}</text>
+    <text x="11" y="21" fill="#fff" font-size="10" font-weight="700" font-family="ui-monospace,monospace" textLength="33" lengthAdjust="spacingAndGlyphs">${text.slice(0, 5)}</text>
+    <text x="47" y="21" fill="#ff8a70" font-size="10" font-weight="700" font-family="ui-monospace,monospace" textLength="6" lengthAdjust="spacingAndGlyphs">${text.slice(6)}</text>
     <circle cx="32" cy="33" r="7" fill="#fff" stroke="#6f8598"/><path d="M32 34v-6" stroke="#d2473c" stroke-width="1.8" stroke-linecap="round" transform="rotate(${angle} 32 33)"/></svg>`;
 }
 
@@ -494,7 +494,7 @@ class HeatingPart extends HTMLElement {
         this.take(await this.call("smart_energy/heating/save", { expected:this.state.settings, settings }));
         this.report("Uloženo.");
         // Another part on the same page would otherwise save over an older state.
-        for (const part of this.getRootNode().querySelectorAll("smart-energy-heating-settings, smart-energy-heating-tank")) {
+        for (const part of this.getRootNode().querySelectorAll("smart-energy-heating-settings, smart-energy-heating-tank, smart-energy-heating-program, smart-energy-heating-detail")) {
           if (part !== this && part.state) part.take(this.state);
         }
       } catch (err) {
@@ -1348,7 +1348,7 @@ class SmartEnergyHeatingProgram extends HeatingPart {
     if (this.built) return;
     this.built = true;
     this.innerHTML = `<style>
-        smart-energy-heating-program { display:block; }
+        smart-energy-heating-program { display:block; } .heat-plan summary { cursor:pointer; font-weight:650; } .heat-plan .heat-part { border:0; padding:0; background:none; }
         .heat-aim { display:flex; align-items:center; justify-content:center; gap:18px; margin:14px 0 4px; }
         .heat-aim b { min-width:112px; text-align:center; font-size:34px; font-variant-numeric:tabular-nums; }
         .heat-aim button { width:46px; height:46px; border-radius:50%; font-size:22px; }
@@ -1363,19 +1363,24 @@ class SmartEnergyHeatingProgram extends HeatingPart {
         @media (max-width:560px) { .heat-window { grid-template-columns:1fr 1fr 62px auto; } .heat-window input { padding-inline:7px; }
           .heat-window input::-webkit-calendar-picker-indicator { display:none; } .heat-days { grid-column:1/-1; } }
       </style>
-      <p class="heat-off" hidden>Nejdřív zapni <a href="/smart-energy/nastaveni/topeni">Nastavení → Topení a bojler → Regulace topení</a>.</p>
+      <div class="heat-part heat-off" hidden><h3>Termostat</h3>
+        <p class="hint">Regulace topení je vypnutá, proto tu chybí nastavení teploty. Po zapnutí HEM řídí kotel podle teploty doma a počasí.</p>
+        <div class="buttons"><button type="button" class="action heat-enable">Zapnout řízení topení</button></div>
+        <p class="hint"><a href="/smart-energy/nastaveni/topeni">Nastavení regulace</a></p></div>
       <div class="heat-on">
         <div class="heat-aim"></div><p class="heat-aim-note"></p>
         <div class="heat-modes" role="group" aria-label="Režim topení"></div>
+        <details class="heat-part heat-plan"><summary>Stupně a časový program</summary>
         <div class="heat-part"><h3>Stupně</h3><div class="heat-degrees">${Object.entries(PRESET_NAMES).map(([key, name]) =>
           `<label>${name} (°C)<input type="number" min="5" max="28" step="0.5" data-preset="${key}"></label>`).join("")}</div></div>
         <div class="heat-part"><h3>Časový program</h3>
           <label class="heat-week"><input type="checkbox" data-week> Topit podle programu</label>
           <div class="heat-windows-list"></div>
           <div class="buttons"><button type="button" class="action heat-window-add">Přidat čas</button></div>
-          <p class="hint heat-week-note"></p></div>
+          <p class="hint heat-week-note"></p></div></details>
       </div><p class="message heat-message" role="status"></p>`;
     this.own((input) => this.changed(input));
+    this.find(".heat-enable").addEventListener("click", () => this.save(({ control }) => { control.enabled = true; }));
     this.find(".heat-window-add").addEventListener("click", () => this.save(({ control }) => {
       const rows = control.program.rows;
       if (!rows.length) control.program.enabled = true;
