@@ -1,5 +1,10 @@
 # Změny
 
+## 4.4.7
+
+- **Nová baterie u měniče:** tmavý článek s kovovými konci a zářící náplní podle skutečného nabití. Blesk svítí, když baterie pracuje, a při nabíjení pulzuje.
+- **Přehled** začíná rovnou kartou energie, nadpis nad ní zmizel.
+
 ## 4.4.6
 
 - **Místnosti jsou nově TH zóny.** Zóna je teploměr s vlhkoměrem, k němu okno a hlavice na radiátorech.
