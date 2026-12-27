@@ -225,20 +225,21 @@ class SmartEnergySolar extends HTMLElement {
       .loads .gas { --x:10%; top:-12px; height:76px; white-space:nowrap; padding-block:0; z-index:1; }
       .loads .gas-meter { display:block; width:58px; height:40px; filter:drop-shadow(0 3px 3px #02070d); }
       .loads g[data-wire="gas"] { --flow:#ffb27a; }
-      .stage[data-gas] .battery { --x:28%; }
-      .stage[data-gas] .chip-battery { left:40%; }
-      .stage[data-gas] .battery-daily { flex-direction:column; align-items:center; }
-      /* A round cell lying on its side, filled by segments like the bar of the car. */
-      .cell { position:relative; display:grid; grid-template-columns:repeat(5,1fr); gap:2px; width:50px; height:25px; box-sizing:border-box;
-        margin:5px 4px 4px 0; padding:3px; border:1px solid #87a7ae; border-radius:6px 4px 4px 6px; --battery-color:#8de474;
-        background:linear-gradient(#3d5665,#0a1926 40%,#152c39); box-shadow:inset 0 1px 2px #cce5e566,0 3px 5px #02070dcc; }
-      .cell::after { content:""; position:absolute; left:100%; top:50%; translate:0 -50%; width:5px; height:11px;
-        background:linear-gradient(#e3edf0,#5c7c8a); border-radius:0 3px 3px 0; }
+      .stage[data-gas] .node.battery { --x:24%; }
+      /* A cell standing on its end, filled by segments from the bottom; the figures are beside it. */
+      .node.battery { left:calc(var(--x) - 14px); transform:translateY(-50%); width:auto; padding:0; grid-template-columns:auto auto;
+        column-gap:7px; justify-items:start; align-content:center; text-align:left; white-space:nowrap; }
+      .node.battery .cell { grid-row:1 / span 4; align-self:center; }
+      .cell { position:relative; display:grid; grid-template-rows:repeat(5,1fr); gap:2px; width:28px; height:56px; box-sizing:border-box;
+        margin:5px 0 0; padding:3px; border:1px solid #87a7ae; border-radius:5px 5px 7px 7px; --battery-color:#8de474;
+        background:linear-gradient(90deg,#3d5665,#0a1926 45%,#152c39); box-shadow:inset 0 1px 2px #cce5e566,0 3px 5px #02070dcc; }
+      .cell::after { content:""; position:absolute; bottom:100%; left:50%; translate:-50% 0; width:12px; height:5px;
+        background:linear-gradient(90deg,#e3edf0,#5c7c8a); border-radius:3px 3px 0 0; }
       .cell[data-level="low"] { --battery-color:#ff726f; border-color:#ff9b82; }
       .cell[data-level="medium"] { --battery-color:#ffc45e; }
-      .cell > span { overflow:hidden; border-radius:2px; background:#253845; }
-      .cell > span::before { content:""; display:block; height:100%; width:var(--segment-fill,0%);
-        background:linear-gradient(#ffffff70,transparent 50%,#0004),var(--battery-color); }
+      .cell > span { display:flex; align-items:flex-end; overflow:hidden; border-radius:2px; background:#253845; }
+      .cell > span::before { content:""; display:block; width:100%; height:var(--segment-fill,0%);
+        background:linear-gradient(90deg,#ffffff70,transparent 50%,#0004),var(--battery-color); }
       .cell ha-icon { position:absolute; inset:0; margin:auto; width:18px; height:18px; --mdc-icon-size:18px; color:#fff; filter:drop-shadow(0 0 2px #02070d); }
       .cell ha-icon[hidden] { display:none; }
       .loads[data-five] .node { width:19.5%; padding-inline:1px; }
@@ -404,12 +405,11 @@ class SmartEnergySolar extends HTMLElement {
       .chip:empty { display:none; }
       .chip-pv { left:19%; top:35%; border-color:#bcf08b99; }
       .chip-grid { left:50%; top:31%; border-color:#85deff99; }
-      .chip-battery { left:35%; top:70%; border-color:#bcf08b99; }
       .chip-house { left:81%; top:65.5%; border-color:#ffd38b99; }
       .inverter-status { color:#d5ecff; font-weight:650; overflow-wrap:anywhere; }
       .inverter-alarm { color:#ffd59e; overflow-wrap:anywhere; }
       .inverter[data-alarm="fault"] .inverter-status, .inverter[data-alarm="fault"] .inverter-alarm { color:#ffc27a; }
-      .battery-daily { display:flex; flex-wrap:wrap; justify-content:center; gap:0 4px; }
+      .battery-daily { display:grid; }
       .battery-daily small { color:#c6e8cb; }
       .house .eps-detail { color:#baddf3; font-variant-numeric:tabular-nums; }
       .house .eps-detail:empty { display:none; }
@@ -451,7 +451,6 @@ class SmartEnergySolar extends HTMLElement {
           <div class="ats-text"><span>ATS</span><small data-field="ats"></small></div></div>
         <span class="chip chip-pv" data-field="chip-pv"></span>
         <span class="chip chip-grid" data-field="chip-grid"></span>
-        <span class="chip chip-battery" data-field="chip-battery"></span>
         <span class="chip chip-house" data-field="chip-house"></span>
         <div class="node battery"><span class="cell" aria-hidden="true">${"<span></span>".repeat(5)}<ha-icon icon="mdi:lightning-bolt" hidden></ha-icon></span>
           <span class="name">Baterie</span><strong data-field="soc"></strong><small data-field="battery"></small>
@@ -615,7 +614,7 @@ class SmartEnergySolar extends HTMLElement {
     const gas = root.querySelector(".gas");
     gas.hidden = !metersGas;
     root.querySelector(".stage").toggleAttribute("data-gas", metersGas);
-    const cellAt = metersGas ? 28 : 19;
+    const cellAt = metersGas ? 24 : 19;
     for (const line of this.wires.battery.children) line.setAttribute("d", `M50 64 V66 Q50 70 44 70 H${cellAt + 7} Q${cellAt} 70 ${cellAt} 73 V74`);
     this.wires.gas.style.display = metersGas ? "" : "none";
     if (burning) this.wires.gas.dataset.direction = "forward";
@@ -682,7 +681,6 @@ class SmartEnergySolar extends HTMLElement {
     }
     const hasBattery = data.devices?.has_battery !== false;
     root.querySelector(".node.battery").hidden = !hasBattery;
-    root.querySelector(".chip-battery").hidden = !hasBattery;
     this.wires.battery.style.display = hasBattery ? "" : "none";
     const showAts = data.devices?.has_ats !== false && (data.ats_has_relay !== false || Boolean(position));
     root.querySelector(".ats").hidden = !showAts;
@@ -724,7 +722,7 @@ class SmartEnergySolar extends HTMLElement {
     const cell = root.querySelector(".cell"), soc = Number.isFinite(data.battery_soc) ? data.battery_soc : null;
     cell.dataset.level = soc === null || soc > 40 ? "high" : soc <= 20 ? "low" : "medium";
     cell.querySelectorAll("span").forEach((segment, index) =>
-      segment.style.setProperty("--segment-fill", Math.max(0, Math.min(100, ((soc ?? 0) - index * 20) * 5)) + "%"));
+      segment.style.setProperty("--segment-fill", Math.max(0, Math.min(100, ((soc ?? 0) - (4 - index) * 20) * 5)) + "%"));
     cell.querySelector("ha-icon").hidden = !(battery > 0);
     updateGauge(root, "pv", pv, data.pv_capacity_w);
     // Without a grid meter the bypass shows what the house takes from the grid.
@@ -749,7 +747,6 @@ class SmartEnergySolar extends HTMLElement {
       "boiler-temp": tankText,
       "chip-pv": flows(pv) ? power(pv) : "",
       "chip-grid": flows(Math.abs(grid)) ? power(Math.abs(grid)) : "",
-      "chip-battery": flows(Math.abs(battery)) ? power(Math.abs(battery)) : "",
       "chip-house": flows(houseWatts) ? power(houseWatts) : "",
       pv: power(pv),
       "pv-today": Number.isFinite(data.pv_statistics?.today_kwh)
@@ -1639,18 +1636,18 @@ class SmartEnergyHeating extends HTMLElement {
         background:radial-gradient(ellipse at 60% 60%,#243f56, #121f30 76%); border:1px solid #456581; box-shadow:inset 0 0 22px #09131fb0; }
       .heating-card { min-height:0; }
       .picture { flex:1 0 auto; display:grid; align-items:center; }
-      .picture .heat-scene { max-height:150px; }
+      .picture .heat-scene { max-height:132px; }
       ${weatherStyles}
       /* The weather in the corner, above the radiators; the picture makes room for it. */
       .weather { position:absolute; right:8px; top:6px; z-index:1; display:flex; align-items:center; gap:7px; padding:0; border:0; background:none;
         color:#eaf5ff; font:inherit; text-align:left; cursor:pointer; border-radius:10px; }
       .weather[hidden] { display:none; } .weather:focus-visible { outline:2px solid #94dbff; outline-offset:2px; }
-      .weather b { display:block; font-size:15px; line-height:18px; font-variant-numeric:tabular-nums; white-space:nowrap; } .weather small { display:block; line-height:13px; }
-      .weather:not([hidden]) + .picture { padding-top:34px; }
-      .soc { display:grid; gap:8px; font-size:12px; color:#c1d9e8; padding:4px 5px 10px; }
+      .weather b { display:block; font-size:15px; line-height:18px; font-variant-numeric:tabular-nums; white-space:nowrap; } .weather small { display:none; }
+      .weather:not([hidden]) + .picture { padding-top:20px; }
+      .soc { display:grid; gap:6px; font-size:12px; color:#c1d9e8; padding:4px 5px 9px; }
       .soc-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
       .soc strong { color:#f0ffe7; }
-      .power-track { height:16px; padding:3px; border:1px solid #87a7ae; border-radius:7px;
+      .power-track { height:12px; padding:2px; border:1px solid #87a7ae; border-radius:7px;
         background:linear-gradient(#263b48,#0a1926 35%,#102631); box-shadow:inset 0 1px 2px #cce5e544,0 2px 4px #07111b99; }
       .power-track[hidden] { display:none; }
       .power-track > span { display:block; height:100%; width:var(--power,0%); border-radius:4px; transition:width .4s ease;
@@ -1660,6 +1657,8 @@ class SmartEnergyHeating extends HTMLElement {
       dd { font-size:13px; margin-top:3px; font-weight:650; }
       .charge-stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin:0; }
       .charge-stats dd { color:#f0ffe7; }
+      /* The tiles say it too. */
+      :host(:not([hide-tiles])) .charge-stats { display:none; }
       .stats { margin:11px 0 0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,92px),1fr)); gap:7px; }
       .stats > div { min-width:0; }
       .card .stats dt { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; line-height:16px; }
@@ -1750,7 +1749,7 @@ class SmartEnergyHeating extends HTMLElement {
       : data.coil_waits && shared && ev?.boiler_night === true ? "Vodu levněji ohřívá " + (data.source === "pump" ? "čerpadlo" : "kotel") + ", spirála v NT čeká." : "";
     if (note.textContent !== text) note.textContent = text;
     note.toggleAttribute("data-warning", Boolean(warning));
-    updateFields(root, { "power-name":facts.powerName, power:facts.powerText, "weather-now":sky?.degrees, "weather-name":sky?.name });
+    updateFields(root, { "power-name":facts.status, power:facts.powerText, "weather-now":sky?.degrees, "weather-name":sky?.name });
   }
 }
 
@@ -1784,7 +1783,7 @@ class SmartEnergyCockpit extends HTMLElement {
         background:none; color:#9db8d0; font:13px/1 sans-serif; cursor:grab; touch-action:none; opacity:.6; }
       .grip:hover, .grip:focus-visible { opacity:1; }
       .grip:active { cursor:grabbing; }
-      .layout { isolation:isolate; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; grid-auto-rows:1fr; align-items:stretch; }
+      .layout { isolation:isolate; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; grid-auto-rows:auto; align-items:stretch; }
       ::slotted(*) { height:100%; margin:0 !important; }
       @container (max-width:620px) { .layout { grid-template-columns:minmax(0,1fr); } }
       </style><div class="layout">

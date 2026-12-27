@@ -1,5 +1,11 @@
 # Změny
 
+## Připravuje se
+
+- Baterie ve schématu stojí na výšku a údaje má vedle sebe, takže se nic nepřekrývá.
+- Karta Topení je nižší. Pod obrázkem je textem **stav kotle**, například „Pauza, kotel šetří starty hořáku“. Dnešní plyn v m³, teplo v kWh a cena jsou v dlaždicích **Kotel** a **Bojler**.
+- V okně bojleru je nová část **Teplá voda v kotli**: teplota vody, zapnutí ohřevu, jednorázový ohřev, režim a pokles, při kterém kotel začne ohřívat. Pod tím je teplo, plyn a cena ohřevu za dnešek a za měsíc.
+
 ## 4.3.0
 
 - Schéma v kartě Solární systém: baterie je nakreslená jako tužkový článek s dílky podle nabití. Plynoměr stojí nad kotlem a kotel pod ním ukazuje výkon hořáku a teplotu vody.
