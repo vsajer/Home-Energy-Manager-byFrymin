@@ -682,6 +682,7 @@ async def _heating(entry):
         "service_plan": heating.service(),
         "coil": entry.runtime_data.entities["boiler"],
         "has_boiler": entry.runtime_data.config["has_boiler"],
+        "notify_shared": entry.runtime_data.config["ev_notify_service"],
         "advice": heating.thermostat.regulation.advice.result(heating.settings["control"]["design"]),
         "messages": heating.messages,
         "months": heating.counters.months(),

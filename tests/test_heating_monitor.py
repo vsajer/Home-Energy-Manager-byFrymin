@@ -206,6 +206,48 @@ def test_the_home_is_the_average_of_the_chosen_thermometers(house):
     assert control(house)["room"] == 21
 
 
+def test_rooms_drive_the_boiler_only_when_chosen(house):
+    for entity, value in (("sensor.kitchen", "22"), ("sensor.hall", "18"), ("binary_sensor.kitchen_window", "off"), ("sensor.kids", "10")):
+        house.set(entity, value)
+    zones = [{"name": "Kuchyň", "temperature": "sensor.kitchen", "window": "binary_sensor.kitchen_window", "drives": True},
+             {"temperature": "sensor.hall", "drives": True}, {"temperature": "sensor.kids"}, {"name": "Půda", "drives": True}]
+    regulated(house, zones=zones).run(120)
+    # The main thermometer (20 °C) steps back for the average of the chosen rooms.
+    assert control(house)["room"] == 20 and house.monitor.entities.get("room") is None
+    house.set("binary_sensor.kitchen_window", "on")
+    house.run(120)
+    # An aired room is left out and the heating goes on.
+    assert control(house)["room"] == 18 and control(house)["state"] == "heating"
+    house.monitor.settings["control"]["zones"][1]["window"] = "binary_sensor.kitchen_window"
+    house.run(60)
+    assert control(house)["room"] == 20 and control(house)["text"].startswith("Otevřené okno")
+
+
+def test_rooms_alone_are_enough(house):
+    house.set("sensor.kitchen", "19")
+    regulated(house, room="", zones=[{"temperature": "sensor.kitchen", "drives": True}]).run(120)
+    assert control(house)["room"] == 19 and control(house)["state"] == "heating"
+    with pytest.raises(ValueError):
+        house.module.clean({"control": {"enabled": True, "outside": "sensor.outside", "zones": [{"temperature": "sensor.kitchen"}]}})
+
+
+def test_older_lists_become_rooms(house):
+    found = house.module.clean({"control": {"room": "sensor.room", "average": ["sensor.kitchen"], "rooms": ["climate.attic"]}})["control"]
+    assert [(zone["temperature"], zone["drives"]) for zone in found["zones"]] == [
+        ("sensor.room", True), ("sensor.kitchen", True), ("climate.attic", True)]
+    assert house.module.clean({"control": found})["control"] == found
+    assert house.module.clean({"control": {"room": "sensor.room"}})["control"]["zones"] == []
+
+
+def test_notices_have_their_own_outputs(house):
+    house.settings["notify"] = "notify.tablet,media_player.kitchen"
+    house.start()
+    house.monitor.record("task", "Text", notify="notify_task")
+    assert house.module.send_notice.await_args.args[1] == "notify.tablet,media_player.kitchen"
+    with pytest.raises(ValueError):
+        house.module.clean({"notify": "light.kitchen"})
+
+
 @pytest.mark.parametrize(("coming", "warmer"), [(-6, False), (6, True)])
 def test_the_forecast_changes_the_water_ahead(house, coming, warmer):
     house.module.dt_util.parse_datetime, house.module.dt_util.as_utc = datetime.fromisoformat, lambda value: value

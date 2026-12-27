@@ -278,6 +278,8 @@ class HeatingMonitor:
             return dict(self.entities)
         own = {field: self.settings["control"][key] for field, key in (("outdoor", "outside"), ("room", "room"))
                if self.settings["control"][key].startswith("sensor.")}
+        if self.thermostat.zones("sensor"):
+            own.pop("room", None)  # an average of several has no history of its own
         return {**own, **self.entities}
 
     def _count(self, now, values, found):
@@ -395,7 +397,7 @@ class HeatingMonitor:
         if OLD_DOMAIN not in self.hass.config.components:
             self.hass.bus.async_fire(f"{OLD_DOMAIN}_message", message)
         if notify and self.settings[notify]:
-            for target in notify_targets(self.controller.config["ev_notify_service"]):
+            for target in notify_targets(self.settings["notify"] or self.controller.config["ev_notify_service"]):
                 self.entry.async_create_background_task(self.hass, self._send(target, text), "HEM heating notification")
 
     async def _send(self, target, text):

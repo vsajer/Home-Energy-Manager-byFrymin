@@ -118,8 +118,12 @@ class HeatingThermostat:
         return value if at is not None and now - at < seconds else None
 
     def _home(self, now):
-        """The temperature at home: the main thermometer averaged with the others the user has chosen."""
-        found = [self._held(entity, now, HOLD_SECONDS) for entity in dict.fromkeys([self.control["room"], *self.control["average"]])]
+        """The temperature at home: the average of the rooms that drive the boiler, else the one thermometer."""
+        zones = self.zones("sensor")
+        # A room that is being aired says nothing about the house, unless all of them are.
+        zones = [zone for zone in zones if not self._open(zone["window"])] or zones
+        found = [self._held(entity, now, HOLD_SECONDS)
+                 for entity in dict.fromkeys(zone["temperature"] for zone in zones) or [self.control["room"]]]
         found = [value for value in found if value is not None]
         return round(sum(found) / len(found), 2) if found else None
 
@@ -164,12 +168,20 @@ class HeatingThermostat:
         if hours and entity == self.control["weather"]:
             self._forecast, self._forecast_at = hours, dt_util.utcnow().timestamp()
 
+    def zones(self, domain):
+        """The rooms that drive the boiler: by a sensor in the common average, by a thermostat with a target of their own."""
+        return [zone for zone in self.control["zones"] if zone["drives"] and zone["temperature"].startswith(domain + ".")]
+
+    def _open(self, entity):
+        state = self.hass.states.get(entity) if entity else None
+        lasts = state is not None and state.state == "on" and (dt_util.utcnow() - state.last_changed).total_seconds() >= WINDOW_SECONDS
+        return (state.attributes.get("friendly_name") or entity) if lasts else None
+
     def _window(self):
-        for entity in self.control["windows"]:
-            state = self.hass.states.get(entity)
-            if state and state.state == "on" and (dt_util.utcnow() - state.last_changed).total_seconds() >= WINDOW_SECONDS:
-                return state.attributes.get("friendly_name") or entity
-        return None
+        """The window that stops the heating: one of the whole house, or those of all the averaged rooms."""
+        found = next((name for name in map(self._open, self.control["windows"]) if name), None)
+        rooms = [self._open(zone["window"]) for zone in self.zones("sensor")]
+        return found or (rooms[0] if rooms and all(rooms) else None)
 
     def _blocked(self, values):
         """(why HEM must not regulate, whether to take its request back)."""
@@ -256,9 +268,13 @@ class HeatingThermostat:
             self.published = {**shown, "state": "blocked", "text": reason, "setpoint": None}
             return
         # Added to the target, not to the reading: the frost guard needs the real temperature.
-        rooms = {control["room"]: (room, aim["target"] + (sky["add"] if sky else 0))}
-        for entity in control["rooms"]:
-            temperature, target = self._temperature(entity)
+        main = control["room"] or "home"
+        rooms = {main: (room, aim["target"] + (sky["add"] if sky else 0))}
+        names = {}
+        for zone in self.zones("climate"):
+            entity = zone["temperature"]
+            names[entity] = zone["name"]
+            temperature, target = (None, None) if self._open(zone["window"]) else self._temperature(entity)
             if temperature is not None and target is not None:
                 rooms.setdefault(entity, (temperature, target))
         window = self._window()
@@ -287,7 +303,8 @@ class HeatingThermostat:
         self.published = {
             **shown, "state": answer["state"], "text": self._text(answer, window, stored["on"]), "cycling": answer["cycling"],
             "setpoint": self._sent, "pwm": pwm, "demand": round(heat * 100), "duty": None if answer["duty"] is None else round(answer["duty"] * 100),
-            "lead": None if len(rooms) == 1 or lead is None else lead.attributes.get("friendly_name") or answer["lead"],
+            "lead": None if len(rooms) == 1 else "průměr doma" if answer["lead"] == main and self.zones("sensor")
+                else names.get(answer["lead"]) or (lead.attributes.get("friendly_name") if lead else None) or None,
             **{key: None if answer[key] is None else round(answer[key], 1) for key in ("request", "curve", "error", "p", "i", "d")}}
 
     @staticmethod

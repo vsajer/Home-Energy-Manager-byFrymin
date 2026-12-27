@@ -53,7 +53,7 @@ Na záložce **Topení a bojler** vyber **Sestavu** a potvrď ji. Tím se topen�
 - **Plyn:** ceník a přepočet m³ na kWh zadej v **Nastavení → Ceny → Plyn**.
 - **Když přebytek ze solárů nestačí:** v pravidlech pro teplou vodu nastav hodinu. Když voda do té doby nemá běžnou teplotu, HEM ji jednou za den dohřeje levnějším zdrojem, u samostatného el. bojleru spirálou ze sítě. Platí i mimo časy pro kotel.
 - **Levnější ohřev vody:** se zapnutou volbou **Ohřívat vodu levnějším zdrojem** HEM v nízkém tarifu nezapne spirálu, když je teplo z kotle nebo čerpadla levnější.
-- **Upozornění a údržba:** porucha, výpadek údajů, tlak mimo meze a termín údržby chodí na výstupy vybrané v Oznámeních.
+- **Upozornění a údržba:** porucha, výpadek údajů, tlak mimo meze a termín údržby chodí tam, co vybereš v **Upozornění → Kam posílat**. Bez výběru chodí na výstupy oznámení auta.
 
 ### Regulace topení
 
@@ -65,7 +65,7 @@ HEM z venkovní teploty a teploty doma počítá, jak teplou vodu má kotel pos�
 2. Vyber **Teplotu doma** a **Teplotu venku nebo počasí**.
 3. Nastav **Teplotu vody při −12 °C venku**. Pro radiátory začni na 50 °C, pro podlahovku na 35 °C. Přesnou hodnotu ti HEM časem navrhne v detailu topení.
 4. Nastav **Nejvyšší teplotu vody**. U podlahovky se řiď tím, co dovolí podlaha.
-5. Podle potřeby přidej další místnosti s vlastním termostatem a okna. V **Průměr s dalšími teploměry** přidej teploměry, ze kterých má HEM počítat teplotu doma. V **Počasí a předpověď** vyber počasí s hodinovou předpovědí; HEM pak topí dopředu podle oteplení a ochlazení. V tabulce **Koeficient podle počasí** nastav, o kolik stupňů topit víc (+) nebo míň (−), když prší, svítí slunce nebo fouká.
+5. V části **Místnosti** přidej postupně místnosti a u každé vyplň teplotu, vlhkost a okno. Z místností se zaškrtnutým **Řídí kotel** počítá HEM průměr, který platí místo Teploty doma. Místnost s otevřeným oknem vynechá. Místnost, která má místo teploměru termostat, má svůj cíl a kotel topí i jen kvůli ní. **Okna celého domu** zastaví celé topení. V **Počasí a předpověď** vyber počasí s hodinovou předpovědí; HEM pak topí dopředu podle oteplení a ochlazení. V tabulce **Koeficient podle počasí** nastav, o kolik stupňů topit víc (+) nebo míň (−), když prší, svítí slunce nebo fouká.
 6. Ve **Výstupu termostatu** nech **Vodu v kotli**, nebo zvol **Jen PWM výstup**, když má termostat řídit něco jiného než kotel. Kotel pak HEM nechá být a `climate.smart_energy_heating` funguje jako samostatný virtuální termostat. Příklad automatizace pro relé:
 
    ```yaml

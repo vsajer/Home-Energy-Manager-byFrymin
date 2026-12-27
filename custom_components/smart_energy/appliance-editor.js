@@ -341,7 +341,7 @@ export function outputTargets(hass) {
   return targets;
 }
 const phoneList = (value) => (value ?? "").split(",").filter(Boolean);
-const phoneNames = (value) => phoneList(value).map(phoneName).join(", ");
+export const phoneNames = (value) => phoneList(value).map(phoneName).join(", ");
 
 // Every yes/no choice looks the same; the panel hands over the switch it uses elsewhere.
 export const switches = {};

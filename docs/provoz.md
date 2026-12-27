@@ -40,7 +40,7 @@
 - **Levnější ohřev vody** ovlivňuje jen spirálu a jen v pravidle NT. Spirála v NT dál hřeje, když topení neposílá údaje, příprava teplé vody v kotli je vypnutá, voda je studená (pod 40 °C nebo 12 °C pod cílem), chybí ceník nebo je elektřina levnější. Voda se pak musí ohřát blízko k cíli, než spirála zase počká. **SOLAR** a **ON** fungují beze změny.
 - **Regulace:** základ je topná křivka: čím větší zima, tím teplejší voda. K ní HEM přičte opravu podle teploty doma: jak daleko je od cíle, co se naučil za poslední hodiny a tlumení, aby se doma nepřetopilo. Vše vidíš v detailu v bloku Regulace.
 - **Malá potřeba tepla:** když kotel přehřívá vodu i na nejnižší výkon, HEM přejde na delší zátopy s přestávkami, nejvýš tři za hodinu (čerpadlo jeden).
-- **Další místnosti:** každá má svůj cíl na vlastním termostatu a rozhoduje ta, která potřebuje nejteplejší vodu. Tlačítka DOMA, NOC a PRYČ mění jen hlavní teplotu doma.
+- **Místnosti s vlastním termostatem:** každá má svůj cíl a rozhoduje ta, která potřebuje nejteplejší vodu. Tlačítka DOMA, NOC a PRYČ mění jen hlavní teplotu doma.
 - **Ovládání:** klepni na kotel v obrázku karty Topení. Nahoře v okně **Topení** je termostat s režimy, stupně a časový program. Když je regulace vypnutá, zapneš ji tam tlačítkem **Zapnout řízení topení**.
 - **Časový program:** v zadaných hodinách platí jejich teplota, jinak NOC. Když se dva časy překrývají, platí ten, který začal později. Čas s koncem dřív než začátkem běží přes půlnoc. Ruční změna vydrží do další změny programu, PRYČ a OFF do odvolání.
 - **Plyn na topení a na vodu:** plynoměr měří jen celek. HEM ho dělí podle toho, jak dlouho a jakým výkonem hořák od posledního pohybu plynoměru topil a ohříval vodu. Je to odhad.

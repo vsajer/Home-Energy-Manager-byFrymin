@@ -3,6 +3,8 @@
 ## Připravuje se
 
 - Termostat, režimy DOMA, NOC, PRYČ a OFF i časový program jsou přímo v okně **Topení**. Když je Regulace topení vypnutá, okno to řekne a jde v něm rovnou zapnout.
+- **Místnosti** mají vlastní část nastavení. U každé vyplníš teplotu, vlhkost, okno a zaškrtneš, jestli řídí kotel. Dosavadní teploměry a termostaty se převedou samy.
+- **Upozornění topení** mají vlastní výběr, kam se posílají.
 - **Virtuální termostat s PWM výstupem:** HEM nabízí spínaný výstup a výkon v procentech, které jdou v automatizaci použít na relé, ventil nebo přímotop. S volbou Jen PWM výstup funguje i bez kotle.
 - **Tabulka podle počasí** v Regulaci topení: pro slunečno, déšť, sníh, vítr a další si nastavíš, o kolik stupňů topit víc (+) nebo míň (−). Nahrazuje pevný vliv větru a slunce z předpovědi.
 - Plynoměr na schématu ukazuje jedno desetinné místo.

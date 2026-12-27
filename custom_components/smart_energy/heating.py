@@ -7,6 +7,8 @@ from datetime import date, datetime, time, timedelta
 from math import isfinite
 from re import fullmatch, match
 
+from .const import valid_notify_targets
+
 SOURCES = ("gas", "pump", "electric", "solid", "district", "none")  # none: a house where only the water is heated
 WATERS = ("none", "flow", "tank", "electric")  # electric: a tank of its own, which the main source does not heat
 EMITTERS = ("radiator", "floor", "both")
@@ -222,6 +224,26 @@ def tank_plan(tank, now, water, low, *, boiler, coil, heat_price, coil_price, su
     return {**result, "state": "target", "boiler": base}
 
 
+ZONE = {"temperature": ("sensor", "climate"), "humidity": ("sensor",), "window": ("binary_sensor",)}
+
+
+def clean_zones(raw):
+    """The rooms of the house, filled in one by one, so any part may still be missing."""
+    zones = raw.get("zones")
+    if zones is None:
+        # Until 4.4.2 there were two bare lists: thermometers averaged with the main one, and thermostats with targets of their own.
+        average, own = raw.get("average") or [], raw.get("rooms") or []
+        found = dict.fromkeys([*([raw["room"]] if average and raw.get("room") else []), *average, *own])
+        zones = [{"temperature": entity, "drives": True} for entity in found]
+    result = []
+    for item in _rows(zones, 30, "místnosti"):
+        zone = {"name": _text(item.get("name", ""), 60, "název místnosti"), "drives": item.get("drives", False)}
+        if type(zone["drives"]) is not bool:
+            raise ValueError("Neplatná volba: místnost řídí kotel.")
+        result.append({**zone, **{key: _entity(item[key], domains) if item.get(key) else "" for key, domains in ZONE.items()}})
+    return result
+
+
 def clean_control(raw, emitter):
     """The settings of HEM's own thermostat; raises ValueError."""
     raw = _dict(raw or {}, "regulace")
@@ -231,11 +253,11 @@ def clean_control(raw, emitter):
         raise ValueError("Neplatná volba: regulace.")
     for key, domains in (("room", ("sensor", "climate")), ("outside", ("sensor", "weather")), ("weather", ("weather",))):
         result[key] = _entity(raw[key], domains) if raw.get(key) else ""
-    for key, domains in (("average", ("sensor", "climate")), ("rooms", ("climate",)), ("windows", ("binary_sensor",))):
-        rows = raw.get(key, [])
-        if not isinstance(rows, list) or len(rows) > 20:
-            raise ValueError("Neplatný seznam: teploměry, místnosti nebo okna.")
-        result[key] = list(dict.fromkeys(_entity(item, domains) for item in rows))
+    windows = raw.get("windows", [])
+    if not isinstance(windows, list) or len(windows) > 20:
+        raise ValueError("Neplatný seznam: okna.")
+    result["windows"] = list(dict.fromkeys(_entity(item, ("binary_sensor",)) for item in windows))
+    result["zones"] = clean_zones(raw)
     # Too warm water would harm a floor, so its limits are lower.
     result["design"] = min(_number(raw.get("design", 35 if floor else 50), 25, 80, "teplota vody při mrazu"), 45 if floor else 80)
     result["max_flow"] = min(_number(raw.get("max_flow", 40 if floor else 60), 25, 80, "nejvyšší teplota vody"), 50 if floor else 80)
@@ -249,7 +271,8 @@ def clean_control(raw, emitter):
         raise ValueError("Neplatná volba: výstup termostatu.")
     result["period"] = _number(raw.get("period", 15), 5, 60, "délka cyklu PWM")
     result["program"] = clean_program(raw.get("program"))
-    if result["enabled"] and not (result["room"] and result["outside"]):
+    measured = result["room"] or any(zone["drives"] and zone["temperature"].startswith("sensor.") for zone in result["zones"])
+    if result["enabled"] and not (measured and result["outside"]):
         raise ValueError("Nejdřív vyber teplotu doma a venku.")
     return result
 
@@ -321,6 +344,10 @@ def clean(raw):
         result["cheaper_source"] = False
     result["show_unit"] = _choice(raw.get("show_unit", "m3"), SHOW_UNITS, "jednotka plynu")
     result["model"] = _text(raw.get("model", ""), 80, "název")
+    # Where the notices of the heating go; empty means the outputs chosen for the car.
+    result["notify"] = _text(raw.get("notify", ""), 512, "výstupy upozornění")
+    if not valid_notify_targets(result["notify"]):
+        raise ValueError("Neplatný výstup upozornění.")
     result["mqtt_base"] = _text(raw.get("mqtt_base", DEFAULT_BASE), 100, "základ MQTT") or DEFAULT_BASE
     entities = {}
     for field, entity in _dict(raw.get("entities", {}), "entity").items():
