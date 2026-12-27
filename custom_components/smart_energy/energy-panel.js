@@ -48,7 +48,6 @@ const layout = `
     .settings[aria-current="page"] { background: var(--energy-surface); box-shadow: inset 0 -2px var(--energy-accent); color:var(--primary-text-color); background:var(--energy-tint); }
     .settings:focus-visible, .menu:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
     main { max-width: 1180px; margin: auto; padding: 20px 18px 34px; container-type:inline-size; }
-    .overview { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
     .mode { font-size: 13px; font-weight: 600; padding: 5px 10px; border-radius: 20px;
       border: 1px solid var(--energy-line); background: var(--energy-surface); white-space: nowrap; }
     .metrics, .detail, .vehicle-columns {
@@ -425,8 +424,6 @@ const layout = `
     </nav>
   </header>
   <main class="overview-page">
-    <div class="overview"><h2>Energie domácnosti</h2>
-    </div>
     <p class="message mode-message overview-status" role="status"></p>
     <smart-energy-cockpit>
       <smart-energy-appliances slot="extra" id="outlets" class="appliances"></smart-energy-appliances>

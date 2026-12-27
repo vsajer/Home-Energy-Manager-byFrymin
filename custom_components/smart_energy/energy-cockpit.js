@@ -217,22 +217,33 @@ class SmartEnergySolar extends HTMLElement {
       .loads .gas-meter { display:block; width:58px; height:40px; filter:drop-shadow(0 3px 3px #02070d); }
       .loads g[data-wire="gas"] { --flow:#4fa8ff; }
       .stage[data-gas] .node.battery { --x:24%; }
-      /* A cell standing on its end, filled by segments from the bottom; the figures are beside it. */
+      /* A dark cell with metal caps standing on its end, a glowing charge at its bottom; the figures are beside it. */
       .node.battery { left:calc(var(--x) - 14px); transform:translateY(-50%); width:auto; padding:0; grid-template-columns:auto auto;
         column-gap:7px; justify-items:start; align-content:center; text-align:left; white-space:nowrap; }
       .node.battery .cell { grid-row:1 / span 4; align-self:center; }
-      .cell { position:relative; display:grid; grid-template-rows:repeat(5,1fr); gap:2px; width:28px; height:56px; box-sizing:border-box;
-        margin:5px 0 0; padding:3px; border:1px solid #87a7ae; border-radius:5px 5px 7px 7px; --battery-color:#8de474;
-        background:linear-gradient(90deg,#3d5665,#0a1926 45%,#152c39); box-shadow:inset 0 1px 2px #cce5e566,0 3px 5px #02070dcc; }
-      .cell::after { content:""; position:absolute; bottom:100%; left:50%; translate:-50% 0; width:12px; height:5px;
-        background:linear-gradient(90deg,#e3edf0,#5c7c8a); border-radius:3px 3px 0 0; }
-      .cell[data-level="low"] { --battery-color:#ff726f; border-color:#ff9b82; }
-      .cell[data-level="medium"] { --battery-color:#ffc45e; }
-      .cell > span { display:flex; align-items:flex-end; overflow:hidden; border-radius:2px; background:#253845; }
-      .cell > span::before { content:""; display:block; width:100%; height:var(--segment-fill,0%);
-        background:linear-gradient(90deg,#ffffff70,transparent 50%,#0004),var(--battery-color); }
-      .cell ha-icon { position:absolute; inset:0; margin:auto; width:18px; height:18px; --mdc-icon-size:18px; color:#fff; filter:drop-shadow(0 0 2px #02070d); }
-      .cell ha-icon[hidden] { display:none; }
+      .cell { position:relative; width:38px; height:68px; box-sizing:border-box; margin:6px 0 0; border-radius:4px; --battery-color:#6fdc2c;
+        --metal:linear-gradient(90deg,#8b9297,#f7f9fa 28%,#a4abb0 55%,#eef1f2 78%,#7d858a);
+        background:linear-gradient(90deg,#0b0d0e,#17191a 16%,#5a5d5f 27%,#3b3e40 42%,#2b2d2f 70%,#141617); box-shadow:0 4px 7px #02070dcc; }
+      .cell::before, .cell::after { content:""; position:absolute; z-index:2; left:-1px; right:-1px; height:4px; background:var(--metal); }
+      .cell::before { top:0; border-radius:4px 4px 1px 1px; }
+      .cell::after { bottom:0; border-radius:1px 1px 4px 4px; }
+      .cell .tip { position:absolute; bottom:100%; left:50%; translate:-50% 0; width:14px; height:5px; border-radius:3px 3px 0 0; background:var(--metal); }
+      .cell[data-level="low"] { --battery-color:#ff5a52; }
+      .cell[data-level="medium"] { --battery-color:#ffb52e; }
+      .cell .charge { position:absolute; inset:4px 0; overflow:hidden; }
+      .cell .charge > i { position:absolute; inset:auto 0 0; height:var(--soc,0%); transition:height .6s ease;
+        background:linear-gradient(90deg,#fff3 0,#ffffffb8 24%,#fff6 46%,transparent 50%,#0002 92%),var(--battery-color); }
+      .cell .charge > i::before { content:""; position:absolute; inset:auto 0 100%; height:14px;
+        background:linear-gradient(to top,var(--battery-color),transparent); opacity:.55; }
+      .cell[data-empty] .charge > i { display:none; }
+      .cell svg { position:absolute; z-index:1; inset:0; width:100%; height:100%; overflow:visible; }
+      .cell svg path { fill:color-mix(in srgb,var(--battery-color) var(--bolt,20%),#fff); stroke:#0b0d0e99; stroke-width:.8; filter:drop-shadow(0 0 4px var(--battery-color)); }
+      /* Above a low charge the bolt has a dark ground, so it can keep the colour. */
+      .cell[data-low-charge] { --bolt:85%; }
+      .cell:not([data-flow]) svg path { fill:#d5dbde; filter:none; opacity:.4; }
+      .cell[data-flow="charge"] svg path { animation:cell-charge 1.6s ease-in-out infinite; }
+      @keyframes cell-charge { 50% { opacity:.45; } }
+      @media (prefers-reduced-motion: reduce) { .cell svg path { animation:none !important; } .cell .charge > i { transition:none; } }
       .loads[data-five] .node { width:19.5%; padding-inline:1px; }
       .loads .boiler { --x:13%; }
       .loads .wallbox { --x:36.5%; }
@@ -443,7 +454,7 @@ class SmartEnergySolar extends HTMLElement {
         <span class="chip chip-pv" data-field="chip-pv"></span>
         <span class="chip chip-grid" data-field="chip-grid"></span>
         <span class="chip chip-house" data-field="chip-house"></span>
-        <div class="node battery"><span class="cell" aria-hidden="true">${"<span></span>".repeat(5)}<ha-icon icon="mdi:lightning-bolt" hidden></ha-icon></span>
+        <div class="node battery"><span class="cell" aria-hidden="true"><span class="tip"></span><span class="charge"><i></i></span><svg viewBox="0 0 38 68"><path d="M22.5 17 L11 36.5 H18.6 L15.4 52 L27.4 31 H19.8 Z"/></svg></span>
           <span class="name">Baterie</span><strong data-field="soc"></strong><small data-field="battery"></small>
           <div class="battery-daily"><small title="Dnes do baterie" data-field="battery-plus"></small>
           <small title="Dnes z baterie" data-field="battery-minus"></small></div></div>
@@ -712,9 +723,12 @@ class SmartEnergySolar extends HTMLElement {
       data.inverter_warning || data.inverter_alarm_text || (data.inverter_alarm_code != null ? String(data.inverter_alarm_code) : "");
     const cell = root.querySelector(".cell"), soc = Number.isFinite(data.battery_soc) ? data.battery_soc : null;
     cell.dataset.level = soc === null || soc > 40 ? "high" : soc <= 20 ? "low" : "medium";
-    cell.querySelectorAll("span").forEach((segment, index) =>
-      segment.style.setProperty("--segment-fill", Math.max(0, Math.min(100, ((soc ?? 0) - (4 - index) * 20) * 5)) + "%"));
-    cell.querySelector("ha-icon").hidden = !(battery > 0);
+    cell.style.setProperty("--soc", Math.max(0, Math.min(100, soc ?? 0)) + "%");
+    cell.toggleAttribute("data-empty", !(soc > 0));
+    cell.toggleAttribute("data-low-charge", soc === null || soc < 35);
+    // The bolt glows while the battery works and pulses while it charges.
+    if (battery) cell.dataset.flow = battery > 0 ? "charge" : "discharge";
+    else delete cell.dataset.flow;
     updateGauge(root, "pv", pv, data.pv_capacity_w);
     // Without a grid meter the bypass shows what the house takes from the grid.
     updateGauge(root, "grid", gridWatts ?? (fromGrid ? bypass : null), data.grid_capacity_w);
