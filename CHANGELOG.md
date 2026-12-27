@@ -1,6 +1,6 @@
 # Změny
 
-## Připravuje se
+## 4.4.2
 
 - **Regulace topení** umí sama počítat průměr teploty doma z více teploměrů.
 - **Koeficient počasí:** s vybranou předpovědí HEM topí dopředu. Přidá, když se ochladí nebo fouká, ubere, když se oteplí nebo svítí slunce. V okně kotle je vidět koeficient i důvod.
