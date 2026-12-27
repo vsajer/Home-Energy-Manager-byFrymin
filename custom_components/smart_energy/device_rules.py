@@ -67,8 +67,8 @@ def tank_decision(decision, tank, tariff_low):
         return DeviceDecision(False)
     if not decision.run:
         return decision
-    # From the sun the water may be hotter than from the grid.
-    paid = not decision.forced and decision.grid and tariff_low is True
+    # From the sun the water may be hotter than from the grid, which feeds ON as well.
+    paid = decision.forced == "on" or decision.grid and tariff_low is True
     return replace(decision, target=tank["target"] if paid else tank["solar"])
 
 

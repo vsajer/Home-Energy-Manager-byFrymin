@@ -494,6 +494,8 @@ def device_rules(hass, connection, msg):
             if msg["device"] == "ev":
                 entry.runtime_data.drop_finished_plan()
             entry.runtime_data.apply_device_rules()
+            if msg["device"] == "boiler":
+                entry.runtime_data.tell_heating()
             if difference:
                 entry.runtime_data.audit.record("settings", "rules_save",
                                                 details={"device": msg["device"], "changed": difference})

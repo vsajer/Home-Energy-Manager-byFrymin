@@ -192,7 +192,7 @@ class TankRules:
                       "Voda v bojleru je pod minimem a není čím ji ohřát.")
         self.published = {
             "enabled": True, "state": plan["state"], "setpoint": plan["boiler"] if boiler_ready else None,
-            "text": self._text(plan, hand, off, boiler_ready) if hand or not self.alone else self._coil_text(plan, coil["ready"]), "until": plan["until"], "next": plan["next"], "water": water,
+            "text": self._text(plan, hand, off, boiler_ready) if hand or not self.alone else self._coil_text(plan, coil), "until": plan["until"], "next": plan["next"], "water": water,
             "hand": hand and {"source": hand["source"], "goal": hand["goal"]}, "ready": {"boiler": boiler_ready, "coil": coil["ready"]},
             "forecast": coil["forecast"], "cheaper": plan["cheaper"]}
 
@@ -249,13 +249,17 @@ class TankRules:
                 "idle": "Mimo nastavené časy kotel hlídá jen minimum.",
                 "target": f"Kotel drží vodu na {plan['boiler']:.0f} °C."}[plan["state"]] + tail
 
-    @staticmethod
-    def _coil_text(plan, ready):
-        if not ready:
+    def _coil_text(self, plan, coil):
+        if not coil["ready"]:
             return "Pravidla teď neohřívají: bojler je na OFF nebo má vypnutou automatiku. Zvol SOLAR nebo NT."
         return {"low": "Voda je pod minimem, ohřívá ji spirála.",
                 "late": "Přebytek ze solárů do nastavené hodiny nestačil, spirála dohřívá ze sítě."}.get(
-                    plan["state"], "Spirála ohřívá podle voleb SOLAR a NT, HEM k tomu hlídá nejnižší teplotu.")
+                    plan["state"], {
+                        "ON": f"ON: spirála ohřívá vodu na {self.settings['target']:.0f} °C, i ze sítě.",
+                        "SOLAR": "SOLAR: spirála ohřívá přebytkem ze solárů, HEM k tomu hlídá nejnižší teplotu.",
+                        "NT": "NT: spirála ohřívá v nízkém tarifu, HEM k tomu hlídá nejnižší teplotu.",
+                        "SOLAR + NT": "SOLAR a NT: spirála ohřívá přebytkem ze solárů a v nízkém tarifu, HEM k tomu hlídá nejnižší teplotu.",
+                    }.get(coil["chosen"], "Není zvolené SOLAR ani NT, HEM hlídá jen nejnižší teplotu."))
 
     def _trouble(self, key, holds, text):
         if holds:

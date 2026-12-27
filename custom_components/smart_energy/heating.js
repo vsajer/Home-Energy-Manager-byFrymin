@@ -1227,7 +1227,7 @@ class SmartEnergyHeatingTank extends HeatingPart {
         .tank-sun { margin-top:10px; } .tank-on .tank-sun-kwh, .tank-drop .tank-sun-kwh { width:64px; height:auto; }
         .tank-aim[hidden], .tank-comfort[hidden], .tank-drop[hidden], .tank-switches[hidden] { display:none; }
         .tank-late input[type=time] { width:auto; height:auto; }
-        smart-energy-heating-tank :is(.tank-rules, .tank-two, .tank-both, .tank-coil, .heat-degrees label, .tank-direct, .tank-cheaper)[hidden] { display:none; }
+        smart-energy-heating-tank :is(.tank-rules, .tank-two, .tank-both, .tank-coil, .tank-hand, .heat-degrees label, .tank-direct, .tank-cheaper)[hidden] { display:none; }
         .tank-table { width:100%; border-collapse:collapse; margin-top:8px; font-size:13px; font-variant-numeric:tabular-nums; }
         .tank-table th, .tank-table td { padding:5px 4px; text-align:right; border-top:1px solid #456581; } .tank-table th:first-child, .tank-table td:first-child { text-align:left; }
         .tank-table thead th { border:0; color:#b8cbdc; font-weight:400; font-size:12px; }
@@ -1388,8 +1388,10 @@ class SmartEnergyHeatingTank extends HeatingPart {
       button.addEventListener("click", () => this.heat(source));
       return button;
     };
+    // The coil has its ON above.
     this.find(".tank-hand").replaceChildren(...tank.hand ? [press("Zastavit ohřev", null, false)]
-      : [...this.data.water === "electric" ? [] : [press("Ohřát teď kotlem", "boiler", !tank.ready?.boiler)], ...this.data.coil ? [press("Ohřát teď spirálou", "coil", !tank.ready?.coil)] : []]);
+      : [...this.data.water === "electric" ? [] : [press("Ohřát teď kotlem", "boiler", !tank.ready?.boiler)]]);
+    this.find(".tank-hand").hidden = !this.find(".tank-hand").childElementCount;
     this.find(".tank-forecast").textContent = known(tank.forecast) ? `Předpověď na dnes je ${number(tank.forecast)} kWh.`
       : "Předpověď výroby HEM nemá, kotel proto nečeká. Přiřadíš ji v Nastavení → Solární systém.";
   }

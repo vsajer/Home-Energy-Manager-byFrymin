@@ -60,6 +60,8 @@ def test_the_coil_gets_its_temperature():
     assert tank_decision(None, rules, True) == DeviceDecision(False)
     assert tank_decision(solar, rules, True).target == 60
     assert (tank_decision(both, rules, True).target, tank_decision(both, rules, False).target) == (52, 60)
+    # ON takes from the grid as well, so it stops at the usual temperature.
+    assert tank_decision(fixed_decision("on", True, True, False), rules, False).target == 52
     low = {**rules, "goal": 45}
     assert (tank_decision(solar, low, False).target, tank_decision(solar, low, False).forced) == (45, "on")
     assert tank_decision(off, low, True).run is False and tank_decision(off, {**low, "hand": True}, True).run is True
@@ -67,7 +69,7 @@ def test_the_coil_gets_its_temperature():
 
 @pytest.fixture
 def tank(house):  # noqa: F811
-    house.coil = {"ready": True, "heating": False, "temperature": 50, "solar": False, "night": False, "forecast": None}
+    house.coil = {"ready": True, "heating": False, "temperature": 50, "solar": False, "night": False, "chosen": "", "forecast": None}
     house.controller.coil_facts = lambda: house.coil
     house.controller.entities = {"boiler": "climate.coil"}
     house.asked = 0
@@ -206,3 +208,12 @@ def test_a_tank_of_its_own_is_heated_by_the_coil_only(tank):
     assert tank.sent == [] and tank.published["state"] == "idle" and "Kotel" not in published["text"]
     tank.run(3600)
     assert not any("neposílá" in text for text in tank.published["warnings"])
+
+
+def test_a_tank_of_its_own_says_what_the_chosen_button_does(tank):
+    tank.settings = {**tank.settings, "source": "none", "tank": {"enabled": True, "target": 53}}
+    tank.start()
+    for chosen, words in (("ON", "na 53 °C, i ze sítě"), ("SOLAR", "SOLAR: "), ("SOLAR + NT", "SOLAR a NT: "), ("", "Není zvolené")):
+        tank.coil["chosen"] = chosen
+        tank.run()
+        assert words in tank.published["tank"]["text"]

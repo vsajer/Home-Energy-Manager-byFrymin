@@ -822,6 +822,8 @@ class EnergyController:
                       and mode is not None and override != "off"),
             "heating": mode not in (None, "off") and attributes.get("hvac_action") == "heating",
             "temperature": temperature if isinstance(temperature, (int, float)) else None,
+            "chosen": "ON" if override == "on" else "" if override else " + ".join(
+                name for name, key in (("SOLAR", "solar"), ("NT", "night")) if self.boiler_mode(key) is True),
             "solar": not override and self.boiler_mode("solar") is True,
             "night": not override and self.boiler_mode("night") is True and self._flag("tariff") is True,
             "forecast": quantity_value(self._state("pv_forecast_today"), "energy"),
@@ -1955,6 +1957,11 @@ class EnergyController:
             return None
         return options.get(f"boiler_{name}", False)
 
+    def tell_heating(self):
+        """The rules of the tank say at once what the pressed button does."""
+        if self.heating is not None:
+            self.heating.refresh()
+
     async def async_set_boiler_modes(self, *, solar=None, night=None):
         """A press of SOLAR or NT: switch the rule and hand heating back to the automation."""
         async with self.action_lock:
@@ -1973,6 +1980,7 @@ class EnergyController:
                 self.audit.record("settings", "mode_change",
                                   details={"boiler_solar": options["boiler_solar"], "boiler_night": options["boiler_night"]})
             self._request()
+            self.tell_heating()
 
     async def async_set_ev_modes(self, *, solar=None, night=None):
         """A press of SOLAR or NT: switch the rule and hand charging back to the automation."""
