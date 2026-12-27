@@ -517,6 +517,7 @@ const layout = `
         <div class="detail-modes" data-modes="boiler" role="group" aria-label="Ovládání bojleru">
           <button type="button" data-value="on">ON</button><button type="button" data-value="solar">SOLAR</button><button type="button" data-value="night">NT</button><button type="button" data-value="off">OFF</button>
         </div>
+        <smart-energy-heating-tank hidden></smart-energy-heating-tank>
         <dl>
           <div><dt>Režim termostatu</dt><dd data-field="boiler_mode"></dd></div>
           <div><dt>Stav ohřevu</dt><dd data-field="boiler_action"></dd></div>
@@ -1025,6 +1026,7 @@ const auditActions = {
   heating_save: "Změna nastavení topení", heating_meter: "Stav plynoměru",
   heating_start: "Topení: začátek", heating_stop: "Topení: konec", heating_target: "Cílová teplota doma",
   heating_release: "Topení: povel kotli zrušen",
+  water_target: "Kotel: teplota vody v bojleru", water_release: "Kotel: vrácena původní teplota vody", water_hand: "Ohřev vody hned",
   backup_restore: "Obnovení ze zálohy", outlet_edit: "Úprava zásuvky", outlet_remove: "Odebrání zásuvky",
   mode_change: "Změna režimu", departure_start: "Povolena příprava před jízdou",
   departure_cancel: "Zrušeno povolení odběru", departure_finished: "Příprava před jízdou ukončena",
@@ -1244,7 +1246,10 @@ class SmartEnergyPanel extends HTMLElement {
         dialog.showModal();
         if (event.detail === "heating") this.openHeating("detail");
         else if (event.detail === "heating-program") this.openHeating("program");
-        else this.loadDetailRules();
+        else {
+          if (event.detail === "boiler" && !dialog.querySelector("smart-energy-heating-tank").hidden) this.openHeating("tank");
+          this.loadDetailRules();
+        }
       }
     });
     root.querySelector(".heating-coil button").addEventListener("click", () => {
@@ -2542,7 +2547,7 @@ class SmartEnergyPanel extends HTMLElement {
     const boiler = states[diagnostics.boiler]?.attributes ?? {};
     const outlets = states[diagnostics.outlets]?.attributes ?? {};
     const heating = states[diagnostics.heating ?? "sensor.smart_energy_heating"]?.attributes ?? {};
-    for (const part of ["detail", "program", "settings"]) this.shadowRoot.querySelector("smart-energy-heating-" + part).update(this.currentHass, heating);
+    for (const part of ["detail", "program", "tank", "settings"]) this.shadowRoot.querySelector("smart-energy-heating-" + part).update(this.currentHass, heating);
     this.shadowRoot.querySelector("#heating-detail-title").textContent = ["Topení", heating.model].filter(Boolean).join(" · ");
     this.shadowRoot.querySelector(".heating-coil").hidden = !heatsTank(heating, ev);
     this.cockpit.readings = { ev, boiler, outlets, heating, states, hass: this.currentHass, powerEntities: { thermostat: entities.boiler, climate: entities.vehicle_climate }, chargeProfiles: {

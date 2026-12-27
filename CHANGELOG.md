@@ -8,6 +8,7 @@
 - V rohu karty Topení je pohyblivé počasí z Home Assistantu (první entita `weather`) s venkovní teplotou. Klepnutím se otevře předpověď.
 - **Nastavení → Ceny** je rozdělené na dva rámečky: **Elektřina** a **Plyn**. Každý má nahoře dnešní cenu a pod ní svůj ceník.
 - **Nastavení → Topení → Sestava** ukazuje obrázek přesně podle výběru, galerie hotových sestav zmizela. Přibyly zdroje **Dřevo nebo pelety** a **Dálkové teplo** a teplá voda ze **samostatného elektrického bojleru**.
+- **Jeden bojler, dva zdroje:** v okně bojleru přibyla společná pravidla pro kotel a spirálu. Přebytek ze slunce ohřívá spirála, kotel má vlastní časy, umí počkat na slunce a pod nejnižší teplotou ohřeje vodu levnější zdroj. Tlačítka **Ohřát teď kotlem** a **Ohřát teď spirálou** ohřejí vodu jednou a sama skončí. Ve výchozím stavu je řízení vypnuté.
 
 ## 4.2.0
 

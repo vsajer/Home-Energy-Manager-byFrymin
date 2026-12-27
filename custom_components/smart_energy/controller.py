@@ -21,7 +21,7 @@ from .charge_plan import advance as advance_plan, holds as plan_holds, new_plan,
 from .costs import clean as clean_prices, flows, period_for, price_history, unit_price
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, SOURCE_ROLES, notify_targets
 from .departure import plan_departure
-from .device_rules import decide, fixed_decision
+from .device_rules import decide, fixed_decision, tank_decision
 from .history import CHARGING_MIN_W, source_category, counts_hours
 from .entity_roles import quantity_value, vehicle_climate_active
 from .indicator import Indicator
@@ -810,6 +810,22 @@ class EnergyController:
     def coil_waits(self):
         """True when the boiler or the heat pump warms the same water cheaper than the low tariff would."""
         return self.heating is not None and self.heating.coil_waits()
+
+    def coil_facts(self):
+        """What the rules of the tank need to know about the coil."""
+        mode = self._value("boiler")
+        attributes = self._state("boiler").attributes if mode is not None else {}
+        override = self.entry.options.get("device_rules", {}).get("boiler", {}).get("override")
+        temperature = attributes.get("current_temperature")
+        return {
+            "ready": (self.active and self.config["has_boiler"] and self.config["control_boiler"]
+                      and mode is not None and override != "off"),
+            "heating": mode not in (None, "off") and attributes.get("hvac_action") == "heating",
+            "temperature": temperature if isinstance(temperature, (int, float)) else None,
+            "solar": not override and self.boiler_mode("solar") is True,
+            "night": not override and self.boiler_mode("night") is True and self._flag("tariff") is True,
+            "forecast": quantity_value(self._state("pv_forecast_today"), "energy"),
+        }
 
     def _record_costs(self, eps_w, house_on_inverter, house_solar, car_grid_w, grid_w, pv_w):
         """Count what was taken from the grid and what the own supply saved, by tariff."""
@@ -1988,8 +2004,9 @@ class EnergyController:
             if not self.active:
                 return None
             night = self.boiler_mode("night")
-            return fixed_decision(saved.get("override"), self.boiler_mode("solar"),
-                                  False if night and self.coil_waits() else night, data.tariff)
+            decision = fixed_decision(saved.get("override"), self.boiler_mode("solar"),
+                                      False if night and self.coil_waits() else night, data.tariff)
+            return tank_decision(decision, self.heating.tank.coil() if self.heating is not None else None, data.tariff)
         if device == "ev":
             # The car has fixed rules (SOLAR, NT, ON); only the ON/OFF press is stored here.
             saved = {"override": saved["override"]} if saved.get("override") else {}
@@ -2926,6 +2943,8 @@ class EnergyController:
         if wanted.target is not None and attributes.get("temperature") is not None:
             goal = max(attributes.get("min_temp", wanted.target), min(wanted.target, attributes.get("max_temp", wanted.target)))
             if goal != attributes["temperature"]:
+                if self.heating is not None and self.heating.tank.coil():
+                    self.heating.tank.replaced(attributes["temperature"])
                 await self._call("boiler", "set_temperature", temperature=goal)
 
     async def _evaluate_boiler(self, demand, allowed, alarm=False, eps_hold=False, *, rule_block=None,

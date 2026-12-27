@@ -4,6 +4,7 @@ import asyncio
 import importlib
 import sys
 import types
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +17,12 @@ START = datetime(2026, 12, 28, 6, 0, tzinfo=timezone.utc)
 ENTITIES = {"burner": "binary_sensor.burner", "heating": "binary_sensor.heating", "supply": "sensor.supply",
             "pressure": "sensor.pressure", "last_error": "sensor.error", "gas_meter": "sensor.gas",
             "water_temperature": "sensor.water"}
+
+
+def finish(job):
+    """Run a background job to its end, also from inside another loop."""
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(asyncio.run, job).result()
 
 
 @pytest.fixture
@@ -69,7 +76,7 @@ class House:
             self.set(data["entity_id"], data["value"])
         hass.services.async_call = call
         entry = MagicMock(options={"heating": self.settings, **self.options}, entry_id="x")
-        entry.async_create_background_task = lambda _hass, job, _name: asyncio.run(job)
+        entry.async_create_background_task = lambda _hass, job, _name: finish(job)
         self.monitor = self.module.HeatingMonitor(hass, entry, self.controller)
         self.monitor.memory = memory or {}
         self.monitor.start()

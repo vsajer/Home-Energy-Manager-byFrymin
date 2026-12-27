@@ -72,6 +72,7 @@ def async_register_commands(hass):
     websocket_api.async_register_command(hass, write_heating)
     websocket_api.async_register_command(hass, finish_heating_task)
     websocket_api.async_register_command(hass, set_gas_meter)
+    websocket_api.async_register_command(hass, heat_water)
 
 
 def _check_controls(settings):
@@ -745,6 +746,24 @@ async def finish_heating_task(hass, connection, msg):
         return {**previous, "tasks": tasks}
 
     await _save_heating(hass, connection, msg, change)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/heating/heat_water", vol.Required("entry_id"): str,
+    vol.Required("source"): vol.In(("boiler", "coil", None)),
+})
+@websocket_api.async_response
+async def heat_water(hass, connection, msg):
+    """Heat the tank now with the chosen source, or end it."""
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    try:
+        await entry.runtime_data.heating.tank.async_heat(msg["source"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "blocked", str(err))
+        return
+    connection.send_result(msg["id"], await _heating(entry))
 
 
 @websocket_api.require_admin

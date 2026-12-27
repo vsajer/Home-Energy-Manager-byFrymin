@@ -6,6 +6,7 @@ from pathlib import Path
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.start import async_at_started
 
@@ -19,6 +20,7 @@ from .panel_api import async_register_commands
 from .priority import migrate_priorities, migrate_priority_range
 from .statistics import EnergyStatistics
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.CLIMATE, Platform.NUMBER, Platform.SENSOR, Platform.SWITCH]
 PANEL_PATH = "smart-energy"
 PANEL_ASSET = "/smart_energy_assets/energy-panel.js"

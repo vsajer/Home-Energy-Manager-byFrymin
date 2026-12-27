@@ -1713,6 +1713,9 @@ class SmartEnergyHeating extends HTMLElement {
     // The small text in the tank says what the coil may do; a click on the tank opens its buttons.
     const pressed = boilerPressed(ev);
     facts.live.coilAim = !shared ? null : pressed.on ? "ON" : pressed.solar && pressed.night ? "SOL+NT" : pressed.solar ? "SOLAR" : pressed.night ? "NT" : pressed.off ? "OFF" : null;
+    if (data.tank?.enabled && data.tank.state !== "blocked" && !pressed.on) {
+      facts.live.coilAim = { boiler:"KOTEL", coil:"SPIRÁLA" }[data.tank.hand?.source] ?? "AUTO";
+    }
     const setup = { source:data.source, water:data.water, emitter:data.emitter, coil:data.coil };
     this.draw(".picture", [setup, facts.live], (box) => {
       const focused = box.contains(root.activeElement) && root.activeElement.dataset.detail;

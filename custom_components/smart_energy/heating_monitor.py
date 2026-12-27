@@ -16,6 +16,7 @@ from .costs import period_for
 from .heating import (FIELDS, METERS, MODE_FIELDS, HeatingCounters, clean, error_code, find_entities, gas_factor, gas_price, heat_price,
                       imported, main_source_wins, mode, reading, water_cold)
 from .notify_out import send_notice
+from .tank_rules import TankRules
 from .thermostat import HeatingThermostat, from_sat
 
 _LOGGER = logging.getLogger(__name__)
@@ -61,6 +62,7 @@ class HeatingMonitor:
         self._next_save = 0
         self._energy = None
         self.thermostat = HeatingThermostat(hass, entry, controller, self)
+        self.tank = TankRules(hass, entry, controller, self)
 
     def _stored(self):
         try:
@@ -103,6 +105,7 @@ class HeatingMonitor:
     async def release(self):
         """Before HEM or Home Assistant stops."""
         await self.thermostat.close()
+        await self.tank.close()
 
     @callback
     def refresh(self):
@@ -142,6 +145,7 @@ class HeatingMonitor:
         except Exception:
             self._coil_waits = False
             self.thermostat.failed()
+            self.tank.failed()
             _LOGGER.exception("Reading of the heating failed")
 
     def _read(self, field):
@@ -213,6 +217,7 @@ class HeatingMonitor:
         if not self.settings["enabled"]:
             self.values, self._coil_waits, self._usable = {}, False, None
             self.thermostat.look(None, None)
+            self.tank.look(None)
             self.controller._publish("heating", {"state": "off", "enabled": False})
             return
         values = self.values = {field: self._read(field) for field in FIELDS}
@@ -226,8 +231,9 @@ class HeatingMonitor:
                                             self.heat_price(True), self.controller.price(True))
         if regulate:
             self.thermostat.look(values, found)
+            self.tank.look(values)
         control = self.thermostat.published
-        warnings = [*self._watch(now, values, found), *self.thermostat.warnings]
+        warnings = [*self._watch(now, values, found), *self.thermostat.warnings, *self.tank.warnings]
         if control["enabled"]:
             found_outside = values["outdoor"] if values["outdoor"] is not None else control["outside"]
             values = {**values, "outdoor": found_outside}
@@ -251,6 +257,7 @@ class HeatingMonitor:
             "coil_price_nt": self.controller.price(True),
             "entities": self._shown_entities(control),
             "control": control,
+            "tank": self.tank.published,
         })
         if now.timestamp() >= self._next_save:
             self._next_save = now.timestamp() + SAVE_SECONDS

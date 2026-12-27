@@ -48,6 +48,7 @@ Na záložce **Topení** zapni **Zobrazit topení v HEM**. Kotel nebo čerpadlo 
 - **EMS‑ESP:** kotel připojený přes EMS‑ESP a MQTT najde HEM sám. Jiný kotel, čerpadlo nebo čidlo přiřaď v části **Odkud se berou údaje**. Co nemáš, to se neukáže.
 - **Přehled topení (ems-esp-boiler-monitor):** při prvním zapnutí HEM převezme sestavu, meze tlaku, plynoměr a termíny údržby. Pak můžeš starou integraci odebrat.
 - **Elektrická spirála:** s volbou **Ano** ukazuje bojler na kartě Topení režim spirály z kroku 3. Klepnutím na bojler otevřeš tlačítka ON, SOLAR, NT a OFF. Zároveň samostatná karta Bojler z přehledu zmizí.
+- **Kotel a spirála společně:** klepni na bojler a zapni **Řídit ohřev vody i kotlem**. HEM pak kotli nastavuje teplotu vody (entita `dhw_seltemp` z EMS‑ESP) a spirále teplotu na jejím termostatu. Pořadí je: tlačítko **Ohřát teď**, nejnižší teplota (ohřeje ji levnější zdroj), přebytek ze slunce spirálou, a nakonec časy pro kotel. Kotel může počkat na slunce, když je přiřazená předpověď výroby. Po vypnutí dostane kotel i spirála zpátky původní teplotu. Než pravidla zapneš, vypni vlastní automatizace, které řídí stejný bojler. Ochranný ohřev proti legionele zůstává na kotli.
 - **Plyn:** ceník a přepočet m³ na kWh zadej v **Nastavení → Ceny → Plyn**.
 - **Levnější ohřev vody:** se zapnutou volbou **Ohřívat vodu levnějším zdrojem** HEM v nízkém tarifu nezapne spirálu, když je teplo z kotle nebo čerpadla levnější.
 - **Upozornění a údržba:** porucha, výpadek údajů, tlak mimo meze a termín údržby chodí na výstupy vybrané v Oznámeních.

@@ -20,13 +20,13 @@ const LABELS = {
   room:"Teplota doma",
   burner:"Hořák", modulation:"Výkon hořáku", heating:"Vytápění", hot_water:"Ohřev vody", water_charging:"Nabíjení bojleru",
   water_enabled:"Příprava teplé vody povolená", pump:"Oběhové čerpadlo", supply:"Výstup", target:"Požadovaný výstup",
-  return:"Zpátečka", outdoor:"Venku", pressure:"Tlak vody", water_temperature:"Teplá voda", water_target:"Cíl teplé vody",
+  return:"Zpátečka", outdoor:"Venku", pressure:"Tlak vody", water_temperature:"Teplá voda", water_target:"Cíl teplé vody", water_set:"Teplota bojleru v kotli (řízení)",
   water_flow:"Průtok teplé vody", exhaust:"Spaliny", starts:"Starty hořáku", runtime:"Hořák celkem",
   supply_limit:"Nejvyšší výstup v kotli", heating_enabled:"Vytápění povolené v kotli",
   service_code:"Provozní kód", service_number:"Číslo kódu", last_error:"Poslední hlášení", heat_energy:"Teplo do topení",
   water_energy:"Teplo do vody", gas_meter:"Plynoměr", gas_pulse:"Jazýček na plynoměru", electricity_meter:"Elektroměr topení", power:"Příkon topení" };
 const UNITS = { modulation:"%", supply:"°C", target:"°C", return:"°C", outdoor:"°C", pressure:"bar", water_temperature:"°C",
-  room:"°C", water_target:"°C", water_flow:"l/min", exhaust:"°C", power:"W" };
+  room:"°C", water_target:"°C", water_set:"°C", water_flow:"l/min", exhaust:"°C", power:"W" };
 const PRESET_NAMES = { home:"DOMA", sleep:"NOC", away:"PRYČ" };
 const CONTROL_DEFAULTS = { radiator:{ design:50, max_flow:60 }, both:{ design:45, max_flow:50 }, floor:{ design:35, max_flow:40 } };
 
@@ -222,7 +222,7 @@ export function heatingFacts(data, shared, boiler = {}, tank = {}) {
       shared ? coil ? "ohřívá se" : "neohřívá se" : "přiřaď ho v Nastavení → Bojler"]);
   } else if (data.water === "tank") {
     tiles.push(["Bojler", waterNow === null ? "—" : Math.round(waterNow) + (known(data.water_target) && data.water_target > 0
-      ? " → " + Math.round(data.water_target) : "") + " °C", lines(coil ? "hřeje spirála" : water ? "ohřívá se" : off ? "" : "neohřívá se", ran(today.water_s)),
+      ? " → " + Math.round(data.water_target) : "") + " °C", lines(coil ? "hřeje spirála" : water ? "ohřívá se" : off ? "" : data.tank?.state === "sun" ? "čeká na slunce" : "neohřívá se", ran(today.water_s)),
     coilToday && "spirála " + coilToday]);
   } else if (data.water === "flow") {
     tiles.push([waterName, off ? "—" : !water ? "Neteče" : known(data.water_flow) ? shown("water_flow", data.water_flow) : "Teče", lines("průtokem", ran(today.water_s))]);
@@ -317,6 +317,8 @@ const make = (tag, props = {}, ...children) => {
   return element;
 };
 
+const DAYS = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"];
+
 class HeatingPart extends HTMLElement {
   async open(hass, call) {
     this.hass = hass;
@@ -364,6 +366,34 @@ class HeatingPart extends HTMLElement {
       }
     });
     return this.saving;
+  }
+
+  // The rows of a week program; pick finds the program in the settings.
+  drawWindows(rows, pick, { min, max, step }) {
+    const typing = this.getRootNode().activeElement;
+    if (this.find(".heat-windows-list").contains(typing) && typing.matches("input")) return;
+    this.find(".heat-windows-list").replaceChildren(...rows.map((row, index) => {
+      const input = (key, type, label) => {
+        const element = make("input", { type, value:row[key], ariaLabel:label });
+        if (type === "number") Object.assign(element, { min, max, step });
+        element.dataset.row = index + ":" + key;
+        return element;
+      };
+      const days = make("div", { className:"heat-days" }, ...DAYS.map((name, day) => {
+        const on = row.days.includes(day);
+        const button = make("button", { type:"button", className:"action", textContent:name, disabled:on && row.days.length === 1 });
+        button.setAttribute("aria-pressed", String(on));
+        button.addEventListener("click", () => this.save((settings) => {
+          const target = pick(settings).rows[index];
+          target.days = on ? target.days.filter((item) => item !== day) : [...target.days, day];
+        }));
+        return button;
+      }));
+      const remove = make("button", { type:"button", className:"action remove", textContent:"✕", title:"Smazat čas" });
+      remove.setAttribute("aria-label", "Smazat čas");
+      remove.addEventListener("click", () => this.save((settings) => { pick(settings).rows.splice(index, 1); }));
+      return make("div", { className:"heat-window" }, days, input("from", "time", "Od"), input("to", "time", "Do"), input("target", "number", "Teplota °C"), remove);
+    }));
   }
 
   // The panel listens to every field around; these belong here only.
@@ -957,8 +987,6 @@ class SmartEnergyHeatingDetail extends HeatingPart {
   }
 }
 
-const DAYS = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"];
-
 // Opened by a click on the boiler: the temperature now, the remembered ones and the program of the week.
 class SmartEnergyHeatingProgram extends HeatingPart {
   connectedCallback() {
@@ -1056,33 +1084,117 @@ class SmartEnergyHeatingProgram extends HeatingPart {
     this.find("[data-week]").checked = enabled;
     this.find(".heat-week-note").textContent = rows.length ? `Mimo tyto časy platí NOC (${number(control.sleep)} °C). Ruční změna vydrží do další změny programu, PRYČ a OFF do odvolání.`
       : "Přidej čas, kdy má být teplo. Mimo něj platí NOC.";
-    if (this.find(".heat-windows-list").contains(typing) && typing.matches("input")) return;
-    this.find(".heat-windows-list").replaceChildren(...rows.map((row, index) => {
-      const input = (key, type, label) => {
-        const element = make("input", { type, value:row[key], ariaLabel:label });
-        if (type === "number") Object.assign(element, { min:5, max:28, step:.5 });
-        element.dataset.row = index + ":" + key;
-        return element;
-      };
-      const days = make("div", { className:"heat-days" }, ...DAYS.map((name, day) => {
-        const on = row.days.includes(day);
-        const button = make("button", { type:"button", className:"action", textContent:name, disabled:on && row.days.length === 1 });
-        button.setAttribute("aria-pressed", String(on));
-        button.addEventListener("click", () => this.save((settings) => {
-          const target = settings.control.program.rows[index];
-          target.days = on ? target.days.filter((item) => item !== day) : [...target.days, day];
-        }));
-        return button;
-      }));
-      const remove = make("button", { type:"button", className:"action remove", textContent:"✕", title:"Smazat čas" });
-      remove.setAttribute("aria-label", "Smazat čas");
-      remove.addEventListener("click", () => this.save((settings) => { settings.control.program.rows.splice(index, 1); }));
-      return make("div", { className:"heat-window" }, days, input("from", "time", "Od"), input("to", "time", "Do"), input("target", "number", "Teplota °C"), remove);
-    }));
+    this.drawWindows(rows, ({ control:own }) => own.program, { min:5, max:28, step:.5 });
   }
 }
 
-for (const [name, type] of [["smart-energy-heating-program", SmartEnergyHeatingProgram], ["smart-energy-heating-settings", SmartEnergyHeatingSettings], ["smart-energy-gas-prices", SmartEnergyGasPrices],
+// In the detail of the boiler: one tank, heated by the boiler and by the coil.
+class SmartEnergyHeatingTank extends HeatingPart {
+  connectedCallback() {
+    if (this.built) return;
+    this.built = true;
+    const degrees = (key, name, min, max) => `<label>${name}<input type="number" min="${min}" max="${max}" step="1" data-tank="${key}"></label>`;
+    this.innerHTML = `<style>
+        smart-energy-heating-tank { display:block; } smart-energy-heating-tank[hidden] { display:none; }
+        .tank-now { margin:10px 0 0; font-weight:650; } .tank-hint { margin:6px 0 0; }
+        .tank-heat { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:6px; margin-top:10px; }
+        .tank-sun { margin-top:10px; } .heat-week .tank-sun-kwh { width:64px; height:auto; }
+      </style>
+      <div class="heat-part"><h3>Kotel a spirála společně</h3>
+        <label class="heat-week"><input type="checkbox" data-tank="enabled"> Řídit ohřev vody i kotlem</label>
+        <p class="hint tank-off">Kotel i spirála ohřívají stejnou vodu. HEM pak vybere ten zdroj, který je zrovna výhodnější, a kotli nastaví teplotu vody.</p>
+        <div class="tank-on"><p class="tank-now"></p><p class="hint tank-hint"></p>
+          <div class="tank-heat" role="group" aria-label="Ohřát vodu hned"></div></div></div>
+      <div class="tank-on">
+        <div class="heat-part"><h3>Teploty vody (°C)</h3><div class="heat-degrees">${degrees("target", "Běžná", 35, 60)}${degrees("minimum", "Nejméně", 30, 50)}${degrees("solar", "Ze slunce", 35, 75)}</div>
+          <p class="hint">Pod nejnižší teplotou ohřeje vodu levnější zdroj kdykoli. Ze slunce ohřívá spirála, když svítí tlačítko SOLAR.</p>
+          <label class="heat-week tank-sun"><input type="checkbox" data-tank="wait_sun"> <span>Kotel počká na slunce, když má být dnes aspoň
+            <input class="tank-sun-kwh" type="number" min="0" max="1000" step="1" data-tank="sun_kwh" aria-label="Předpověď výroby v kWh"> kWh</span></label>
+          <p class="hint tank-forecast"></p></div>
+        <div class="heat-part"><h3>Časy pro kotel</h3>
+          <label class="heat-week"><input type="checkbox" data-week> Ohřívat kotlem jen v tyto časy</label>
+          <div class="heat-windows-list"></div>
+          <div class="buttons"><button type="button" class="action heat-window-add">Přidat čas</button></div>
+          <p class="hint">Mimo tyto časy hlídá kotel jen nejnižší teplotu.</p></div>
+      </div><p class="message heat-message" role="status"></p>`;
+    this.own((input) => this.changed(input));
+    this.find(".heat-window-add").addEventListener("click", () => this.save(({ tank }) => {
+      const rows = tank.program.rows;
+      if (!rows.length) tank.program.enabled = true;
+      rows.push(rows.length ? { ...rows.at(-1), days:[5, 6] } : { days:[0, 1, 2, 3, 4], from:"05:00", to:"07:00", target:tank.target });
+    }));
+  }
+
+  changed(input) {
+    if (!this.state) return;
+    const { tank:key, row } = input.dataset;
+    if (input.type !== "checkbox" && input.value === "") return this.show();
+    if (key === "enabled") {
+      const now = Math.round(this.data?.water_target);
+      return this.save(({ tank }) => {
+        // The first time, the usual temperature is the one the boiler has.
+        if (input.checked && tank.target === 52 && now >= tank.minimum + 5 && now <= 60) tank.target = now;
+        tank.enabled = input.checked;
+      });
+    }
+    if (key) return this.save(({ tank }) => { tank[key] = input.type === "checkbox" ? input.checked : Number(input.value); });
+    if ("week" in input.dataset) return this.save(({ tank }) => { tank.program.enabled = input.checked; });
+    if (row) {
+      const [index, name] = row.split(":");
+      return this.save(({ tank }) => { tank.program.rows[index][name] = name === "target" ? Number(input.value) : input.value.slice(0, 5); });
+    }
+  }
+
+  update(hass, data) {
+    this.hass = hass;
+    this.data = data;
+    this.hidden = !(data?.enabled && data.water === "tank");
+    if (this.closest("dialog")?.open) this.live();
+  }
+
+  async heat(source) {
+    try {
+      this.take(await this.call("smart_energy/heating/heat_water", { source }));
+      this.report("");
+    } catch (err) { this.report(err.message || "Povel se nepodařilo odeslat.", true); }
+  }
+
+  live() {
+    const tank = this.data?.tank;
+    if (!tank?.enabled) return;
+    const key = JSON.stringify([tank, this.data.coil]);
+    if (key === this.drawn) return;
+    this.drawn = key;
+    const when = tank.until && tank.state !== "hand" && new Date(tank.until).toLocaleString("cs-CZ", { weekday:"short", hour:"2-digit", minute:"2-digit" });
+    this.find(".tank-now").textContent = tank.text;
+    this.find(".tank-hint").textContent = [when && known(tank.next) ? `Od ${when} ${number(tank.next)} °C.` : "",
+      this.data.coil && !tank.ready?.coil && tank.state !== "blocked" ? "Spirála se nepoužije: je vypnutá tlačítkem OFF nebo má vypnutou automatiku." : ""].filter(Boolean).join(" ");
+    const press = (text, source, disabled) => {
+      const button = make("button", { type:"button", className:"action", textContent:text, disabled });
+      button.addEventListener("click", () => this.heat(source));
+      return button;
+    };
+    this.find(".tank-heat").replaceChildren(...tank.hand ? [press("Zastavit ohřev", null, false)]
+      : [press("Ohřát teď kotlem", "boiler", !tank.ready?.boiler), ...this.data.coil ? [press("Ohřát teď spirálou", "coil", !tank.ready?.coil)] : []]);
+    this.find(".tank-forecast").textContent = known(tank.forecast) ? `Předpověď na dnes je ${number(tank.forecast)} kWh.`
+      : "Předpověď výroby HEM nemá, kotel proto nečeká. Přiřadíš ji v Nastavení → Solární systém.";
+  }
+
+  show() {
+    const { tank } = this.state.settings, typing = this.getRootNode().activeElement;
+    this.querySelectorAll(".tank-on").forEach((box) => { box.hidden = !tank.enabled; });
+    this.find(".tank-off").hidden = tank.enabled;
+    this.querySelectorAll("[data-tank]").forEach((input) => {
+      if (input.type === "checkbox") input.checked = tank[input.dataset.tank];
+      else if (input !== typing) input.value = tank[input.dataset.tank];
+    });
+    this.find("[data-week]").checked = tank.program.enabled;
+    this.live();
+    this.drawWindows(tank.program.rows, ({ tank:own }) => own.program, { min:30, max:60, step:1 });
+  }
+}
+
+for (const [name, type] of [["smart-energy-heating-program", SmartEnergyHeatingProgram], ["smart-energy-heating-tank", SmartEnergyHeatingTank], ["smart-energy-heating-settings", SmartEnergyHeatingSettings], ["smart-energy-gas-prices", SmartEnergyGasPrices],
   ["smart-energy-heating-detail", SmartEnergyHeatingDetail]]) {
   if (!customElements.get(name)) customElements.define(name, type);
 }

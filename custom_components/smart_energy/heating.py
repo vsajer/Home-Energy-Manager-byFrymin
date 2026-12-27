@@ -13,6 +13,9 @@ EMITTERS = ("radiator", "floor", "both")
 SWITCHES = {"enabled": False, "coil": False, "cheaper_source": False,
             "notify_fault": True, "notify_offline": True, "notify_pressure": True, "notify_task": True}
 PRESETS = ("home", "sleep", "away")
+HOTTEST = 60  # °C; the boiler is never asked for hotter water
+TANK = {"target": (52, 35, HOTTEST, "běžná teplota vody"), "minimum": (40, 30, 50, "nejnižší teplota vody"),
+        "solar": (60, 35, 75, "teplota vody ze slunce"), "sun_kwh": (10, 0, 1000, "předpověď výroby")}
 NUMBERS = {"efficiency": (90, 50, 110), "cop": (3, 1, 8), "low_pressure": (0, 0, 10), "high_pressure": (0, 0, 10)}
 DEFAULT_BASE = "ems-esp"
 # Kč per MWh and Kč per month, both without VAT, as the gas supplier prints them.
@@ -41,6 +44,7 @@ FIELDS = {
     "pressure": (("sensor",), "bar", ("syspress",)),
     "water_temperature": (("sensor",), "°C", ("dhw_curtemp", "dhw1_curtemp", "wwcurtemp")),
     "water_target": (("sensor", "number"), "°C", ("dhw_settemp", "dhw1_settemp", "wwsettemp")),
+    "water_set": (("number",), "°C", ("dhw_seltemp", "dhw1_seltemp", "wwseltemp")),
     "water_flow": (("sensor",), "l/min", ("dhw_curflow", "dhw1_curflow", "wwcurflow")),
     "exhaust": (("sensor",), "°C", ("exhausttemp",)),
     "starts": (("sensor",), "", ("burnstarts",)),
@@ -127,7 +131,7 @@ def _clock(value):
     return value
 
 
-def clean_program(raw):
+def clean_program(raw, low=5, high=28):
     """When to heat to what temperature. A window that ends before it starts runs over midnight."""
     raw = _dict(raw or {}, "program topení")
     if type(raw.get("enabled", False)) is not bool:
@@ -138,11 +142,59 @@ def clean_program(raw):
         if not isinstance(days, list) or not days or any(type(day) is not int or not 0 <= day <= 6 for day in days):
             raise ValueError("Program potřebuje aspoň jeden den.")
         row = {"days": sorted(set(days)), "from": _clock(item.get("from")), "to": _clock(item.get("to")),
-               "target": _number(item.get("target"), 5, 28, "teplota programu")}
+               "target": _number(item.get("target"), low, high, "teplota programu")}
         if row["from"] == row["to"]:
             raise ValueError("Začátek a konec programu musí být různé.")
         rows.append(row)
     return {"enabled": raw.get("enabled", False), "rows": rows}
+
+
+def clean_tank(raw):
+    """The common rules for a tank heated by the main source and by the coil; raises ValueError."""
+    raw = _dict(raw or {}, "pravidla bojleru")
+    result = {key: raw.get(key, default) for key, default in (("enabled", False), ("wait_sun", True))}
+    if any(type(value) is not bool for value in result.values()):
+        raise ValueError("Neplatná volba: pravidla bojleru.")
+    for key, (default, low, high, name) in TANK.items():
+        result[key] = _number(raw.get(key, default), low, high, name)
+    if result["minimum"] > result["target"] - 5:
+        raise ValueError("Minimum musí být aspoň o 5 °C pod běžnou teplotou vody.")
+    result["program"] = clean_program(raw.get("program"), 30, HOTTEST)
+    return result
+
+
+def tank_plan(tank, now, water, low, *, boiler, coil, heat_price, coil_price, sun, night, hand):
+    """What each source of the tank should do now.
+
+    boiler is the temperature to ask the boiler for, coil the one the coil has to reach in any tariff, or None.
+    The boiler always keeps at least the minimum by itself, so there is warm water even when HEM is gone.
+    """
+    minimum, program = tank["minimum"], tank["program"]
+    # Once short of warm water, a bit more is heated, so the source does not switch on and off.
+    low = water < minimum + (5 if low else 0)
+    cheap_coil = coil and (not boiler or None not in (heat_price, coil_price) and coil_price < heat_price)
+    base, until, after = tank["target"], None, None
+    if program["enabled"] and program["rows"]:
+        base, _since, until, after = program_at(program, minimum, now)
+        base = max(base, minimum)
+    result = {"low": low, "cheaper": "coil" if cheap_coil else "boiler", "coil": None, "boiler": minimum,
+              "until": until.isoformat() if until else None, "next": after}
+    if hand:
+        if hand["source"] == "boiler":
+            return {**result, "state": "hand", "boiler": hand["goal"]}
+        return {**result, "state": "hand", "coil": hand["goal"], "boiler": minimum - 5}
+    if low:
+        if cheap_coil:
+            # The boiler stays behind as a reserve.
+            return {**result, "state": "low", "coil": minimum + 5, "boiler": minimum - 5}
+        return {**result, "state": "low", "boiler": max(minimum + 5, base)}
+    if base <= minimum:
+        return {**result, "state": "idle"}
+    if sun:
+        return {**result, "state": "sun"}
+    if night and cheap_coil:
+        return {**result, "state": "night"}
+    return {**result, "state": "target", "boiler": base}
 
 
 def clean_control(raw, emitter):
@@ -257,6 +309,9 @@ def clean(raw):
     result["tasks"] = tasks
     result["gas"] = clean_gas(raw.get("gas"))
     result["control"] = clean_control(raw.get("control"), result["emitter"])
+    result["tank"] = clean_tank(raw.get("tank"))
+    if result["water"] != "tank":
+        result["tank"]["enabled"] = False
     return result
 
 
@@ -398,7 +453,7 @@ def main_source_wins(settings, values, usable, cold, heat, coil):
 
     The coil gives way only to a source that works and keeps the water warm; in any doubt it heats as before.
     """
-    if not (settings["enabled"] and settings["cheaper_source"] and usable) or cold or None in (heat, coil):
+    if not (settings["enabled"] and (settings["cheaper_source"] or settings.get("tank", {}).get("enabled")) and usable) or cold or None in (heat, coil):
         return False
     return values.get("water_enabled") is not False and heat < coil
 

@@ -4,7 +4,7 @@ The rules only say whether the device may run and from which source. Current lim
 surplus, tariff delays and protections stay in the regulator that already owns them.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .sentences import SentenceMemory, valid_sentences
 
@@ -55,6 +55,21 @@ def fixed_decision(override, solar, night, tariff_low):
         return None
     run = bool(solar) or bool(night) and tariff_low is True
     return DeviceDecision(run, solar=run and bool(solar), grid=run and bool(night))
+
+
+def tank_decision(decision, tank, tariff_low):
+    """The same for a coil that shares its tank with the boiler; tank is None while the common rules are off."""
+    if tank is None:
+        return decision
+    if tank["goal"] is not None and (tank["hand"] or decision is None or decision.forced != "off"):
+        return DeviceDecision(True, solar=True, grid=True, forced="on", target=tank["goal"])
+    if decision is None:
+        return DeviceDecision(False)
+    if not decision.run:
+        return decision
+    # From the sun the water may be hotter than from the grid.
+    paid = not decision.forced and decision.grid and tariff_low is True
+    return replace(decision, target=tank["target"] if paid else tank["solar"])
 
 
 def decide(config, memory: SentenceMemory, facts, states, local, clock):
