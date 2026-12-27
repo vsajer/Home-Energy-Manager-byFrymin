@@ -32,7 +32,7 @@ Nabíjení má tři pevná pravidla **SOLAR**, **NT** a **ON**. SOLAR a NT mohou
 
 ## 3. Bojler
 
-Elektrický bojler nebo spirálu vyber v **Nastavení → Topení a bojler → Sestava**. Bez topení v HEM ho zapneš v sekci **Teplá voda**. Potom v **Teplá voda → Bojler** přiřaď termostat nebo relé spirály.
+Elektrický bojler nebo spirálu vyber v **Nastavení → Topení a bojler → Sestava**. Potom v **Teplá voda → Bojler** přiřaď termostat nebo relé spirály.
 
 Ohřev má stejná pevná pravidla jako auto: **SOLAR** ohřívá z přebytku, **NT** v nízkém tarifu, obě mohou běžet zároveň. **ON** ohřívá hned, **OFF** ohřev vypne. Dokud nezvolíš SOLAR nebo NT, HEM bojler podle přebytku ani tarifu neřídí.
 
@@ -40,7 +40,7 @@ Ohřev má stejná pevná pravidla jako auto: **SOLAR** ohřívá z přebytku, *
 
 ![Karta Topení](images/topeni.jpg)
 
-Na záložce **Topení a bojler** zapni **Zobrazit topení v HEM**. Kotel nebo čerpadlo HEM jen sleduje. Řídit topení začne, až zapneš [Regulaci topení](#regulace-topení).
+Na záložce **Topení a bojler** vyber **Sestavu** a potvrď ji. Tím se topení ukáže v HEM; s volbou **Bez kotle** a teplou vodou **Neřeší** se skryje. Kotel nebo čerpadlo HEM jen sleduje. Řídit topení začne, až zapneš [Regulaci topení](#regulace-topení).
 
 ![Nastavení topení](images/topeni-nastaveni.jpg)
 

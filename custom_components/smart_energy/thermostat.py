@@ -75,7 +75,9 @@ class HeatingThermostat:
 
     @property
     def control(self):
-        return self.monitor.settings["control"]
+        control = self.monitor.settings["control"]
+        # Nothing to regulate without a source of heat; the choice waits for its return.
+        return {**control, "enabled": False} if self.monitor.settings["source"] == "none" else control
 
     @property
     def stored(self):

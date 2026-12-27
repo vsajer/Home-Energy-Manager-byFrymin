@@ -377,3 +377,11 @@ def test_the_program_moves_the_target(house):
     assert control(house)["target"] == 22 and control(house)["program"]["following"] is True
     house.run(900)
     assert control(house)["target"] == 15 and control(house)["program"]["until"].startswith("2027-01-04T05:00")
+
+
+def test_the_regulation_waits_for_the_return_of_the_source(house):
+    house.settings = {**house.settings, "source": "none", "water": "electric",
+                      "control": {"enabled": True, "room": "sensor.room", "outside": "sensor.out"}}
+    house.start()
+    assert house.monitor.settings["control"]["enabled"] is True and house.monitor.thermostat.control["enabled"] is False
+    assert house.published["control"]["enabled"] is False

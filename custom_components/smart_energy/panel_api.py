@@ -670,6 +670,7 @@ async def _heating(entry):
         "fields": {key: {"domains": domains, "kind": kind} for key, (domains, kind, _names) in HEATING_FIELDS.items()},
         "entities": heating.entities,
         "coil": entry.runtime_data.entities["boiler"],
+        "has_boiler": entry.runtime_data.config["has_boiler"],
         "sat": heating.sat(),
         "advice": heating.thermostat.regulation.advice.result(heating.settings["control"]["design"]),
         "messages": heating.messages,

@@ -1942,12 +1942,12 @@ class SmartEnergyPanel extends HTMLElement {
     if (button && (button.getAttribute("aria-checked") === "true") !== on) button.click();
   }
 
-  // The hot water has its fold when something heats it. The switch is for a house without the heating in HEM, or to mend a difference.
+  // The hot water has its fold when something heats it. The switch is there only to mend a difference from the setup.
   showWater() {
     const fold = this.shadowRoot.querySelector(".water-fold"), electric = this.controlSnapshot?.has_boiler !== false;
     fold.querySelector(".water-coil").classList.toggle("absent", !electric);
     const heating = this.shadowRoot.querySelector("smart-energy-heating-settings").state?.settings ?? this.heatingNow;
-    const agreed = heating?.enabled === true && heating.coil === electric;
+    const agreed = heating?.enabled !== true || heating.coil === electric;
     fold.querySelector(".water-switch").classList.toggle("absent", agreed);
     fold.classList.toggle("absent", agreed && !electric && fold.querySelector("smart-energy-heating-tank").hidden);
   }

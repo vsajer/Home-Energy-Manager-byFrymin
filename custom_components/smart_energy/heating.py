@@ -320,8 +320,6 @@ def clean(raw):
     result["gas"] = clean_gas(raw.get("gas"))
     result["control"] = clean_control(raw.get("control"), result["emitter"])
     result["tank"] = clean_tank(raw.get("tank"))
-    if result["source"] == "none":
-        result["control"]["enabled"] = False
     if result["water"] not in ("tank", "electric"):
         result["tank"]["enabled"] = False
     return result

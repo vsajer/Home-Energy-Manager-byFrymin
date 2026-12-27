@@ -2,7 +2,9 @@
 
 ## Připravuje se
 
-- Přepínač **Bojler** zmizel z Nastavení systému. Elektrický bojler nebo spirálu zapneš v **Topení a bojler → Sestava**; kdo topení v HEM nezobrazuje, má přepínač v sekci **Teplá voda**.
+- Přepínač **Bojler** zmizel z Nastavení systému. Elektrický bojler nebo spirálu zapneš v **Topení a bojler → Sestava**.
+- Zaškrtávátko **Zobrazit topení v HEM** zmizelo. Rozhoduje **Sestava**: jakmile v ní vybereš zdroj tepla nebo ohřev vody a potvrdíš ji, HEM kartu ukáže. **Bez kotle** a teplá voda **Neřeší** ji skryje.
+- Volba **Bez kotle** už nemaže zapnutou Regulaci topení. Po návratu zdroje tepla zase řídí.
 
 ## 4.4.0
 

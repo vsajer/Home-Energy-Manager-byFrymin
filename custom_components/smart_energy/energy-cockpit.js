@@ -1745,7 +1745,7 @@ class SmartEnergyHeating extends HTMLElement {
     track.setAttribute("aria-valuenow", String(Math.round(facts.power ?? 0)));
     const note = root.querySelector(".note");
     const warning = data.warnings?.[0];
-    const text = !heating?.enabled ? "Topení zapneš v HEM: Nastavení → Topení a bojler." : warning ? "⚠ " + warning
+    const text = !heating?.enabled ? "Zdroj tepla vybereš v HEM: Nastavení → Topení a bojler → Sestava." : warning ? "⚠ " + warning
       : data.coil_waits && shared && ev?.boiler_night === true ? "Vodu levněji ohřívá " + (data.source === "pump" ? "čerpadlo" : "kotel") + ", spirála v NT čeká." : "";
     if (note.textContent !== text) note.textContent = text;
     note.toggleAttribute("data-warning", Boolean(warning));

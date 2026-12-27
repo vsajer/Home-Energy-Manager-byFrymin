@@ -470,19 +470,19 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         .heat-preview { max-width:420px; margin:12px auto 4px; padding:10px 14px 4px; border:1px solid #456581; border-radius:14px;
           background:radial-gradient(ellipse at 60% 60%,#243f56,#121f30 76%); }
         .entity-value[data-lost] { color:#ffc45e; font-weight:400; font-size:12px; }
-        .heat-use[hidden] { display:none; }
+        .heat-use[hidden], .heat-preview[hidden] { display:none; }
         .heat-setup small { margin-inline-start:8px; font-weight:400; opacity:.75; }
         .heat-task { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1.2fr) minmax(0,1fr) auto; gap:6px; margin-top:6px; }
         @media (max-width:560px) { .heat-task { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } .heat-choice { grid-template-columns:minmax(0,1fr); gap:4px; } }
         ${sceneStyles}
       </style>
       <p class="hint heat-intro"></p>
-      ${tick("enabled", "Zobrazit topení v HEM")}
-      <div class="heat-body">
-        <details class="fold"><summary class="heat-setup">Sestava</summary><div class="heat-preview"></div><div class="heat-choices"></div>
+      <div class="heat-body" hidden>
+        <details class="fold heat-choose"><summary class="heat-setup">Sestava</summary><div class="heat-preview"></div><div class="heat-choices"></div>
           <p class="hint heat-use" hidden></p>
           <div class="buttons heat-use" hidden><button type="button" class="action heat-setup-save">Použít tuto sestavu</button><button type="button" class="action heat-setup-back">Vrátit</button></div></details>
         <div class="heat-water"></div>
+        <div class="heat-more">
         <details class="fold heat-control"><summary>Regulace topení</summary>
           <p class="hint">HEM podle počasí a teploty doma sám počítá, jak teplou vodu má kotel posílat. Do kotle zapisuje jen tuto teplotu.
             Funguje jen se zapnutým Řízením HEM. Termostat na zdi, který kotel také řídí, by se s HEM přetahoval.</p>
@@ -531,20 +531,27 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <p class="hint">Název, termín a po kolika měsících se opakuje (0 = jednou).</p>
           <div class="heat-tasks"></div>
           <div class="buttons"><button type="button" class="action heat-task-add">Přidat údržbu</button></div></details>
+        </div>
       </div>
       <p class="message heat-message" role="status"></p>`;
     this.own((input) => this.changed(input));
     this.find(".heat-setup-save").addEventListener("click", () => {
       const wanted = this.setup(this.state.settings);
-      const electric = wanted.coil !== this.state.settings.coil;
+      const { suggestion } = this.state, electric = wanted.coil !== this.used(this.state.settings).coil;
       this.draft = {};
       this.save((settings) => {
+        // The first time it takes over what was found.
+        if (!settings.enabled && suggestion) Object.assign(settings, structuredClone(suggestion.settings));
         // Water for radiators would harm a floor, so another emitter starts from its own numbers.
         if (wanted.emitter !== settings.emitter) Object.assign(settings.control, CONTROL_DEFAULTS[wanted.emitter]);
         for (const [key] of SETUP) settings[key] = wanted[key];
+        settings.enabled = wanted.source !== "none" || wanted.water !== "none";
       }).then(() => {
         // The setup says as well whether HEM has an electric boiler to control.
-        if (electric && this.state.settings.coil === wanted.coil) this.dispatchEvent(new CustomEvent("hem-electric-boiler", { detail:wanted.coil }));
+        if (!electric || this.state.settings.coil !== wanted.coil) return;
+        this.dispatchEvent(new CustomEvent("hem-electric-boiler", { detail:wanted.coil }));
+        this.state.has_boiler = wanted.coil;
+        this.show();
       });
     });
     this.find(".heat-setup-back").addEventListener("click", () => { this.draft = {}; this.show(); });
@@ -563,10 +570,6 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const amount = input.dataset.number;
     if (input.classList.contains("heat-pulse")) return Number(input.value) > 0 ? this.save((settings) => { settings.gas.pulse_m3 = Number(input.value); }) : this.show();
     if (input.classList.contains("heat-reading")) return input.value === "" ? this.show() : this.readMeter(Number(input.value));
-    if (flag === "enabled" && input.checked && this.state.suggestion) {
-      // The first switch-on takes over what was found.
-      return this.save((settings) => Object.assign(settings, this.state.suggestion.settings, { enabled:true }));
-    }
     if (flag) return this.save((settings) => { settings[flag] = input.checked; });
     if (control) {
       if (input.type === "number" && input.value === "") return this.show();
@@ -619,9 +622,15 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     if (reading !== this.getRootNode().activeElement) reading.value = known(now?.gas_total) ? Number(now.gas_total.toFixed(3)) : gas_total ?? "";
   }
 
+  // What HEM goes by: before anything is chosen, there is at most the electric boiler.
+  used(settings) {
+    const electric = this.state.has_boiler;
+    return settings.enabled ? settings : { ...settings, source:"none", water:electric ? "electric" : "none", coil:electric };
+  }
+
   // The setup being looked at: the saved one with the choices not used yet.
   setup(settings) {
-    const setup = { ...settings, ...this.draft };
+    const setup = { ...this.used(settings), ...this.draft };
     if (setup.source === "none") setup.water = { tank:"electric", flow:"none" }[setup.water] ?? setup.water;
     if (setup.water !== "tank") setup.coil = setup.water === "electric";
     return setup;
@@ -675,10 +684,16 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const { settings, suggestion, efficiency } = this.state;
     const typing = this.getRootNode().activeElement;
     this.find(".heat-intro").textContent = settings.enabled ? settings.source === "none" ? "HEM se stará jen o teplou vodu." : settings.control.enabled ? "HEM topení řídí: nastavuje teplotu topné vody." : "HEM kotel nebo čerpadlo jen sleduje. Řídit ho začne, až zapneš Regulaci topení."
-      : suggestion?.imported ? "Našel jsem integraci Přehled topení. Zapnutím převezmu její nastavení."
-        : Object.keys(suggestion?.found ?? {}).length ? "Našel jsem kotel připojený přes EMS‑ESP. Zapnutím ho přidáš do přehledu."
-          : "Karta s kotlem nebo tepelným čerpadlem v přehledu. HEM ho jen sleduje.";
-    this.find(".heat-body").hidden = !settings.enabled;
+      : suggestion?.imported ? "Našel jsem integraci Přehled topení. Potvrď sestavu a převezmu její nastavení."
+        : Object.keys(suggestion?.found ?? {}).length ? "Našel jsem kotel připojený přes EMS‑ESP. Potvrď sestavu a přidám ho do přehledu."
+          : "Vyber, čím topíš a čím ohříváš vodu.";
+    this.find(".heat-body").hidden = false;
+    this.find(".heat-more").hidden = !settings.enabled;
+    if (!settings.enabled && !this.draft) {
+      // Offered straight away, used only when confirmed.
+      this.draft = suggestion?.imported || Object.keys(suggestion?.found ?? {}).length ? Object.fromEntries(SETUP.map(([key]) => [key, suggestion.settings[key]])) : {};
+      this.find(".heat-choose").open = true;
+    }
     this.all("[data-flag]").forEach((input) => { input.checked = settings[input.dataset.flag]; });
     for (const kind of ["number", "text"]) {
       this.all(`[data-${kind}]`).forEach((input) => { if (input !== typing) input.value = settings[input.dataset[kind]]; });
@@ -689,22 +704,23 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       button.addEventListener("click", run);
       return button;
     };
-    const setup = this.setup(settings), changed = SETUP.some(([key]) => setup[key] !== settings[key]);
+    const setup = this.setup(settings), used = this.used(settings), changed = SETUP.some(([key]) => setup[key] !== used[key]) || !settings.enabled && setup.water !== "none";
     this.all(".heat-use").forEach((element) => { element.hidden = !changed; });
     this.find("p.heat-use").textContent = ["Zatím je to jen náhled, HEM počítá podle uložené sestavy.",
-      setup.source === "none" && settings.control.enabled && "Bez kotle HEM netopí: po uložení se vypne Regulace topení.",
-      settings.coil && !setup.coil && "Bez spirály přestane HEM po uložení řídit elektrický bojler. Až ji vrátíš, zvol znovu SOLAR nebo NT."].filter(Boolean).join(" ");
+      !settings.enabled && setup.source === "none" && setup.water === "electric" && "Potvrzením přidáš pravidla pro teplou vodu.",
+      setup.source === "none" && settings.enabled && settings.source !== "none" && "Bez kotle HEM přestane řídit topení a počítat jeho spotřebu.",
+      used.coil && !setup.coil && "Bez spirály přestane HEM po uložení řídit elektrický bojler. Až ji vrátíš, zvol znovu SOLAR nebo NT."].filter(Boolean).join(" ");
     this.find(".heat-choices").replaceChildren(...SETUP.filter(([key]) => key === "coil" ? setup.water === "tank" : key !== "emitter" || setup.source !== "none").map(([key, title, options]) => make("div", { className:"heat-choice" },
       make("span", { textContent:title }), make("div", {}, ...options.filter(([value]) => key !== "water" || setup.source !== "none" || ["none", "electric"].includes(value)).map(([value, label]) => choice(label, setup[key] === value,
         () => { this.draft = { ...this.draft, [key]:value }; this.show(); }))))));
-    this.find(".heat-setup").replaceChildren("Sestava", make("small", { textContent:SETUP.filter(([key]) => key !== "coil" && !(key === "water" && settings.water === "none") && !(key === "emitter" && settings.source === "none"))
-      .map(([key, , options]) => options.find(([value]) => value === settings[key])[1]).concat(settings.coil && settings.water === "tank" ? "spirála" : []).join(" · ") }));
+    this.find(".heat-setup").replaceChildren("Sestava", make("small", { textContent:SETUP.filter(([key]) => key !== "coil" && !(key === "water" && used.water === "none") && !(key === "emitter" && used.source === "none"))
+      .map(([key, , options]) => options.find(([value]) => value === used[key])[1]).concat(used.coil && used.water === "tank" ? "spirála" : []).join(" · ") }));
+    this.find(".heat-preview").hidden = setup.source === "none" && setup.water === "none";
     this.find(".heat-preview").innerHTML = heatingScene(setup);
     for (const name of ["control", "entities", "notices"]) this.find(".heat-" + name).hidden = settings.source === "none";
-    // The hot water comes right after the setup; without the heating it stays on its own.
+    // The hot water comes right after the setup.
     const water = this.getRootNode().querySelector(".water-fold"), slot = this.find(".heat-water");
-    if (water && settings.enabled && water.parentNode !== slot) slot.append(water);
-    else if (water && !settings.enabled && slot.contains(water)) this.after(water);
+    if (water && water.parentNode !== slot) slot.append(water);
     this.find('[data-number="efficiency"]').closest("label").hidden = settings.source !== "gas";
     this.find('[data-number="cop"]').closest("label").hidden = settings.source !== "pump";
     this.find('[data-number="cop"]').closest("details").hidden = !["gas", "pump"].includes(settings.source);
