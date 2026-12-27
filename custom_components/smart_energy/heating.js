@@ -62,6 +62,12 @@ function aimText(control) {
   return (control.program?.following ? "PROG" : PRESET_NAMES[preset] ?? "CÍL") + " " + number(control.target) + "°";
 }
 
+// How it is at home, for the corner of the picture.
+export function homeFacts(data) {
+  const { room, humidity } = data.control ?? {}, warm = known(room) ? room : data.room;
+  return [known(warm) && number(warm) + " °C", known(humidity) && number(humidity, 0) + " %"].filter(Boolean);
+}
+
 // The thermostat as the card shows it: how warm it is at home, the wanted temperature and the mode.
 export function roomFacts(data) {
   const control = data.control ?? {};
@@ -270,8 +276,13 @@ export function heatingFacts(data, shared, boiler = {}, tank = {}) {
       shared ? coil ? "ohřívá se" : "neohřívá se" : "přiřaď ho v Nastavení → Topení a bojler"]);
   } else if (data.water === "tank") {
     tiles.push(["Bojler", waterNow === null ? "—" : Math.round(waterNow) + (known(data.water_target) && data.water_target > 0
-      ? " → " + Math.round(data.water_target) : "") + " °C", lines(coil ? "hřeje spirála" : water ? "ohřívá se" : off ? "" : data.tank?.state === "sun" ? "čeká na soláry" : "neohřívá se"), ...spent("water"),
-    coilToday && "spirála " + coilToday]);
+      ? " → " + Math.round(data.water_target) : "") + " °C",
+    // Two sources of heat in one tank, each with its own state and today's use.
+    ...shared ? [{ source:SOURCE_NAMES[data.source] ?? "Kotel", state:water ? "ohřívá" : off ? "bez údajů" : "neohřívá", on:water }, ...spent("water"),
+      { source:"Spirála", state:coil ? "ohřívá" : "neohřívá", on:coil },
+      known(boiler.statistics?.today_kwh) && number(boiler.statistics.today_kwh, 2) + " kWh",
+      lines(ran(boiler.statistics?.today_s), known(boiler.cost_today) && money(boiler.cost_today))]
+    : [water ? "ohřívá se" : off ? "" : "neohřívá se", ...spent("water")]]);
   } else if (data.water === "flow") {
     tiles.push([waterName, off ? "—" : !water ? "Neteče" : known(data.water_flow) ? shown("water_flow", data.water_flow) : "Teče", "průtokem", ...spent("water")]);
   }
@@ -886,8 +897,9 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const degrees = (state) => ["°C", "°F"].includes(state.attributes.unit_of_measurement);
     const of = (domain) => (state) => state.entity_id.startsWith(domain + ".") && state.entity_id !== "climate.smart_energy_heating";
     if (!this.find(".heat-control-fields").contains(typing)) {
-      this.find(".heat-control-fields").replaceChildren(...[["room", "Teplota doma", "climate"], ["outside", "Teplota venku nebo počasí", "weather"], ["weather", "Počasí a předpověď", "weather"]].map(([key, label, domain]) =>
-        this.entityRow({ label, id:control[key], fits:(state) => of(domain)(state) || key !== "weather" && of("sensor")(state) && degrees(state), clear:control[key] && "Bez entity",
+      this.find(".heat-control-fields").replaceChildren(...[["room", "Teplota doma", "climate"], ["humidity", "Vlhkost doma (prázdné = průměr místností)", ""], ["outside", "Teplota venku nebo počasí", "weather"], ["weather", "Počasí a předpověď", "weather"]].map(([key, label, domain]) =>
+        this.entityRow({ label, id:control[key], fits:(state) => key === "humidity" ? of("sensor")(state) && state.attributes.unit_of_measurement === "%" && state.attributes.device_class === "humidity"
+          : of(domain)(state) || key !== "weather" && of("sensor")(state) && degrees(state), clear:control[key] && "Bez entity",
           choose:(entity) => this.save((settings) => { settings.control[key] = entity ?? ""; }) })));
     }
     const now = this.hass.states["sensor.smart_energy_heating"]?.attributes.control;

@@ -208,7 +208,7 @@ def clean_control(raw, emitter):
     result = {"enabled": raw.get("enabled", False)}
     if type(result["enabled"]) is not bool:
         raise ValueError("Neplatná volba: regulace.")
-    for key, domains in (("room", ("sensor", "climate")), ("outside", ("sensor", "weather")), ("weather", ("weather",))):
+    for key, domains in (("room", ("sensor", "climate")), ("humidity", ("sensor",)), ("outside", ("sensor", "weather")), ("weather", ("weather",))):
         result[key] = _entity(raw[key], domains) if raw.get(key) else ""
     windows = raw.get("windows", [])
     if not isinstance(windows, list) or len(windows) > 20:

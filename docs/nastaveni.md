@@ -62,7 +62,7 @@ Na záložce **Topení a bojler** vyber **Sestavu** a potvrď ji. Tím se topen�
 HEM z venkovní teploty a teploty doma počítá, jak teplou vodu má kotel posílat. Potřebuješ kotel s entitou `number` pro požadovanou teplotu vody (v EMS‑ESP `selflowtemp`), teplotu doma (jedno čidlo nebo průměr) a teplotu venku nebo počasí.
 
 1. Jiný regulátor kotle (třeba SAT) v **Nastavení → Zařízení a služby** zakaž nebo odeber, dokud běží, HEM neřídí. SAT mohl v kotli nechat nízkou nejvyšší teplotu topení (`heatingtemp`), zkontroluj ji.
-2. Vyber **Teplotu doma** a **Teplotu venku nebo počasí**.
+2. Vyber **Teplotu doma** a **Teplotu venku nebo počasí**. **Vlhkost doma** je jen pro zobrazení na kartě, prázdná znamená průměr místností.
 3. Nastav **Teplotu vody při −12 °C venku**. Pro radiátory začni na 50 °C, pro podlahovku na 35 °C. Přesnou hodnotu ti HEM časem navrhne v detailu topení.
 4. Nastav **Nejvyšší teplotu vody**. U podlahovky se řiď tím, co dovolí podlaha.
 5. V části **Místnosti** přidej postupně místnosti a u každé vyplň teplotu, vlhkost a okno. Z místností se zaškrtnutým **Řídí kotel** počítá HEM průměr, který platí místo Teploty doma. Místnost s otevřeným oknem vynechá. Místnost, která má místo teploměru termostat, má svůj cíl a kotel topí i jen kvůli ní. **Okna celého domu** zastaví celé topení. V **Počasí a předpověď** vyber počasí s hodinovou předpovědí; HEM pak topí dopředu podle oteplení a ochlazení. V tabulce **Koeficient podle počasí** nastav, o kolik stupňů topit víc (+) nebo míň (−), když prší, svítí slunce nebo fouká.

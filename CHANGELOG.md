@@ -1,5 +1,10 @@
 # Změny
 
+## Připravuje se
+
+- **Karta Topení** ukazuje v rohu obrázku teplotu a vlhkost doma. Vlhkost je průměr místností, nebo čidlo **Vlhkost doma** v Regulaci topení.
+- **Dlaždice Bojler** ukazuje zvlášť Kotel a Spirálu: jestli ohřívají, dnešní spotřebu, čas a cenu.
+
 ## 4.4.3
 
 - **Pravidla ohřevu** jdou upravovat stejně jako pravidla spotřebičů: pro spirálu ze SOLARU, v NT nebo kdykoli a nově i pro kotel. Nahrazují pevná pravidla, Pravidla pro teplou vodu i Levnější ohřev vody. Dosavadní nastavení se převede samo.

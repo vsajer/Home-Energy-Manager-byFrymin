@@ -127,6 +127,16 @@ class HeatingThermostat:
         found = [value for value in found if value is not None]
         return round(sum(found) / len(found), 2) if found else None
 
+    def _humidity(self):
+        """The humidity at home: the chosen sensor, else the average of the rooms."""
+        control, found = self.monitor.settings["control"], []
+        for entity in [control["humidity"]] if control["humidity"] else dict.fromkeys(zone["humidity"] for zone in control["zones"]):
+            state = self.hass.states.get(entity) if entity else None
+            value = reading(state.state, state.attributes.get("unit_of_measurement"), "%") if state is not None else None
+            if value is not None:
+                found.append(value)
+        return round(sum(found) / len(found)) if found else None
+
     def _weather(self, outside, now, emitter):
         """The outdoor temperature to heat for, with the reasons; None without a forecast."""
         entity = self.control["weather"]
@@ -259,7 +269,7 @@ class HeatingThermostat:
             self.pulse.stop()
             self._started = None
             # The card shows how warm it is at home even while HEM does not regulate.
-            self.published = {"enabled": False, "room": self._home(now) if values is not None else None}
+            self.published = {"enabled": False, "room": self._home(now) if values is not None else None, "humidity": self._humidity()}
             return
         self._started = self._started or now
         stored, aim = self.stored, self.aim()
@@ -271,7 +281,7 @@ class HeatingThermostat:
         outside = self._held(control["outside"], now, STALE_SECONDS)
         weather = self._weather(outside, now, self.monitor.settings["emitter"])
         sky = self._sky()
-        shown.update(room=room, outside=outside, sky=sky)
+        shown.update(room=room, humidity=self._humidity(), outside=outside, sky=sky)
         if weather:
             cold = aim["target"] - outside
             shown["weather"] = {**{key: round(value, 1) for key, value in weather.items()},

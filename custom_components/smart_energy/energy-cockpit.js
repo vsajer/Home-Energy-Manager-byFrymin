@@ -1,5 +1,5 @@
 import { describeRule } from "./appliance-editor.js?v=4.4.3";
-import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts } from "./heating.js?v=4.4.3";
+import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts, homeFacts } from "./heating.js?v=4.4.3";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -1623,7 +1623,11 @@ class SmartEnergyHeating extends HTMLElement {
         color:#eaf5ff; font:inherit; text-align:left; cursor:pointer; border-radius:10px; }
       .weather[hidden] { display:none; } .weather:focus-visible { outline:2px solid #94dbff; outline-offset:2px; }
       .weather b { display:block; font-size:15px; line-height:18px; font-variant-numeric:tabular-nums; white-space:nowrap; } .weather small { display:none; }
-      .weather:not([hidden]) + .picture { padding-top:20px; }
+      .weather:not([hidden]) + .picture { padding-top:20px; } .home-now:not([hidden]) ~ .picture { padding-top:30px; }
+      .home-now { position:absolute; left:10px; top:8px; z-index:1; display:flex; align-items:center; gap:6px; } .home-now[hidden] { display:none; }
+      :host([panel-controls]) .home-now { cursor:pointer; } .home-now:focus-visible { outline:2px solid #94dbff; outline-offset:2px; }
+      .home-now svg { width:20px; height:20px; fill:none; stroke:#ffb37a; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+      .home-now b { font-size:15px; line-height:18px; font-variant-numeric:tabular-nums; white-space:nowrap; }
       .soc { display:grid; gap:6px; font-size:12px; color:#c1d9e8; padding:4px 5px 9px; }
       .soc-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
       .soc strong { color:#f0ffe7; }
@@ -1644,6 +1648,8 @@ class SmartEnergyHeating extends HTMLElement {
       .card .stats dt { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; line-height:16px; }
       .card .stats dd { display:block; font-size:15px; line-height:19px; font-weight:700; min-height:0; }
       .stats small { display:block; line-height:15px; } .stats small:empty { display:none; }
+      .stats .source { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 6px; margin-top:5px; padding-top:4px; border-top:1px solid #6d94b544; }
+      .stats .source b { color:#eaf5ff; } .stats .source i { font-style:normal; } .stats .source[data-on] i { color:#ffb37a; font-weight:700; }
       :host([panel-controls]) .stats [data-detail] { cursor:pointer; }
       .room-heat { margin-top:9px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding:8px 10px; text-align:center;
         border:1px solid #ff9a5c; border-radius:12px; background:linear-gradient(180deg,#3a2415cc,#1c1512cc); }
@@ -1658,6 +1664,7 @@ class SmartEnergyHeating extends HTMLElement {
       @media (prefers-reduced-motion: reduce) { .power-track > span { transition:none; } }
       </style><section class="card heating-card" aria-label="Topení">
       <div class="garage" data-detail="heating" tabindex="0" role="button" aria-label="Topení, otevřít detail">
+        <div class="home-now" data-detail="heating-program" tabindex="0" role="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11.5 12 4l8.5 7.5M6 10v9.5h12V10M10 19.5v-5h4v5"/></svg><b></b></div>
         <button type="button" class="weather" hidden><span class="weather-sky"></span><span><b data-field="weather-now"></b><small data-field="weather-name"></small></span></button>
         <div class="picture"></div>
         <div class="soc">
@@ -1704,6 +1711,12 @@ class SmartEnergyHeating extends HTMLElement {
       facts.live.coilAim = data.tank.hand ? ev?.boiler_main_name ?? "KOTEL" : "AUTO";
     }
     const setup = { source:data.source, water:data.water, emitter:data.emitter, coil:data.coil };
+    const home = heating?.enabled ? homeFacts(data) : [], inside = root.querySelector(".home-now");
+    inside.hidden = !home.length;
+    this.draw(".home-now b", home, (box) => {
+      box.textContent = home.join(" · ");
+      inside.setAttribute("aria-label", "Doma " + home.join(", vlhkost ") + ". Otevřít termostat");
+    });
     this.draw(".picture", [setup, facts.live], (box) => {
       const focused = box.contains(root.activeElement) && root.activeElement.dataset.detail;
       box.innerHTML = heatingScene(setup, facts.live);
@@ -1712,7 +1725,16 @@ class SmartEnergyHeating extends HTMLElement {
     const row = ([name, value, ...details]) => {
       const tile = document.createElement("div");
       tile.append(Object.assign(document.createElement("dt"), { textContent:name }), Object.assign(document.createElement("dd"), { textContent:value }),
-        ...details.map((textContent) => Object.assign(document.createElement("small"), { textContent })));
+        ...details.map((detail) => {
+          const line = document.createElement("small");
+          if (!detail?.source) line.textContent = detail || "";
+          else {
+            line.className = "source";
+            line.toggleAttribute("data-on", detail.on);
+            line.append(Object.assign(document.createElement("b"), { textContent:detail.source }), " ", Object.assign(document.createElement("i"), { textContent:detail.state }));
+          }
+          return line;
+        }));
       return tile;
     };
     this.draw(".charge-stats", facts.stats, (box) => box.replaceChildren(...facts.stats.map(row)));

@@ -317,7 +317,7 @@ def test_the_table_of_the_weather_has_its_limits(house):
 
 def test_nothing_is_written_until_the_thermostat_is_on(house):
     regulated(house, enabled=False).run(600)
-    assert house.sent == [] and control(house) == {"enabled": False, "room": 20.0}
+    assert house.sent == [] and control(house) == {"enabled": False, "room": 20.0, "humidity": None}
 
 
 def test_a_cold_room_asks_for_water_again_and_again(house):
@@ -512,3 +512,15 @@ def test_windows_have_a_delay_for_opening_and_for_closing(house):
     assert window()["1"] == "open"
     house.run(90)
     assert window()["1"] == "closed"
+
+
+def test_the_humidity_at_home_is_the_chosen_sensor_or_the_average_of_the_rooms(house):
+    for entity, value in (("sensor.a", "60"), ("sensor.b", "71"), ("sensor.c", "unavailable"), ("sensor.d", "50")):
+        house.set(entity, value)
+        house.states[entity].attributes["unit_of_measurement"] = "%"
+    zones = [{"name": name, "humidity": f"sensor.{name}"} for name in "abc"]
+    regulated(house, zones=zones).run(60)
+    assert control(house)["humidity"] == 66
+    house.monitor.settings["control"]["humidity"] = "sensor.d"
+    house.run()
+    assert control(house)["humidity"] == 50
