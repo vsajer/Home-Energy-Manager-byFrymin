@@ -1651,12 +1651,13 @@ class SmartEnergyHeating extends HTMLElement {
       .stats .source { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 6px; margin-top:5px; padding-top:4px; border-top:1px solid #6d94b544; }
       .stats .source b { color:#eaf5ff; } .stats .source i { font-style:normal; } .stats .source[data-on] i { color:#ffb37a; font-weight:700; }
       :host([panel-controls]) .stats [data-detail] { cursor:pointer; }
-      .room-heat { margin-top:9px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding:8px 10px; text-align:center;
+      /* One line: what does not fit, the next change of the program, wraps out of sight. */
+      .room-heat { box-sizing:border-box; height:32px; margin-top:9px; display:flex; flex-wrap:wrap; justify-content:space-around; gap:8px 6px; padding:4px 8px; overflow:hidden;
         border:1px solid #ff9a5c; border-radius:12px; background:linear-gradient(180deg,#3a2415cc,#1c1512cc); }
       .room-heat[hidden] { display:none; } :host([panel-controls]) .room-heat { cursor:pointer; }
       .room-heat[data-off] { border-color:#456581; background:#0b1b2b80; }
-      .room-heat dd { font-size:19px; line-height:23px; font-weight:700; color:#fff3e8; font-variant-numeric:tabular-nums; overflow-wrap:normal; white-space:nowrap; }
-      .room-heat small { display:block; font-size:11px; color:#b8cbdc; }
+      .room-heat span { display:flex; align-items:center; gap:4px; height:22px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+      .room-heat ha-icon { --mdc-icon-size:17px; color:#ffb37a; } .room-heat b { font-size:14px; color:#fff3e8; } .room-heat small { font-size:11px; color:#b8cbdc; }
       .note { margin:0; color:#c1d9e8; font-size:11px; }
       .note[data-warning] { color:#ffc45e; font-weight:650; }
       .note:empty { display:none; }
@@ -1742,8 +1743,16 @@ class SmartEnergyHeating extends HTMLElement {
     root.querySelector(".room-heat").hidden = !room;
     if (room) this.draw(".room-heat", room, (box) => {
       box.toggleAttribute("data-off", room.off);
-      box.setAttribute("aria-label", "Termostat: " + room.parts.map(([name, value]) => name + " " + value).join(", ") + ". Otevřít termostat");
-      box.replaceChildren(...room.parts.map(row));
+      box.setAttribute("aria-label", "Termostat: " + room.parts.map(([, name, ...values]) => name + " " + values.join(" ")).join(", ") + ". Otevřít termostat");
+      box.replaceChildren(...room.parts.flatMap(([icon, name, value, later]) => {
+        const part = Object.assign(document.createElement("span"), { title:name }), image = document.createElement("ha-icon");
+        image.setAttribute("icon", icon);
+        part.append(image, Object.assign(document.createElement("b"), { textContent:value }));
+        if (!later) return [part];
+        const next = document.createElement("span");
+        next.append(Object.assign(document.createElement("small"), { textContent:later }));
+        return [part, next];
+      }));
     });
     this.draw(".stats", [facts.tiles, shared], (box) => {
       const focused = [...box.children].indexOf(root.activeElement);

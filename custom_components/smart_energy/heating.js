@@ -68,18 +68,21 @@ export function homeFacts(data) {
   return [known(warm) && number(warm) + " °C", known(humidity) && number(humidity, 0) + " %"].filter(Boolean);
 }
 
-// The thermostat as the card shows it: how warm it is at home, the wanted temperature and the mode.
+const MODE_ICONS = { home:"mdi:home-account", sleep:"mdi:weather-night", away:"mdi:home-export-outline" };
+// The thermostat as the narrow strip of the card shows it: [icon, name, value, what comes later].
 export function roomFacts(data) {
   const control = data.control ?? {};
   if (data.source === "none" && control.output !== "pwm") return null;
   const now = known(control.room) ? number(control.room) + " °C" : "—";
-  if (!control.enabled) return { off:true, parts:[["Doma", now], ["Zadaná", "—"], ["Režim", "Vypnuto", "klepni a zapni"]] };
+  const air = [["mdi:home-thermometer-outline", "Doma", now], ["mdi:water-percent", "Vlhkost", known(control.humidity) ? number(control.humidity, 0) + " %" : "— %"]];
+  if (!control.enabled) return { off:true, parts:[...air, ["mdi:power", "Režim", "Vypnuto"]] };
   const preset = Object.keys(control.presets).find((key) => control.presets[key] === control.target);
   const { following, until, next } = control.program ?? {};
   const name = !control.on ? "OFF" : following ? "PROGRAM" : PRESET_NAMES[preset] ?? "RUČNĚ";
   const later = control.on && control.program?.enabled && until && known(next)
-    ? "od " + new Date(until).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" }) + " " + number(next) + " °C" : "";
-  return { off:!control.on, parts:[["Doma", now], ["Zadaná", control.on ? number(control.target) + " °C" : "—"], ["Režim", name, ...later ? [later] : []]] };
+    ? "od " + new Date(until).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" }) + " " + number(next) + "°" : "";
+  const icon = !control.on ? "mdi:power" : following ? "mdi:calendar-clock" : MODE_ICONS[preset] ?? "mdi:hand-back-right-outline";
+  return { off:!control.on, parts:[...air, ["mdi:target", "Zadaná", control.on ? number(control.target) + " °C" : "—"], [icon, "Režim", name, ...later ? [later] : []]] };
 }
 
 const PUMP_LABELS = { burner:"Kompresor", modulation:"Výkon čerpadla", starts:"Starty kompresoru", runtime:"Kompresor celkem" };
