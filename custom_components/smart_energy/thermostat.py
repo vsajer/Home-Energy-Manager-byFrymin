@@ -14,7 +14,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .heating import CONDITIONS, PRESETS, clean_thermostat, reading, wanted
-from .heating_control import Regulation, ahead
+from .heating_control import Pulse, Regulation, ahead, share
 
 _LOGGER = logging.getLogger(__name__)
 SAT = "sat"
@@ -25,6 +25,7 @@ WINDOW_SECONDS = 60
 FORECAST_SECONDS, FORECAST_LASTS = 1800, 3 * 3600
 MILD = 0  # °C assumed outside once the weather has been unknown for hours
 CLIMATE = f"climate.{DOMAIN}_heating"
+NO_PULSE = {"pwm": False, "demand": 0}
 
 
 class HeatingThermostat:
@@ -34,6 +35,7 @@ class HeatingThermostat:
         self.controller = controller
         self.monitor = monitor
         self.regulation = Regulation()
+        self.pulse = Pulse()
         self._forecast, self._forecast_at, self._forecast_asked = [], None, None
         self.published = {"enabled": False}
         self.warnings = []
@@ -55,8 +57,9 @@ class HeatingThermostat:
     @property
     def control(self):
         control = self.monitor.settings["control"]
-        # Nothing to regulate without a source of heat; the choice waits for its return.
-        return {**control, "enabled": False} if self.monitor.settings["source"] == "none" else control
+        # No water to regulate without a source of heat; the choice waits for its return.
+        idle = self.monitor.settings["source"] == "none" and control["output"] == "water"
+        return {**control, "enabled": False} if idle else control
 
     @property
     def stored(self):
@@ -170,10 +173,13 @@ class HeatingThermostat:
 
     def _blocked(self, values):
         """(why HEM must not regulate, whether to take its request back)."""
-        if self.sat_entry() is not None:
+        alone = self.control["output"] == "pwm"
+        if not alone and self.sat_entry() is not None:
             return "Kotel řídí SAT. V Nastavení → Zařízení a služby ho zakaž, pak převezme řízení HEM.", False
         if not self.controller.active:
             return "Řízení HEM je vypnuté.", True
+        if alone:
+            return None, False
         entity = self.monitor.entities.get("target", "")
         if not entity.startswith("number."):
             return "Kotel nemá entitu number pro požadovanou teplotu vody.", True
@@ -198,8 +204,9 @@ class HeatingThermostat:
     @callback
     def failed(self):
         self._withdraw()
+        self.pulse.stop()
         if self.published.get("enabled"):
-            self.published = {**self.published, "state": "blocked", "text": "Regulace selhala, podrobnosti jsou v logu.", "setpoint": None}
+            self.published = {**self.published, **NO_PULSE, "state": "blocked", "text": "Regulace selhala, podrobnosti jsou v logu.", "setpoint": None}
 
     def _look(self, values, found):
         now = dt_util.utcnow().timestamp()
@@ -207,12 +214,14 @@ class HeatingThermostat:
         control = self.control
         if values is None or not control["enabled"]:
             self._withdraw()
+            self.pulse.stop()
             self._started = None
             self.published = {"enabled": False}
             return
         self._started = self._started or now
         stored, aim = self.stored, self.aim()
-        shown = {"enabled": True, "entity": CLIMATE, "on": stored["on"], "target": aim["target"],
+        alone = control["output"] == "pwm"
+        shown = {"enabled": True, "entity": CLIMATE, "output": control["output"], **NO_PULSE, "on": stored["on"], "target": aim["target"],
                  "program": {**aim, "enabled": control["program"]["enabled"] and bool(control["program"]["rows"])}, "presets": {key: control[key] for key in PRESETS},
                  "max_flow": control["max_flow"], "design": control["design"]}
         room = self._home(now)
@@ -238,6 +247,7 @@ class HeatingThermostat:
             reason, withdraw = "Chybí teplota doma i venku.", True
         if reason is not None:
             self.regulation.rest(now, room)
+            self.pulse.stop()
             if withdraw:
                 self._withdraw()
             else:
@@ -252,25 +262,31 @@ class HeatingThermostat:
             if temperature is not None and target is not None:
                 rooms.setdefault(entity, (temperature, target))
         window = self._window()
-        water = found == "water"
+        water = found == "water" and not alone
         sun = self.hass.states.get("sun.sun")
         settings = self.monitor.settings
         answer = self.regulation.step(
             now, control, settings["source"], settings["emitter"], rooms, MILD if outside is None else weather["outside"] if weather else outside,
-            values["supply"], values["burner"], water, allowed=stored["on"] and window is None,
+            None if alone else values["supply"], None if alone else values["burner"], water, allowed=stored["on"] and window is None,
             day=dt_util.now().date().isoformat(), dark=sun is not None and sun.state == "below_horizon")
         self._trouble("too_hot", answer["state"] == "too_hot", "Voda v topení je teplejší, než smí být. HEM topení na 10 minut zastavil.")
-        self._check(values, answer, now, water)
-        self._ask(answer["setpoint"], now)
+        if alone:
+            self._withdraw()
+        else:
+            self._check(values, answer, now, water)
+            self._ask(answer["setpoint"], now)
+        lead_target = rooms[answer["lead"]][1]
+        heat = share(answer["request"], lead_target, control["max_flow"], settings["emitter"]) if answer["state"] != "too_hot" else 0
+        pwm = self.pulse.update(now, heat, control["period"] * 60)
         demand = answer["state"] in ("heating", "frost")
         if demand != self._demand:
             self._demand = demand
-            self.controller.audit.record("automatic", "heating_start" if demand else "heating_stop", self._entity, details={
+            self.controller.audit.record("automatic", "heating_start" if demand else "heating_stop", CLIMATE if alone else self._entity, details={
                 "value": round(answer["request"]) if demand else 0})
         lead = self.hass.states.get(answer["lead"])
         self.published = {
             **shown, "state": answer["state"], "text": self._text(answer, window, stored["on"]), "cycling": answer["cycling"],
-            "setpoint": self._sent, "duty": None if answer["duty"] is None else round(answer["duty"] * 100),
+            "setpoint": self._sent, "pwm": pwm, "demand": round(heat * 100), "duty": None if answer["duty"] is None else round(answer["duty"] * 100),
             "lead": None if len(rooms) == 1 or lead is None else lead.attributes.get("friendly_name") or answer["lead"],
             **{key: None if answer[key] is None else round(answer[key], 1) for key in ("request", "curve", "error", "p", "i", "d")}}
 

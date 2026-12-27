@@ -561,7 +561,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         smart-energy-heating-settings[hidden] { display:none; }
         smart-energy-heating-settings input[type=checkbox] { width:20px; height:20px; justify-self:end; }
         .heat-choice { display:grid; grid-template-columns:100px minmax(0,1fr); align-items:center; gap:10px; margin-top:8px; font-size:13px; }
-        .heat-sky { margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; } .heat-sky h3 { margin:0 0 4px; font-size:14px; }
+        .heat-sky { overflow-wrap:anywhere; margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; } .heat-sky h3 { margin:0 0 4px; font-size:14px; }
         .heat-sky-table { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:6px 14px; margin:8px 0; }
         .heat-sky-table label { display:grid; grid-template-columns:minmax(0,1fr) 76px auto; align-items:center; gap:8px; padding:3px 8px; border-radius:8px; border:1px solid transparent; font-size:13px; }
         .heat-sky-table label.now { border-color:#4caf7d; } .heat-sky-table input { width:100%; box-sizing:border-box; min-width:0; }
@@ -594,6 +594,11 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             ${field("NOC (°C)", '<input type="number" min="5" max="28" step="0.5" data-control="sleep">')}
             ${field("PRYČ (°C)", '<input type="number" min="5" max="28" step="0.5" data-control="away">')}
           </div>
+          <div class="heat-sky heat-output"><h3>Výstup termostatu</h3>
+            <div class="form-grid">${field("Co řídit", '<select data-control="output"><option value="water">Vodu v kotli</option><option value="pwm">Jen PWM výstup</option></select>')}
+            ${field("Délka cyklu PWM (min)", '<input type="number" min="5" max="60" step="1" data-control="period">')}</div>
+            <p class="hint heat-output-now"></p>
+            <p class="hint">Termostat vytvoří v Home Assistantu <b>climate.smart_energy_heating</b>, spínaný výstup <b>binary_sensor.smart_energy_heating_pwm</b> a výkon v procentech <b>sensor.smart_energy_heating_demand</b>. Použiješ je v automatizaci třeba pro relé, ventil nebo přímotop. S volbou Jen PWM výstup HEM do kotle nezapisuje.</p></div>
           <div class="heat-sky"><h3>Koeficient podle počasí</h3><p class="hint heat-sky-now"></p>
             <div class="heat-sky-table">${Object.entries(SKIES).map(([key, name]) =>
               `<label data-kind="${key}"><span>${name}</span><input type="number" min="-2" max="2" step="0.1" data-sky="${key}"><span>°C</span></label>`).join("")}</div>
@@ -674,7 +679,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     if (control) {
       if (input.type === "number" && input.value === "") return this.show();
       return this.save((settings) => {
-        settings.control[control] = input.type === "checkbox" ? input.checked : Number(input.value);
+        settings.control[control] = input.type === "checkbox" ? input.checked : input.type === "number" ? Number(input.value) : input.value;
       });
     }
     if (sky) return input.value === "" ? this.show() : this.save((settings) => { settings.control.sky[sky] = Number(input.value); });
@@ -818,7 +823,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       .map(([key, , options]) => options.find(([value]) => value === used[key])[1]).concat(used.coil && used.water === "tank" ? "spirála" : []).join(" · ") }));
     this.find(".heat-preview").hidden = setup.source === "none" && setup.water === "none";
     this.find(".heat-preview").innerHTML = heatingScene(setup);
-    for (const name of ["control", "entities", "notices"]) this.find(".heat-" + name).hidden = settings.source === "none";
+    for (const name of ["entities", "notices"]) this.find(".heat-" + name).hidden = settings.source === "none";
     // The hot water comes right after the setup.
     const water = this.getRootNode().querySelector(".water-fold"), slot = this.find(".heat-water");
     if (water && water.parentNode !== slot) slot.append(water);
@@ -873,6 +878,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       }), add);
     }
     const now = this.hass.states["sensor.smart_energy_heating"]?.attributes.control;
+    this.find(".heat-output-now").textContent = control.enabled && known(now?.demand) ? `Teď: výkon ${now.demand} %, výstup ${now.pwm ? "zapnutý" : "vypnutý"}.` : "Výstup začne pracovat, až zapneš Řídit topení.";
     const outdoors = this.hass.states[control.weather]?.state;
     const kind = control.enabled ? now?.sky?.kind : undefined;
     this.all("[data-sky]").forEach((input) => {
@@ -1233,7 +1239,7 @@ class SmartEnergyHeatingDetail extends ChartPart {
     const { weather, sky } = control;
     const why = Math.abs(weather?.trend) >= .1 ? ` (předpověď ${signed(weather.trend)})` : "";
     const rows = [["Počasí: " + SKIES[sky?.kind], sky?.add, signed], ["Koeficient předpovědi", weather?.factor, (value) => "× " + number(value, 2) + why], ["Podle počasí", control.curve, (value) => number(value) + " °C"], ["Doma proti cíli", control.p, signed], ["Naučená oprava", control.i, signed],
-      ["Tlumení", control.d, signed], ["Potřebná voda", control.request, (value) => number(value) + " °C"], ["Povel kotli", control.setpoint, (value) => value ? number(value) + " °C" : "netopit"],
+      ["Tlumení", control.d, signed], ["Potřebná voda", control.request, (value) => number(value) + " °C"], ["Povel kotli", control.setpoint, (value) => value ? number(value) + " °C" : "netopit"], ["PWM výstup", control.demand, (value) => `${value} % · ${control.pwm ? "zapnuto" : "vypnuto"}`],
       ["Podíl zátopu", control.duty, (value) => value + " %"]].filter(([, value]) => known(value));
     this.find(".heat-terms").replaceChildren(...rows.map(([name, value, text]) => make("div", {}, make("dt", { textContent:name }), make("dd", { textContent:text(value) }))));
   }

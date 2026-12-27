@@ -100,6 +100,34 @@ class Room:
         return {"curve": base, "error": error, "p": proportional, "i": self.integral, "d": damping, "request": min(top, request)}
 
 
+def share(request, target, top, emitter):
+    """How much of the full heat this water would give, 0 to 1; the hottest allowed water is all of it."""
+    return 0 if request is None else _clamp((request - target) / max(1, top - target), 0, 1) ** EXPONENT[emitter]
+
+
+class Pulse:
+    """Turns a share of heat into on and off: once per cycle on, then off until the next one."""
+
+    def __init__(self):
+        self.on, self.since = False, None
+
+    def stop(self):
+        self.on, self.since = False, None
+        return False
+
+    def update(self, now, duty, period, shortest=60):
+        """period, shortest: seconds. A valve or a relay gains nothing from a run or a rest shorter than that."""
+        run = duty * period
+        run = 0 if run < shortest else period if period - run < shortest else run
+        if not run:
+            return self.stop()
+        if self.since is None or now - self.since >= period:
+            self.on, self.since = True, now
+        elif self.on and now - self.since >= run:
+            self.on = False
+        return self.on
+
+
 class Cycling:
     """Planned runs and rests for a source whose lowest power is more than the house takes.
 

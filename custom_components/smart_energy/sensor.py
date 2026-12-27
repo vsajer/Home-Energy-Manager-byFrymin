@@ -1,7 +1,7 @@
 """Expose the decisions as dashboard and automation inputs."""
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import UnitOfEnergy, UnitOfTime
+from homeassistant.const import PERCENTAGE, UnitOfEnergy, UnitOfTime
 from homeassistant.core import callback
 
 from .const import DOMAIN, SHORT_NAME
@@ -70,6 +70,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
         if controller.heating is not None and "gas_pulse" in controller.heating.settings["entities"] and "gas" not in added:
             added.add("gas")
             async_add_entities([GasMeterSensor(entry)])
+
+        if controller.heating is not None and controller.heating.settings["control"]["enabled"] and "demand" not in added:
+            added.add("demand")
+            async_add_entities([HeatingDemandSensor(entry)])
 
     controller.listeners.append(add_heating)
     entry.async_on_unload(lambda: controller.listeners.remove(add_heating))
@@ -143,6 +147,21 @@ class HistorySensor(SensorEntity):
     @callback
     def _updated(self):
         self.async_write_ha_state()
+
+
+class HeatingDemandSensor(HistorySensor):
+    """How much heat the thermostat wants, for whatever can be set in per cent."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_icon = "mdi:gauge"
+
+    def __init__(self, entry):
+        super().__init__(entry, "heating_demand", "Heating Demand")
+
+    @property
+    def native_value(self):
+        return self.controller.heating.thermostat.published.get("demand", 0)
 
 
 class EnergySensor(HistorySensor):

@@ -2,7 +2,7 @@
 
 import pytest
 
-from hem.heating_control import ahead, Advice, Cycling, Regulation, Room, curve, implied_design
+from hem.heating_control import ahead, Advice, Cycling, Pulse, Regulation, Room, curve, implied_design, share
 
 SETTINGS = {"design": 50, "max_flow": 65}
 
@@ -173,6 +173,22 @@ def test_what_was_learned_survives_a_restart():
     house.regulation = Regulation(house.regulation.snapshot())
     house.run(12)
     assert 20.7 < min(house.rooms) and max(house.rooms) < 21.3
+
+
+@pytest.mark.parametrize(("duty", "expected"), [(0, 0), (.02, 0), (.3, .3), (.5, .5), (.98, 1), (1, 1)])
+def test_the_output_is_on_for_its_share_of_time(duty, expected):
+    pulse, states = Pulse(), []
+    for now in range(0, 9000, 30):
+        states.append(pulse.update(now, duty, 900))
+    assert sum(states) / len(states) == pytest.approx(expected, abs=.04)
+    # Never more than once per cycle.
+    assert sum(new and not old for old, new in zip(states, states[1:])) <= 10
+    assert pulse.update(9000, 0, 900) is False
+
+
+def test_the_share_of_heat_follows_the_water():
+    assert share(None, 21, 60, "floor") == share(20, 21, 60, "floor") == 0 and share(60, 21, 60, "radiator") == share(70, 21, 60, "both") == 1
+    assert .3 < share(40, 21, 60, "radiator") < .5
 
 
 def test_the_weather_ahead_moves_the_outdoor_temperature():

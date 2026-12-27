@@ -46,6 +46,7 @@
 - **Plyn na topení a na vodu:** plynoměr měří jen celek. HEM ho dělí podle toho, jak dlouho a jakým výkonem hořák od posledního pohybu plynoměru topil a ohříval vodu. Je to odhad.
 - **OFF** znamená netopit. HEM dál hlídá mráz: pod 6 °C doma zatopí. Teplou vodu regulace nemění.
 - **Výpadky:** bez teploty doma topí HEM podle počasí, bez venkovní teploty počítá po 6 hodinách s 0 °C. Když 10 minut chybí obojí, přestane topit a upozorní. Čidlo, které se 6 hodin neozvalo, se bere jako chybějící.
+- **PWM výstup:** `binary_sensor.smart_energy_heating_pwm` se v každém cyklu zapne na tak velkou část času, kolik tepla je potřeba, `sensor.smart_energy_heating_demand` je totéž v procentech (100 % odpovídá nejvyšší teplotě vody). Automatizace může podle výstupu spínat relé, ventil nebo přímotop. Když regulace neběží, výstup je vypnutý. Při pádu Home Assistantu ale relé zůstane, jak bylo, proto u topidla měj i vlastní pojistku (termostat nebo časovač v relé).
 - **Vypnutí:** při vypnutí regulace nebo Řízení HEM, zastavení Home Assistantu a chybě HEM zruší svůj povel (pošle 0). Bez termostatu na zdi pak kotel netopí. Při náhlém pádu Home Assistantu HEM povel zrušit nestihne, jeho konec pak záleží na kotli.
 - **Termostat na zdi**, který kotel také řídí, povel HEM přepíše. HEM na to po pár minutách upozorní.
 - Porucha se oznámí při novém kódu. Kód bez označení na displeji (například `--(2964)`) je jen informace a zapíše se do událostí. Výpadek údajů se oznámí po 10 minutách.

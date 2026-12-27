@@ -66,7 +66,19 @@ HEM z venkovní teploty a teploty doma počítá, jak teplou vodu má kotel pos�
 3. Nastav **Teplotu vody při −12 °C venku**. Pro radiátory začni na 50 °C, pro podlahovku na 35 °C. Přesnou hodnotu ti HEM časem navrhne v detailu topení.
 4. Nastav **Nejvyšší teplotu vody**. U podlahovky se řiď tím, co dovolí podlaha.
 5. Podle potřeby přidej další místnosti s vlastním termostatem a okna. V **Průměr s dalšími teploměry** přidej teploměry, ze kterých má HEM počítat teplotu doma. V **Počasí a předpověď** vyber počasí s hodinovou předpovědí; HEM pak topí dopředu podle oteplení a ochlazení. V tabulce **Koeficient podle počasí** nastav, o kolik stupňů topit víc (+) nebo míň (−), když prší, svítí slunce nebo fouká.
-6. Zapni **Řídit topení** a **Řízení HEM**. První den kontroluj teplotu vody i doma.
+6. Ve **Výstupu termostatu** nech **Vodu v kotli**, nebo zvol **Jen PWM výstup**, když má termostat řídit něco jiného než kotel. Kotel pak HEM nechá být a `climate.smart_energy_heating` funguje jako samostatný virtuální termostat. Příklad automatizace pro relé:
+
+   ```yaml
+   triggers:
+     - trigger: state
+       entity_id: binary_sensor.smart_energy_heating_pwm
+       to: ["on", "off"]
+   actions:
+     - action: "switch.turn_{{ trigger.to_state.state }}"
+       target:
+         entity_id: switch.moje_rele
+   ```
+7. Zapni **Řídit topení** a **Řízení HEM**. První den kontroluj teplotu vody i doma.
 
 Podlahovku chraň i mechanicky (termostatický ventil, havarijní termostat). HEM ji nenahrazuje.
 

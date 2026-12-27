@@ -243,6 +243,11 @@ def clean_control(raw, emitter):
         result[key] = _number(raw.get(key, default), 5, 28, "teplota režimu")
     table = _dict(raw.get("sky") or {}, "počasí")
     result["sky"] = {key: _number(table.get(key, default), -2, 2, "koeficient počasí") for key, default in SKIES.items()}
+    # What obeys the thermostat: the water of the boiler, or only the switched output anything in Home Assistant can follow.
+    result["output"] = raw.get("output", "water")
+    if result["output"] not in ("water", "pwm"):
+        raise ValueError("Neplatná volba: výstup termostatu.")
+    result["period"] = _number(raw.get("period", 15), 5, 60, "délka cyklu PWM")
     result["program"] = clean_program(raw.get("program"))
     if result["enabled"] and not (result["room"] and result["outside"]):
         raise ValueError("Nejdřív vyber teplotu doma a venku.")

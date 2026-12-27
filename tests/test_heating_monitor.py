@@ -226,6 +226,33 @@ def test_the_forecast_changes_the_water_ahead(house, coming, warmer):
     assert "weather" not in control(house)
 
 
+def test_the_output_works_without_a_boiler(house):
+    house.settings = {"enabled": True, "source": "none", "control": {
+        "enabled": True, "room": "sensor.room", "outside": "sensor.outside", "output": "pwm", "period": 10}}
+    house.sat = [SimpleNamespace(disabled_by=None, source="user", data={}, options={})]
+    house.set("sensor.room", "20")
+    house.set("sensor.outside", "0")
+    house.start()
+    seen = []
+    for _ in range(80):
+        house.run()
+        seen.append(control(house)["pwm"])
+    found = control(house)
+    assert found["state"] == "heating" and 0 < found["demand"] < 100 and house.sent == []
+    assert sum(seen) / len(seen) == pytest.approx(found["demand"] / 100, abs=.12) and True in seen and False in seen
+    house.controller.active = False
+    house.run()
+    assert control(house)["pwm"] is False and control(house)["demand"] == 0
+
+
+def test_the_output_follows_the_boiler_too_and_can_take_over(house):
+    regulated(house).run(120)
+    assert control(house)["demand"] > 0 and house.sent[-1] > 0
+    house.monitor.settings["control"]["output"] = "pwm"
+    house.run(120)
+    assert house.sent[-1] == 0 and control(house)["setpoint"] is None and control(house)["demand"] > 0
+
+
 def test_the_table_of_the_weather_moves_the_wanted_temperature(house):
     house.set("weather.home", "cloudy")
     house.forecast = []
