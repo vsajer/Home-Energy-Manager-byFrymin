@@ -1,5 +1,11 @@
 # Změny
 
+## Připravuje se
+
+- **Regulace topení** umí sama počítat průměr teploty doma z více teploměrů.
+- **Koeficient počasí:** s vybranou předpovědí HEM topí dopředu. Přidá, když se ochladí nebo fouká, ubere, když se oteplí nebo svítí slunce. V okně kotle je vidět koeficient i důvod.
+- Opraveno: se zapnutým ON a vypnutou automatikou bojleru text pravidel neříkal, že ohřívá spirála.
+
 ## 4.4.1
 
 - Přepínač **Bojler** zmizel z Nastavení systému. Elektrický bojler nebo spirálu zapneš v **Topení a bojler → Sestava**.

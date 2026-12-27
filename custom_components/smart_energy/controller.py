@@ -818,7 +818,8 @@ class EnergyController:
         override = self.entry.options.get("device_rules", {}).get("boiler", {}).get("override")
         temperature = attributes.get("current_temperature")
         return {
-            "ready": (self.active and self.config["has_boiler"] and self.config["control_boiler"]
+            # ON heats even with the automation of the boiler switched off.
+            "ready": (self.active and self.config["has_boiler"] and (self.config["control_boiler"] or override == "on")
                       and mode is not None and override != "off"),
             "heating": mode not in (None, "off") and attributes.get("hvac_action") == "heating",
             "temperature": temperature if isinstance(temperature, (int, float)) else None,

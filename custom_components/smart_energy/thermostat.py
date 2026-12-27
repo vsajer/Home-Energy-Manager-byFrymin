@@ -5,6 +5,7 @@ its request back (0), so nothing HEM asked for is left behind in the boiler.
 """
 
 import asyncio
+from datetime import timedelta
 import logging
 
 from homeassistant.core import callback
@@ -13,7 +14,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .heating import PRESETS, clean_control, clean_thermostat, reading, wanted
-from .heating_control import Regulation
+from .heating_control import Regulation, ahead
 
 _LOGGER = logging.getLogger(__name__)
 SAT = "sat"
@@ -21,6 +22,8 @@ REPEAT_SECONDS = 60  # a boiler forgets a request that is not repeated
 HOLD_SECONDS = 600  # a sensor that drops out is replaced by its last value for this long
 STALE_SECONDS = 6 * 3600
 WINDOW_SECONDS = 60
+FORECAST_SECONDS, FORECAST_LASTS = 1800, 3 * 3600
+WIND = {"km/h": 1, "m/s": 3.6, "mph": 1.609, "kn": 1.852, "ft/s": 1.097}
 MILD = 0  # °C assumed outside once the weather has been unknown for hours
 CLIMATE = f"climate.{DOMAIN}_heating"
 
@@ -56,6 +59,7 @@ class HeatingThermostat:
         self.controller = controller
         self.monitor = monitor
         self.regulation = Regulation()
+        self._forecast, self._forecast_at, self._forecast_asked = [], None, None
         self.published = {"enabled": False}
         self.warnings = []
         self._seen = {}  # the last good reading of each entity and when it was
@@ -135,6 +139,49 @@ class HeatingThermostat:
         at, value = self._seen.get(entity, (None, None))
         return value if at is not None and now - at < seconds else None
 
+    def _home(self, now):
+        """The temperature at home: the main thermometer averaged with the others the user has chosen."""
+        found = [self._held(entity, now, HOLD_SECONDS) for entity in dict.fromkeys([self.control["room"], *self.control["average"]])]
+        found = [value for value in found if value is not None]
+        return round(sum(found) / len(found), 2) if found else None
+
+    def _weather(self, outside, now, emitter):
+        """The outdoor temperature to heat for, with the reasons; None without a forecast."""
+        entity = self.control["weather"]
+        if not entity or outside is None:
+            return None
+        if self._forecast_asked is None or self._forecast_asked[0] != entity or now - self._forecast_asked[1] >= (
+                120 if self._forecast_at is None else FORECAST_SECONDS):
+            if self._forecast_asked is None or self._forecast_asked[0] != entity:
+                self._forecast, self._forecast_at = [], None
+            self._forecast_asked = (entity, now)
+            self.entry.async_create_background_task(self.hass, self._ask_weather(entity), "HEM weather forecast")
+        if self._forecast_at is None or now - self._forecast_at > FORECAST_LASTS:
+            return None
+        moment = dt_util.utcnow()
+        coming = [(temperature, wind, sunny) for at, temperature, wind, sunny in self._forecast if at > moment - timedelta(hours=1)]
+        return ahead(outside, coming, emitter) if coming else None
+
+    async def _ask_weather(self, entity):
+        try:
+            async with asyncio.timeout(20):
+                answer = await self.hass.services.async_call("weather", "get_forecasts", {"entity_id": entity, "type": "hourly"},
+                                                             blocking=True, return_response=True)
+            state = self.hass.states.get(entity)
+            attributes = state.attributes if state is not None else {}
+            unit = attributes.get("temperature_unit") or self.hass.config.units.temperature_unit
+            speed = WIND.get(attributes.get("wind_speed_unit", "km/h"))
+            hours = []
+            for item in answer[entity]["forecast"][:48]:
+                at, temperature, wind = dt_util.parse_datetime(str(item.get("datetime"))), reading(item.get("temperature"), unit, "°C"), item.get("wind_speed")
+                if at is not None and temperature is not None:
+                    hours.append((dt_util.as_utc(at), temperature, wind * speed if speed and isinstance(wind, (int, float)) else None,
+                                  item.get("condition") == "sunny"))
+        except (HomeAssistantError, TimeoutError, ValueError, KeyError, TypeError):
+            return  # the last forecast lasts for a while, then the thermometer alone decides
+        if hours and entity == self.control["weather"]:
+            self._forecast, self._forecast_at = hours, dt_util.utcnow().timestamp()
+
     def _window(self):
         for entity in self.control["windows"]:
             state = self.hass.states.get(entity)
@@ -189,9 +236,15 @@ class HeatingThermostat:
         shown = {"enabled": True, "entity": CLIMATE, "on": stored["on"], "target": aim["target"],
                  "program": {**aim, "enabled": control["program"]["enabled"] and bool(control["program"]["rows"])}, "presets": {key: control[key] for key in PRESETS},
                  "max_flow": control["max_flow"], "design": control["design"]}
-        room = self._held(control["room"], now, HOLD_SECONDS)
+        room = self._home(now)
         outside = self._held(control["outside"], now, STALE_SECONDS)
+        weather = self._weather(outside, now, self.monitor.settings["emitter"])
         shown.update(room=room, outside=outside)
+        if weather:
+            cold = aim["target"] - outside
+            shown["weather"] = {**{key: round(value, 1) for key, value in weather.items()},
+                                # How much more or less heat than the thermometer alone would ask for.
+                                "factor": round(max(0, aim["target"] - weather["outside"]) / cold, 2) if cold >= 2 else None}
         reason, withdraw = self._blocked(values)
         waiting = now - self._started < HOLD_SECONDS
         if reason is None and (room is None or outside is None) and waiting and self._sent is None:
@@ -222,7 +275,7 @@ class HeatingThermostat:
         sun = self.hass.states.get("sun.sun")
         settings = self.monitor.settings
         answer = self.regulation.step(
-            now, control, settings["source"], settings["emitter"], rooms, MILD if outside is None else outside,
+            now, control, settings["source"], settings["emitter"], rooms, MILD if outside is None else weather["outside"] if weather else outside,
             values["supply"], values["burner"], water, allowed=stored["on"] and window is None,
             day=dt_util.now().date().isoformat(), dark=sun is not None and sun.state == "below_horizon")
         self._trouble("too_hot", answer["state"] == "too_hot", "Voda v topení je teplejší, než smí být. HEM topení na 10 minut zastavil.")

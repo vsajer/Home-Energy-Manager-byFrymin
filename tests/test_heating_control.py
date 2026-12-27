@@ -2,7 +2,7 @@
 
 import pytest
 
-from hem.heating_control import Advice, Cycling, Regulation, Room, curve, implied_design
+from hem.heating_control import ahead, Advice, Cycling, Regulation, Room, curve, implied_design
 
 SETTINGS = {"design": 50, "max_flow": 65}
 
@@ -173,3 +173,12 @@ def test_what_was_learned_survives_a_restart():
     house.regulation = Regulation(house.regulation.snapshot())
     house.run(12)
     assert 20.7 < min(house.rooms) and max(house.rooms) < 21.3
+
+
+def test_the_weather_ahead_moves_the_outdoor_temperature():
+    calm = [(5, 5, False)] * 8
+    assert ahead(5, calm, "radiator") == {"outside": 5, "trend": 0, "wind": 0, "sun": 0} and ahead(5, [], "floor")["outside"] == 5
+    assert ahead(5, [(5, 5, True)] * 8, "both")["outside"] == 8 and ahead(5, [(5, 90, False)] * 8, "both")["outside"] == 2
+    # The floor sees a cold front that radiators do not have to mind yet.
+    front = [(5, None, False)] * 3 + [(-5, None, False)] * 3
+    assert ahead(5, front, "radiator")["trend"] == 0 and ahead(5, front, "floor")["trend"] == -2.5

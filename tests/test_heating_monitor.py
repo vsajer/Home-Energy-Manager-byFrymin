@@ -69,7 +69,9 @@ class House:
         hass.config_entries.async_entries = lambda domain: self.sat if domain == "sat" else []
         self.sent = []
 
-        async def call(_domain, _service, data, blocking):
+        async def call(domain, _service, data, blocking, return_response=False):
+            if domain == "weather":
+                return {data["entity_id"]: {"forecast": self.forecast}}
             self.sent.append(data["value"])
             if self.refuse:
                 raise ValueError("no")
@@ -195,6 +197,34 @@ def regulated(house, **control):
 
 def control(house):
     return house.published["control"]
+
+
+def test_the_home_is_the_average_of_the_chosen_thermometers(house):
+    for entity, value in (("sensor.kitchen", "22"), ("sensor.hall", "unavailable")):
+        house.set(entity, value)
+    regulated(house, average=["sensor.kitchen", "sensor.hall"]).run(120)
+    assert control(house)["room"] == 21
+
+
+@pytest.mark.parametrize(("coming", "wind", "warmer"), [(-6, 40, False), (6, 0, True)])
+def test_the_forecast_changes_the_water_ahead(house, coming, wind, warmer):
+    house.module.dt_util.parse_datetime, house.module.dt_util.as_utc = datetime.fromisoformat, lambda value: value
+    house.set("weather.home", "cloudy")
+    house.forecast = []
+    regulated(house, weather="weather.home").run(60)
+    assert "weather" not in control(house)
+    plain = control(house)["curve"]
+    house.forecast = [{"datetime": (house.now + timedelta(hours=hour)).isoformat(), "temperature": coming, "wind_speed": wind,
+                       "condition": "cloudy"} for hour in range(6)]
+    # Asked again soon, as long as there is none.
+    house.run(180)
+    found = control(house)
+    assert (found["curve"] < plain) is warmer and (found["weather"]["factor"] < 1) is warmer
+    # An old forecast is not used any more.
+    house.forecast = []
+    house.set("sensor.outside", "0")
+    house.run(4 * 3600, 600)
+    assert "weather" not in control(house)
 
 
 def test_nothing_is_written_until_the_thermostat_is_on(house):

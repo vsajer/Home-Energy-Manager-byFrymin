@@ -224,12 +224,12 @@ def clean_control(raw, emitter):
     result = {"enabled": raw.get("enabled", False)}
     if type(result["enabled"]) is not bool:
         raise ValueError("Neplatná volba: regulace.")
-    for key, domains in (("room", ("sensor", "climate")), ("outside", ("sensor", "weather"))):
+    for key, domains in (("room", ("sensor", "climate")), ("outside", ("sensor", "weather")), ("weather", ("weather",))):
         result[key] = _entity(raw[key], domains) if raw.get(key) else ""
-    for key, domains in (("rooms", ("climate",)), ("windows", ("binary_sensor",))):
+    for key, domains in (("average", ("sensor", "climate")), ("rooms", ("climate",)), ("windows", ("binary_sensor",))):
         rows = raw.get(key, [])
         if not isinstance(rows, list) or len(rows) > 20:
-            raise ValueError("Neplatný seznam: místnosti nebo okna.")
+            raise ValueError("Neplatný seznam: teploměry, místnosti nebo okna.")
         result[key] = list(dict.fromkeys(_entity(item, domains) for item in rows))
     # Too warm water would harm a floor, so its limits are lower.
     result["design"] = min(_number(raw.get("design", 35 if floor else 50), 25, 80, "teplota vody při mrazu"), 45 if floor else 80)

@@ -588,9 +588,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             ${field("NOC (°C)", '<input type="number" min="5" max="28" step="0.5" data-control="sleep">')}
             ${field("PRYČ (°C)", '<input type="number" min="5" max="28" step="0.5" data-control="away">')}
           </div>
+          <div class="heat-choice"><span>Průměr s dalšími teploměry</span><div class="heat-average"></div></div>
           <div class="heat-choice"><span>Další místnosti</span><div class="heat-rooms"></div></div>
           <div class="heat-choice"><span>Okna</span><div class="heat-windows"></div></div>
-          <p class="hint">Další místnosti jsou termostaty s vlastním cílem; kotel topí, když teplo potřebuje aspoň jedna. Otevřené okno topení po minutě zastaví.</p>
+          <p class="hint">Další místnosti jsou termostaty s vlastním cílem; kotel topí, když teplo potřebuje aspoň jedna. Průměr počítá HEM z Teploty doma a přidaných teploměrů; nedostupný vynechá. S předpovědí HEM topí dopředu: víc, když se ochladí nebo fouká, míň, když se oteplí nebo svítí slunce. Otevřené okno topení po minutě zastaví.</p>
           ${field("Řídit topení", '<input type="checkbox" data-control="enabled">')}
         </details>
         <details class="fold heat-meter"><summary>Plynoměr</summary>
@@ -835,8 +836,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const degrees = (state) => ["°C", "°F"].includes(state.attributes.unit_of_measurement);
     const of = (domain) => (state) => state.entity_id.startsWith(domain + ".") && state.entity_id !== "climate.smart_energy_heating";
     if (!this.find(".heat-control-fields").contains(typing)) {
-      this.find(".heat-control-fields").replaceChildren(...[["room", "Teplota doma", "climate"], ["outside", "Teplota venku nebo počasí", "weather"]].map(([key, label, domain]) =>
-        this.entityRow({ label, id:control[key], fits:(state) => of(domain)(state) || of("sensor")(state) && degrees(state), clear:control[key] && "Bez entity",
+      this.find(".heat-control-fields").replaceChildren(...[["room", "Teplota doma", "climate"], ["outside", "Teplota venku nebo počasí", "weather"], ["weather", "Předpověď pro koeficient počasí", "weather"]].map(([key, label, domain]) =>
+        this.entityRow({ label, id:control[key], fits:(state) => of(domain)(state) || key !== "weather" && of("sensor")(state) && degrees(state), clear:control[key] && "Bez entity",
           choose:(entity) => this.save((settings) => { settings.control[key] = entity ?? ""; }) })));
     }
     const gone = (state) => ["unavailable", "unknown"].includes(state.state);
@@ -844,14 +845,17 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const roomy = (state) => of("climate")(state) && state.entity_id !== this.state.coil && state.entity_id !== control.room
       && (gone(state) || known(state.attributes.current_temperature));
     const opening = (state) => of("binary_sensor")(state) && ["window", "door", "opening", "garage_door"].includes(state.attributes.device_class);
-    for (const [key, fits, box, words] of [["rooms", roomy, ".heat-rooms", ["Přidat místnost…", "Žádný další termostat"]],
+    const measures = (state) => state.entity_id !== control.room && (roomy(state)
+      // Water, flue gas and the freezer are no rooms.
+      || of("sensor")(state) && degrees(state) && (gone(state) || state.attributes.unit_of_measurement === "°F" || Number(state.state) > 5 && Number(state.state) < 35));
+    for (const [key, fits, box, words] of [["average", measures, ".heat-average", ["Přidat teploměr…", "Žádný další teploměr"]], ["rooms", roomy, ".heat-rooms", ["Přidat místnost…", "Žádný další termostat"]],
       ["windows", opening, ".heat-windows", ["Přidat okno…", "Žádný další kontakt"]]]) {
       const left = states.filter((state) => fits(state) && !control[key].includes(state.entity_id))
         .map((state) => [name(state.entity_id), state]).sort(([a], [b]) => a.localeCompare(b, "cs"));
       const twice = (text) => left.filter(([other]) => other === text).length > 1;
       const add = make("select", { ariaLabel:words[0].replace("…", ""), disabled:!left.length }, new Option(words[left.length ? 0 : 1], ""),
         ...left.map(([text, state]) => new Option(text + (twice(text) ? ` (${state.entity_id.split(".")[1]})` : "")
-          + (gone(state) ? " · nedostupné" : key === "rooms" ? ` · ${number(state.attributes.current_temperature)} °C` : ""), state.entity_id)));
+          + (gone(state) ? " · nedostupné" : key === "windows" ? "" : ` · ${number(Number(state.attributes.current_temperature ?? state.state))} °C`), state.entity_id)));
       add.dataset.list = key;
       // An open list must not be replaced under the hand.
       if (this.find(box).contains(typing) && typing.matches("select")) continue;
@@ -1213,7 +1217,8 @@ class SmartEnergyHeatingDetail extends ChartPart {
       return mark;
     }));
     const signed = (value) => Math.abs(value) < .05 ? "0 °C" : (value > 0 ? "+" : "") + number(value) + " °C";
-    const rows = [["Podle počasí", control.curve, (value) => number(value) + " °C"], ["Doma proti cíli", control.p, signed], ["Naučená oprava", control.i, signed],
+    const sky = control.weather, why = sky ? [["předpověď", sky.trend], ["vítr", sky.wind], ["slunce", sky.sun]].filter(([, value]) => Math.abs(value) >= .1).map(([name, value]) => `${name} ${signed(value)}`).join(", ") : "";
+    const rows = [["Koeficient počasí", sky?.factor, (value) => "× " + number(value, 2) + (why ? ` (${why})` : "")], ["Podle počasí", control.curve, (value) => number(value) + " °C"], ["Doma proti cíli", control.p, signed], ["Naučená oprava", control.i, signed],
       ["Tlumení", control.d, signed], ["Potřebná voda", control.request, (value) => number(value) + " °C"], ["Povel kotli", control.setpoint, (value) => value ? number(value) + " °C" : "netopit"],
       ["Podíl zátopu", control.duty, (value) => value + " %"]].filter(([, value]) => known(value));
     this.find(".heat-terms").replaceChildren(...rows.map(([name, value, text]) => make("div", {}, make("dt", { textContent:name }), make("dd", { textContent:text(value) }))));

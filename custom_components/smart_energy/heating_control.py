@@ -33,6 +33,21 @@ def curve(design, target, outside, emitter):
     return target + (design - INSIDE) * share ** (1 / EXPONENT[emitter])
 
 
+def ahead(outside, hours, emitter):
+    """What the house will feel: the outdoor temperature moved by the coming hours, the wind and the sun.
+
+    hours: [(temperature, wind in km/h or None, sunny)], the present one first. A floor answers slowly, so it looks further.
+    """
+    hours = hours[:{"radiator": 3, "both": 4, "floor": 6}[emitter]]
+    if not hours:
+        return {"outside": outside, "trend": 0, "wind": 0, "sun": 0}
+    blowing = [wind for _, wind, _ in hours if wind is not None]
+    trend = _clamp((sum(temperature for temperature, _, _ in hours) / len(hours) - outside) / 2, -4, 4)
+    wind = -_clamp((sum(blowing) / len(blowing) - 15) * .1, 0, 3) if blowing else 0
+    sun = 3 * sum(bool(sunny) for _, _, sunny in hours) / len(hours)
+    return {"outside": outside + trend + wind + sun, "trend": trend, "wind": wind, "sun": sun}
+
+
 def implied_design(water, target, outside, emitter):
     """The curve setting that would have given this water by itself; None in weather too mild to tell."""
     share = max(0, target - outside) / (INSIDE - OUTSIDE_LOW)
