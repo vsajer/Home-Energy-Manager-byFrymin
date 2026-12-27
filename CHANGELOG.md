@@ -1,5 +1,19 @@
 # Změny
 
+## 3.2.0
+
+**Nové**
+- Cílové nabití auta je jedna hodnota s limitem ve voze: změna v autě se propíše do HEM a změna v HEM do auta, v krocích, které auto umí (platí pro limit jako entitu `number`). Po aktualizaci HEM převezme hodnotu z auta.
+- Když při předehřevu nestačí slunce, HEM se zapnutým automatickým přepínáním ATS přepne dům na síť a po skončení ho vrátí na měnič. Nepřepne přes proudový limit sítě ani dům nastavený ručně.
+
+**Změněno**
+- Předehřev bere ze sítě v kterémkoli tarifu, ne jen v nízkém.
+- Příjemci oznámení se přidávají tlačítkem „+“ a vypsaní jsou jen vybraní.
+
+**Opraveno**
+- Když je přepínač ATS nedostupný a výstup měniče má pod 10 V (vybitá baterie), HEM bere dům jako na síti a kvůli neznámému zdroji už nabíjení neblokuje.
+- Automatický předehřev se spustí i s uspaným wallboxem.
+
 ## 3.1.1
 
 **Opraveno**

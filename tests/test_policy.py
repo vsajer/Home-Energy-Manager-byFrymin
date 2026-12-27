@@ -2,7 +2,16 @@ from dataclasses import replace
 
 from hem.const import CONTROL_DEFAULTS
 from hem.departure import plan_departure
-from hem.policy import battery_eta, grid_charge, EVInput, EVPlan, plan_ev, plan_solar
+from hem.policy import battery_eta, grid_charge, EVInput, EVPlan, plan_ev, plan_solar, resting_source
+
+
+def test_silent_changeover_rests_on_the_grid_only_with_a_dead_output():
+    assert resting_source(1.5, 300) is False
+    # A live output, a missing reading or a long forgotten one say nothing.
+    assert resting_source(231.0, 5) is None
+    assert resting_source(None, 5) is None
+    assert resting_source(1.5, 3600) is None
+
 
 CONFIG = dict(CONTROL_DEFAULTS)
 
@@ -78,13 +87,15 @@ def test_departure_ends_when_window_expires():
     assert finishing is True and plan.amps == 0
 
 
-def test_departure_from_grid_needs_low_tariff():
+def test_departure_from_grid_takes_any_tariff():
     window = {"until": 1000, "solar": False}
-    data = make_input(source_solar=False, tariff=False)
-    plan, finishing = plan_departure(data, EVPlan("night", "x", False, 6), CONFIG, window, 10, 16)
-    assert finishing is False and plan.amps == 0
-    plan, _ = plan_departure(replace(data, tariff=True), EVPlan("night", "x", False, 6), CONFIG, window, 10, 16)
-    assert plan.amps == 16
+    for tariff in (True, False, None):
+        data = make_input(source_solar=False, tariff=tariff)
+        plan, finishing = plan_departure(data, EVPlan("night", "x", False, 6), CONFIG, window, 10, 16)
+        assert finishing is False and plan.amps == 16
+    # The current the grid can spare still decides.
+    plan, _ = plan_departure(data, EVPlan("night", "x", False, 6), CONFIG, window, 10, 0)
+    assert plan.amps == 0
 
 
 def test_departure_solar_is_limited_by_preheat_maximum():

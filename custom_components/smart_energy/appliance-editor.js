@@ -361,20 +361,43 @@ function switchRow(label, on, change, className) {
   return row;
 }
 
-// One switch for every output; the choice is kept as comma separated names.
+// Only the chosen outputs are listed, each with a cross; the plus below adds another.
+// The choice is kept as comma separated names.
 export function phonePicker(all, value, change) {
-  const box = document.createElement("span");
-  box.className = "phone-picker";
+  const box = create("span", { className: "phone-picker" });
   const chosen = new Set(phoneList(value));
-  for (const service of [...new Set([...all, ...chosen])].sort()) {
-    box.append(switchRow(phoneName(service), chosen.has(service), (on) => {
-      if (on) chosen.add(service);
-      else chosen.delete(service);
-      change([...chosen].sort().join(","));
-      // The settings are saved on a change event, which a button does not send by itself.
-      box.dispatchEvent(new Event("change", { bubbles: true }));
-    }, "phone-row"));
-  }
+  const byName = (a, b) => phoneName(a).localeCompare(phoneName(b), "cs");
+  const tell = () => {
+    draw();
+    change([...chosen].sort().join(","));
+  };
+  const draw = () => {
+    const rows = [...chosen].sort(byName).map((service) => {
+      const row = create("span", { className: "phone-row" });
+      const remove = create("button", { type: "button", className: "phone-remove", textContent: "✕" });
+      remove.setAttribute("aria-label", "Odebrat " + phoneName(service));
+      remove.addEventListener("click", () => {
+        chosen.delete(service);
+        tell();
+        // The settings are saved on a change event, which a button does not send by itself.
+        box.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      row.append(create("span", { textContent: phoneName(service) }), remove);
+      return row;
+    });
+    const left = all.filter((service) => !chosen.has(service)).sort(byName);
+    const add = create("select", { className: "phone-add" });
+    add.setAttribute("aria-label", "Přidat příjemce");
+    add.append(create("option", { value: "", textContent: "＋ Přidat příjemce" }),
+      ...left.map((service) => create("option", { value: service, textContent: phoneName(service) })));
+    add.addEventListener("change", () => {
+      if (!add.value) return;
+      chosen.add(add.value);
+      tell();
+    });
+    box.replaceChildren(...rows, ...(left.length ? [add] : []));
+  };
+  draw();
   return box;
 }
 
@@ -840,7 +863,7 @@ export class SentenceEditor {
         this.draw();
       }));
       if (!rule.to && preferred) {
-        line.append(create("span", { className: "hint", textContent: "Nic nezapnuto = výchozí: " + phoneNames(preferred) }));
+        line.append(create("span", { className: "hint", textContent: "Nic nevybráno = výchozí: " + phoneNames(preferred) }));
       }
       if (!rule.to && !preferred) {
         line.append(create("span", { className: "hint", textContent: all.length

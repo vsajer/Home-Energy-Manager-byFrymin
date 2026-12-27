@@ -24,7 +24,7 @@ V sekci **Tarif HDO** přiřaď signál nízkého tarifu. S rozvrhem (senzor s a
 Nabíjení má tři pevná pravidla **SOLAR**, **NT** a **ON**. SOLAR a NT mohou běžet zároveň, **OFF** nabíjení vypne. Přiřaď wallbox, vozidlo a případně předehřev.
 
 - **Dojezd auta:** s ním karta ukáže kilometry a rychlost nabíjení v km/h (odhad z výkonu).
-- **Nabíjet do:** cíl jde měnit přímo na kartě. Platí nižší z něj a limitu nastaveného v autě.
+- **Nabíjet do:** cíl jde měnit přímo na kartě. Je-li **Max. nabití nastavené v autě** entita `number`, jde o jednu hodnotu: změna v autě se propíše do HEM a změna v HEM do auta, v krocích, které auto umí (třeba 50–100 % po 10). Limit jen ke čtení (`sensor`) HEM nepřepisuje a platí nižší z obou.
 - **Klimatizace:** přiřadíš-li jako předehřev entitu `climate`, na kartě ji zapneš a nastavíš teplotu.
 - **Kapacita baterie:** zadej ji ručně, nebo zapni „Kapacitu brát z měření nabíjení“. Účinnost nabíjení udává, kolik energie ze zásuvky skončí v baterii.
 

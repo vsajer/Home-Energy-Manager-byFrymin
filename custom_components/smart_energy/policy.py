@@ -11,6 +11,24 @@ NIGHT_TARIFF_DELAY = 600
 SOURCE_IDLE_SECONDS = 10
 SOURCE_SETTLE_SECONDS = 20
 CHARGING_EFFICIENCY = 0.95
+# An inverter output below this feeds nothing. A dead output reports rarely, so its reading may be older.
+DEAD_OUTPUT_V = 10
+DEAD_OUTPUT_MAX_AGE_S = 900
+
+
+def snap_limit(value, current, low, high, step):
+    """A charge limit the car takes, rounded the way the change from its current one went."""
+    steps = (value - low) / step
+    return int(min(high, max(low, low + (ceil(steps) if value > current else floor(steps)) * step)))
+
+
+def resting_source(output_v, age_s):
+    """Where the house is while its changeover says nothing: False for the grid, None if unknown.
+
+    A changeover powered from the inverter output goes silent with it and falls back to the grid.
+    """
+    dead = output_v is not None and output_v < DEAD_OUTPUT_V and age_s <= DEAD_OUTPUT_MAX_AGE_S
+    return False if dead else None
 
 
 @dataclass(frozen=True)

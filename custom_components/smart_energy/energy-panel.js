@@ -1,8 +1,8 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=3.1.1";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings } from "./appliance-editor.js?v=3.2.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=3.1.1";
-import "./prices.js?v=3.1.1";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=3.2.0";
+import "./prices.js?v=3.2.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -135,8 +135,14 @@ const layout = `
     .backup-buttons button { padding:8px 14px; color:inherit; font:inherit; cursor:pointer; border:1px solid var(--energy-line);
       border-radius:8px; background:var(--energy-surface); }
     .phone-picker { display:grid; gap:6px; width:min(100%, 300px); }
-    .phone-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-    .phone-row > span { overflow-wrap:anywhere; }
+    .phone-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:2px 4px 2px 12px;
+      border:1px solid var(--energy-line); border-radius:9px; }
+    .phone-row > span { min-width:0; overflow-wrap:anywhere; }
+    .phone-picker button.phone-remove { flex:none; min-width:36px; min-height:36px; padding:0; border:0; background:none;
+      color:var(--secondary-text-color); cursor:pointer; }
+    .phone-picker button.phone-remove:hover { color:var(--primary-text-color); }
+    .phone-picker select.phone-add { justify-self:start; width:auto; min-width:0; max-width:100%; min-height:36px; padding:6px 12px;
+      border:1px solid var(--energy-accent); border-radius:18px; cursor:pointer; }
     /* The day stands above its switch, so seven of them cannot be mistaken for each other. */
     .day-row { display:flex; flex-direction:column; align-items:center; gap:2px; }
     .device-rules.absent { display:none; }
@@ -460,7 +466,7 @@ const layout = `
         </form>
         <div class="device-controls">
           <h3>Příprava vozidla před jízdou</h3>
-          <p class="hint">Wallbox časově povolí odběr při 6 A z FVE nebo ze sítě v nízkém tarifu. Klimatizaci spouští auto.</p>
+          <p class="hint">Wallbox časově povolí odběr při 6 A z FVE nebo ze sítě v kterémkoli tarifu. Bez dostatku slunce HEM na tu dobu přepne dům na síť. Klimatizaci spouští auto.</p>
           <div class="buttons">
             <label class="form-row"><span>Doba povolení</span> <select class="departure-minutes">
               <option value="10">10 min</option><option value="20" selected>20 min</option><option value="30">30 min</option>
@@ -896,7 +902,7 @@ const settingGroups = [
     ev_manual_max_a: "ON · max. proud (A)", ev_manual_step_s: "ON · prodleva pro +1 A (s)",
   }, "wallbox"],
   ["Vozidlo", {
-    vehicle_target_soc: "Cílový stav nabití (%), platí nižší z něj a limitu v autě",
+    vehicle_target_soc: "Cílový stav nabití (%), stejný jako limit v autě (limit jen ke čtení ho omezuje shora)",
     vehicle_battery_capacity_kwh: "Využitelná kapacita baterie auta (kWh, 0 = bez odhadu)",
     vehicle_capacity_auto: "Kapacitu brát z měření nabíjení",
     vehicle_charging_efficiency: "Účinnost nabíjení (%), zbytek jsou ztráty",

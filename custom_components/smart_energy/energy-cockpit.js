@@ -1,4 +1,4 @@
-import { describeRule } from "./appliance-editor.js?v=3.1.1";
+import { describeRule } from "./appliance-editor.js?v=3.2.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -1218,7 +1218,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=3.1.1" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=3.2.0" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -1336,9 +1336,10 @@ class SmartEnergyVehicle extends HTMLElement {
     const capacity = data.vehicle_battery_capacity_kwh;
     const efficiency = (data.vehicle_charging_efficiency ?? 90) / 100;
     this.target = target;
+    const [lowest, highest] = data.vehicle_target_range ?? [5, data.vehicle_car_limit ?? 100];
     for (const button of root.querySelectorAll("[data-target]")) {
       const step = Number(button.dataset.target);
-      button.disabled = target === null || (step > 0 ? target >= (data.vehicle_car_limit ?? 100) : target <= 5);
+      button.disabled = target === null || (step > 0 ? target >= highest : target <= lowest);
       button.title = step > 0 && data.vehicle_car_limit != null && target >= data.vehicle_car_limit ? "Výš nedovolí limit v autě" : "";
     }
     const battery = root.querySelector(".battery-track");
@@ -1711,7 +1712,7 @@ class SmartEnergyCard extends HTMLElement {
     holder.style.cssText = "position:fixed; width:0; height:0; overflow:hidden";
     this.detail = holder;
     try {
-      await import("./energy-panel.js?v=3.1.1");
+      await import("./energy-panel.js?v=3.2.0");
       const panel = document.createElement("smart-energy-panel");
       panel.route = { path: "/" };
       panel.narrow = window.matchMedia("(max-width: 870px)").matches;

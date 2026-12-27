@@ -38,7 +38,7 @@ from .wallbox_notifications import WallboxNotifications
 from .policy import (
     EVInput, EVPlan, GRID_VOLTAGE_V, IDLE_STATUSES, KNOWN_STATUSES, MIN_A, NIGHT_TARIFF_DELAY,
     NO_BATTERY_RULES, SOURCE_IDLE_SECONDS, SOURCE_SETTLE_SECONDS, battery_empty, battery_eta, grid_charge, plan_ev,
-    plan_solar,
+    plan_solar, resting_source, snap_limit,
 )
 
 RAMP_DELAYS = {"solar": "ev_solar_step_s", "night": "ev_night_step_s",
@@ -56,6 +56,8 @@ BATTERY_GRID_A_UNKNOWN = 8
 # A charge stopped for lack of room on the grid waits this long before the next try.
 BATTERY_HOLD_S = 600
 BOILER_GRID_HOLD_S = 600  # the changeover stays put between two heating cycles
+PREHEAT_GRID_DELAY_S = 60  # a passing cloud does not move the house for a preheat
+CAR_LIMIT_ACK_SECONDS = 900  # a car that never takes a sent charge limit keeps its own
 
 class EnergyController:
     def __init__(self, hass, entry, audit, statistics=None, history=None, costs=None):
@@ -131,6 +133,9 @@ class EnergyController:
         self._thermal_recovery_since = None
         self._preheat_climate_on = None
         self._auto_preheat_reason = ""
+        self._preheat_short_since = None
+        self._limit_seen = None  # charge limit entity, its value and ours when last compared
+        self._limit_sent = None
         self._charge_samples = deque()
         self.battery_eta_min = None
         self.battery_empty_min = None
@@ -179,7 +184,16 @@ class EnergyController:
         key = "ats_feedback" if self.entities["ats_feedback"] else "source"
         state = self._flag(key)
         expected = "ats_feedback_on_is_solar" if key == "ats_feedback" else "ats_on_is_solar"
-        return None if state is None else state == self.config[expected]
+        return self._resting_source() if state is None else state == self.config[expected]
+
+    def _resting_source(self):
+        """The changeover is silent: a dead inverter output still tells that the house is on the grid."""
+        state = self._state("eps_voltage")
+        volts = quantity_value(state, "voltage")
+        if volts is None:
+            return None
+        reported = getattr(state, "last_reported", state.last_updated)
+        return resting_source(volts, (dt_util.utcnow() - reported).total_seconds())
 
     def source_ready(self):
         return (self.source_solar() is not None
@@ -375,12 +389,8 @@ class EnergyController:
             if not self.wallbox_source_ready():
                 raise ValueError("Počkej na ustálenou a dostupnou polohu zdroje.")
             solar = self.wallbox_source_solar()
-            if solar is False and start is None:
-                tariff = self._flag("tariff")
-                if tariff is not True:
-                    raise ValueError("Stav tarifu není potvrzený." if tariff is None else "Příprava ze sítě vyžaduje nízký tarif.")
-                if not self.grid_capacity(MIN_A, False):
-                    raise ValueError("Síť nemá potvrzenou proudovou rezervu pro 6 A.")
+            if solar is False and start is None and not self.grid_capacity(MIN_A, False):
+                raise ValueError("Síť nemá potvrzenou proudovou rezervu pro 6 A.")
             if self._supported_current(MIN_A) != MIN_A or self._numeric("current") is None:
                 raise ValueError("Wallbox musí podporovat nastavení 6 A.")
             now = dt_util.utcnow().timestamp()
@@ -408,7 +418,8 @@ class EnergyController:
         if not (starting and self.active and self.config["control_ev"]
                 and self.config["ev_auto_preheat"] and not self.departure):
             return
-        if data.connected is not True or data.status not in {"waiting", "paused"} or data.session is not False:
+        # A charger at rest may call itself asleep; a car plugged into it can be prepared all the same.
+        if data.connected is not True or data.status not in IDLE_STATUSES or data.session is not False:
             self._auto_preheat_reason = "Automatický předehřev se nespustil. Vyžaduje připojené auto a volný wallbox."
             return
         try:
@@ -416,12 +427,46 @@ class EnergyController:
         except ValueError as err:
             self._auto_preheat_reason = str(err)
 
+    def _preheat_grid_fits(self):
+        """The house and 6 A for the car stay under the grid limit once both stand on the grid."""
+        if self._house_w is None:
+            return False
+        if not (self.config["grid_estimate"] and self.config["phases"] == 1):
+            return self.grid_capacity(self._house_w / GRID_VOLTAGE_V + MIN_A, False)
+        inverter_a = self._measurement("grid_current", "current") if self.entities["grid_current"] else None
+        house_a = (self._house_w + self.config["grid_reserve_w"]) / GRID_VOLTAGE_V
+        return (inverter_a or 0) + house_a + MIN_A <= self.config["grid_limit_a"]
+
+    def _preheat_on_grid(self, data, window, plan):
+        """Without enough sun a trip is prepared from the grid: the whole house moves there for the window."""
+        moving = window.get("to_grid")
+        if moving and not self.wallbox_source_ready():
+            return window, EVPlan("departure", "Čekám na ustálení zdroje po přepnutí", amps=0)
+        short = (window["solar"] and not plan.amps and data.source_solar is True
+                 and not self.entities["wallbox_source"] and self._can_switch_wallbox_source()
+                 and self.source_ready() and self._preheat_grid_fits())
+        if not short:
+            self._preheat_short_since = None
+            if moving and window["solar"]:
+                window = {key: value for key, value in window.items() if key != "to_grid"}
+                self.save_departure(window)
+            return window, plan
+        self._preheat_short_since = self._preheat_short_since or monotonic()
+        if not moving:
+            if monotonic() - self._preheat_short_since < PREHEAT_GRID_DELAY_S:
+                return window, plan
+            window = {**window, "to_grid": True}
+            self.save_departure(window)
+        return window, EVPlan("departure", "Přepínám dům na síť kvůli předehřevu", False, 0)
+
     def _can_switch_wallbox_source(self):
         """HEM may move the charger, or the whole house with it, between the inverter and the grid."""
         if self.entities["wallbox_source"]:
             return self.config["control_wallbox_source"]
         return bool(not self.entry.options.get("ats_override") and self.config["control_source"]
-                    and self.config["ats_switching_verified"] and self.position_trusted())
+                    and self.config["ats_switching_verified"] and self.position_trusted()
+                    # A silent changeover is not sent commands.
+                    and self._flag("source") is not None)
 
     def _ats_target(self):
         """True to hold the house on the inverter, False on the grid, None when the rules decide."""
@@ -1259,6 +1304,7 @@ class EnergyController:
 
     async def _evaluate(self):
         outlet_generation = self._outlet_generation
+        self._sync_car_limit()
         battery_soc = self._measurement("soc", "percent", fresh=True)
         data = EVInput(
             solar=self.ev_mode("solar") if self.config["control_ev"] else False,
@@ -1343,6 +1389,14 @@ class EnergyController:
                 self.save_departure(None)
                 self.audit.record("automatic", "departure_skipped", self.entities["session"])
                 window = None
+        # A house moved for the trip is prepared from the grid from then on.
+        if window and window.get("to_grid") and data.source_solar is False:
+            if window["solar"]:
+                window = {**window, "solar": False}
+                self.save_departure(window)
+            elif self.wallbox_source_ready():
+                window = {key: value for key, value in window.items() if key != "to_grid"}
+                self.save_departure(window)
         # Preparing the car for a trip goes ahead of the one-time plan.
         hold = None if window else self._charge_hold(now, data)
         if hold:
@@ -1434,7 +1488,9 @@ class EnergyController:
             target = window["session"]
             owns_session = window.get("owns_session", window["started"])
             climate_stopped = window.get("automatic") and self._preheat_climate_on is False
-            if target != self.entities["session"] or not self.wallbox_source_ready() or climate_stopped:
+            # A source HEM is just changing for the trip may be unconfirmed for a moment.
+            unsure = not self.wallbox_source_ready() and not window.get("to_grid")
+            if target != self.entities["session"] or unsure or climate_stopped:
                 finishing = True
             if not owns_session and (data.session is True or data.status == "charging"):
                 finishing = True
@@ -1453,6 +1509,7 @@ class EnergyController:
                 plan = EVPlan("departure", "Ukončuji povolení odběru před jízdou.", amps=0)
                 action, reason = None, plan.reason
             else:
+                window, plan = self._preheat_on_grid(data, window, plan)
                 action, reason = None, plan.reason
         else:
             plan = self._night_grid_plan(plan, data)
@@ -1519,6 +1576,7 @@ class EnergyController:
             # A house without its charger in the way is switched straight.
             if (ats is not None and not action and (self.entities["wallbox_source"] or not self.entities["session"])
                     and self.source_solar() not in (None, ats) and self.source_ready()
+                    and self._flag("source") is not None
                     and self.config["ats_switching_verified"] and self.position_trusted()
                     and monotonic() >= self._source_pending_until):
                 action = ("source", "turn_on" if ats == self.config["ats_on_is_solar"] else "turn_off", {})
@@ -1651,7 +1709,9 @@ class EnergyController:
             "inverter_temperature_c": temp,
             "wallbox_thermal_reason": thermal_reason if data.source_solar is True else "",
             "vehicle_target_soc": self.target_soc(),
-            "vehicle_car_limit": self._car_limit(),
+            # A limit HEM writes is the target itself; only a read only one caps the buttons.
+            "vehicle_car_limit": None if self._car_limit_writable() else self._car_limit(),
+            "vehicle_target_range": self._car_limit_range(),
             "vehicle_updated": self._vehicle_updated(),
             "vehicle_range_km": self._measurement("ev_range", "distance"),
             "vehicle_charging_efficiency": self.config["vehicle_charging_efficiency"],
@@ -1764,10 +1824,54 @@ class EnergyController:
         )
 
     def target_soc(self):
-        """The limit set in the car wins over the one entered in the panel."""
-        """The lower of HEM's own target and the limit set in the car."""
+        """One value with a car limit HEM can write; a limit that can only be read caps HEM's own."""
         own, car = self.config["vehicle_target_soc"], self._car_limit()
-        return own if car is None else min(own, car)
+        return own if car is None or self._car_limit_writable() else min(own, car)
+
+    def _car_limit_writable(self):
+        return (self.entities["ev_target_soc"] or "").startswith("number.")
+
+    def _car_limit_range(self):
+        """What the car accepts as a charge limit, or None when HEM does not write it."""
+        state = self._state("ev_target_soc") if self._car_limit_writable() else None
+        if state is None or self._car_limit() is None:
+            return None
+        return [state.attributes.get("min", 1), state.attributes.get("max", 100)]
+
+    def _sync_car_limit(self):
+        """One charge limit for the car and HEM: the side that changed carries it to the other."""
+        entity = self.entities["ev_target_soc"]
+        car = self._car_limit() if self._car_limit_writable() else None
+        if car is None:
+            return
+        car, own = round(car), self.config["vehicle_target_soc"]
+        seen_entity, seen_car, seen_own = self._limit_seen or (None, None, None)
+        late = self._limit_sent is not None and monotonic() - self._limit_sent > CAR_LIMIT_ACK_SECONDS
+        if entity != seen_entity or car != seen_car or late:
+            own, self._limit_sent = car, None  # set in the car, or the car never took ours
+        elif own != seen_own:
+            limits = self._state("ev_target_soc").attributes
+            own = snap_limit(own, car, limits.get("min", 1), limits.get("max", 100), limits.get("step") or 1)
+            self._limit_sent = None if own == car else monotonic()
+            if own != car:
+                task = self.entry.async_create_background_task(
+                    self.hass, self._send_car_limit(entity, own), "HEM car charge limit")
+                self._background.add(task)
+                task.add_done_callback(self._background.discard)
+        self._limit_seen = (entity, car, own)
+        if own != self.config["vehicle_target_soc"]:
+            self.config = {**self.config, "vehicle_target_soc": own}
+            self._save_option("vehicle_target_soc", own)
+
+    async def _send_car_limit(self, entity, value):
+        error = None
+        try:
+            async with asyncio.timeout(30):
+                await self.hass.services.async_call(
+                    "number", "set_value", {"entity_id": entity, "value": value}, blocking=True)
+        except (HomeAssistantError, TimeoutError) as err:
+            error = str(err) or type(err).__name__
+        self.audit.record("settings", "set_value", entity, details={"value": value}, error=error)
 
     def _vehicle_updated(self):
         """When the car itself last sent a new value, or None."""
@@ -2709,7 +2813,7 @@ class EnergyController:
             service = "turn_on" if plan.source_solar == self.config["wallbox_source_on_is_solar"] else "turn_off"
             return ("wallbox_source", service, {}), "Přepínám zdroj wallboxu"
         if switching:
-            if data.source_solar is None:
+            if data.source_solar is None or self._flag("source") is None:
                 return None, "Poloha ATS přepínače není dostupná"
             if not (self.config["control_source"] or self._ats_target() is not None) or not self.entities["source"]:
                 return None, "Čekám na změnu zdroje ATS přepínačem"
