@@ -7,7 +7,7 @@ from datetime import date, datetime, time, timedelta
 from math import isfinite
 from re import fullmatch, match
 
-SOURCES = ("gas", "pump", "electric", "solid", "district")
+SOURCES = ("gas", "pump", "electric", "solid", "district", "none")  # none: a house where only the water is heated
 WATERS = ("none", "flow", "tank", "electric")  # electric: a tank of its own, which the main source does not heat
 EMITTERS = ("radiator", "floor", "both")
 SWITCHES = {"enabled": False, "coil": False, "cheaper_source": False,
@@ -155,21 +155,23 @@ def clean_program(raw, low=5, high=28):
 def clean_tank(raw):
     """The common rules for a tank heated by the main source and by the coil; raises ValueError."""
     raw = _dict(raw or {}, "pravidla bojleru")
-    result = {key: raw.get(key, default) for key, default in (("enabled", False), ("wait_sun", True))}
+    result = {key: raw.get(key, default) for key, default in (("enabled", False), ("wait_sun", True), ("late", False))}
     if any(type(value) is not bool for value in result.values()):
         raise ValueError("Neplatná volba: pravidla bojleru.")
     for key, (default, low, high, name) in TANK.items():
         result[key] = _number(raw.get(key, default), low, high, name)
     if result["minimum"] > result["target"] - 5:
         raise ValueError("Minimum musí být aspoň o 5 °C pod běžnou teplotou vody.")
+    result["late_at"] = _clock(raw.get("late_at", "17:00"))
     result["program"] = clean_program(raw.get("program"), 30, HOTTEST)
     return result
 
 
-def tank_plan(tank, now, water, low, *, boiler, coil, heat_price, coil_price, sun, night, hand):
+def tank_plan(tank, now, water, low, *, boiler, coil, heat_price, coil_price, sun, night, hand, late=False):
     """What each source of the tank should do now.
 
     boiler is the temperature to ask the boiler for, coil the one the coil has to reach in any tariff, or None.
+    late says that the sun has not warmed the water by the hour the user has set.
     The boiler always keeps at least the minimum by itself, so there is warm water even when HEM is gone.
     """
     minimum, program = tank["minimum"], tank["program"]
@@ -191,6 +193,9 @@ def tank_plan(tank, now, water, low, *, boiler, coil, heat_price, coil_price, su
             # The boiler stays behind as a reserve.
             return {**result, "state": "low", "coil": minimum + 5, "boiler": minimum - 5}
         return {**result, "state": "low", "boiler": max(minimum + 5, base)}
+    if late:
+        aim = max(base, tank["target"])
+        return {**result, "state": "late", **({"coil": aim} if cheap_coil else {"boiler": aim})}
     if base <= minimum:
         return {**result, "state": "idle"}
     if sun:
@@ -284,6 +289,8 @@ def clean(raw):
     result["source"] = _choice(raw.get("source", "gas"), SOURCES, "zdroj tepla")
     result["water"] = _choice(raw.get("water", "none"), WATERS, "teplá voda")
     result["emitter"] = _choice(raw.get("emitter", "radiator"), EMITTERS, "topení")
+    if result["source"] == "none":
+        result["water"] = {"tank": "electric", "flow": "none"}.get(result["water"], result["water"])
     if result["water"] != "tank":
         result["coil"] = result["water"] == "electric"
     if not result["coil"] or result["water"] != "tank" or result["source"] not in ("gas", "pump"):
@@ -313,7 +320,9 @@ def clean(raw):
     result["gas"] = clean_gas(raw.get("gas"))
     result["control"] = clean_control(raw.get("control"), result["emitter"])
     result["tank"] = clean_tank(raw.get("tank"))
-    if result["water"] != "tank":
+    if result["source"] == "none":
+        result["control"]["enabled"] = False
+    if result["water"] not in ("tank", "electric"):
         result["tank"]["enabled"] = False
     return result
 

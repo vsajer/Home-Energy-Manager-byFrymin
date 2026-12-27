@@ -246,3 +246,11 @@ def test_pulses_are_counted_once_each():
     now = NOW + timedelta(seconds=60.3)
     assert not counters.pulse(now, False, .1) and not counters.pulse(now, True, .1) and not counters.pulse(now, False, .1)
     assert HeatingCounters(counters.data).pulse(NOW + timedelta(hours=1), True, .1)
+
+
+def test_a_house_without_a_boiler_keeps_only_a_tank_of_its_own():
+    control = {"enabled": True, "room": "sensor.room", "outside": "sensor.out"}
+    settings = clean({"source": "none", "water": "tank", "control": control, "tank": {"enabled": True}})
+    assert (settings["water"], settings["coil"], settings["control"]["enabled"], settings["tank"]["enabled"]) == ("electric", True, False, True)
+    assert clean({"source": "none", "water": "flow"})["water"] == "none"
+    assert heat_price(settings, 2, 5) is None

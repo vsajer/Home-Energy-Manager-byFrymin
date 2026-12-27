@@ -16,7 +16,7 @@ export function entityMatches(id, name, query) {
 
 const SETUP = [
   ["source", "Zdroj tepla", [["gas", "Plynový kotel"], ["pump", "Tepelné čerpadlo"], ["electric", "Elektrokotel"],
-    ["solid", "Dřevo nebo pelety"], ["district", "Dálkové teplo"]]],
+    ["solid", "Dřevo nebo pelety"], ["district", "Dálkové teplo"], ["none", "Bez kotle"]]],
   ["water", "Teplá voda", [["none", "Neřeší"], ["flow", "Průtokem"], ["tank", "Bojler"], ["electric", "Samostatný el. bojler"]]],
   ["emitter", "Topení", [["radiator", "Radiátory"], ["floor", "Podlahové"], ["both", "Obojí"]]],
   ["coil", "El. spirála", [[false, "Ne"], [true, "Ano"]]],
@@ -184,12 +184,13 @@ export function heatingScene(setup, live = {}) {
     <path d="M256 118l24-36h72l-12 36z" fill="${paint("steel")}" stroke="#dcebf4"/>
     <path class="loop" d="M306 118V112H269l5-7h66l3-7h-64l5-7h60" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
     ${alone ? waves([292, 314, 336], 72) : ""}</g>`;
-  const heaters = setup.emitter === "floor" ? floor(true) : setup.emitter === "both"
+  const heats = setup.source !== "none";
+  const heaters = !heats ? "" : setup.emitter === "floor" ? floor(true) : setup.emitter === "both"
     ? floor(false) + `<g transform="translate(121 4) scale(.62)">${radiator()}</g>` : radiator();
 
   const middle = setup.water !== "none", radiators = setup.emitter === "radiator";
   const edge = pump ? 106 : 94, bottom = pump ? 112 : 107;
-  const pipes = middle
+  const pipes = !heats ? "" : middle
     ? (setup.water === "electric" ? "" : pipe(`M${edge} 78H${setup.water === "tank" ? 150 : 160}`, live.water))
       + pipe(`M54 ${bottom}V128q0 9 9 9H${radiators ? 299 : 297}q9 0 9-9V${radiators ? 116 : 122}`, live.heating)
     : pipe(radiators ? `M${edge} 84H222` : `M${edge - 4} 96H226`, live.heating);
@@ -200,12 +201,12 @@ export function heatingScene(setup, live = {}) {
       <linearGradient id="${id}wood" y1="1" x2="0" y2="0"><stop stop-color="#ff5a1f"/><stop offset=".55" stop-color="#ffa02e"/><stop offset="1" stop-color="#ffe9a0"/></linearGradient>
       <linearGradient id="${id}water" x2="0" y2="1"><stop stop-color="#ff9a5e"/><stop offset="1" stop-color="#2f7fb8"/></linearGradient></defs>
     <g transform="translate(${middle ? 0 : 26} 0)"><ellipse cx="${middle ? 180 : 160}" cy="128" rx="${middle ? 168 : 150}" ry="8" fill="#060d19" opacity=".5"/>
-      ${pipes}${live.aim ? `<g data-detail="heating-program" tabindex="0" role="button" aria-label="Teplota a program topení: ${live.aim}">` : "<g>"}${pump ? outdoorUnit() : boiler()}</g>${["tank", "electric"].includes(setup.water) ? tank() : setup.water === "flow" ? tap() : ""}
+      ${pipes}${live.aim ? `<g data-detail="heating-program" tabindex="0" role="button" aria-label="Teplota a program topení: ${live.aim}">` : "<g>"}${!heats ? "" : pump ? outdoorUnit() : boiler()}</g>${["tank", "electric"].includes(setup.water) ? tank() : setup.water === "flow" ? tap() : ""}
       ${middle ? heaters : `<g transform="translate(-46 0)">${heaters}</g>`}</g></svg>`;
 }
 
 // True when the electric boiler of HEM is the coil in the tank drawn on the heating card.
-export const heatsTank = (data, ev) => data?.enabled === true && ["tank", "electric"].includes(data.water) && data.coil === true
+export const heatsTank = (data, ev) => data?.enabled === true && data.source !== "none" && ["tank", "electric"].includes(data.water) && data.coil === true
   && ev?.devices?.has_boiler !== false;
 
 // Everything the card says, worked out of the sensor of the heating and of the electric boiler.
@@ -249,7 +250,7 @@ export function heatingFacts(data, shared, boiler = {}, tank = {}) {
     lines(known(data.return) && "zpátečka " + shown("return", data.return), known(data.pressure) && shown("pressure", data.pressure))]];
   if (alone) {
     tiles.push(["Bojler", waterNow === null ? "—" : Math.round(waterNow) + (known(tank.temperature) ? " → " + Math.round(tank.temperature) : "") + " °C",
-      shared ? coil ? "ohřívá se" : "neohřívá se" : "přiřaď ho v Nastavení → Bojler"]);
+      shared ? coil ? "ohřívá se" : "neohřívá se" : "přiřaď ho v Nastavení → Topení a bojler"]);
   } else if (data.water === "tank") {
     tiles.push(["Bojler", waterNow === null ? "—" : Math.round(waterNow) + (known(data.water_target) && data.water_target > 0
       ? " → " + Math.round(data.water_target) : "") + " °C", lines(coil ? "hřeje spirála" : water ? "ohřívá se" : off ? "" : data.tank?.state === "sun" ? "čeká na slunce" : "neohřívá se"), ...spent("water"),
@@ -257,6 +258,7 @@ export function heatingFacts(data, shared, boiler = {}, tank = {}) {
   } else if (data.water === "flow") {
     tiles.push([waterName, off ? "—" : !water ? "Neteče" : known(data.water_flow) ? shown("water_flow", data.water_flow) : "Teče", "průtokem", ...spent("water")]);
   }
+  if (data.source === "none") tiles.shift();
   return { off, heating, water, coil, stats, tiles, status:boilerStatus(data, off, heating, water),
     power: known(data.modulation) ? Math.max(0, Math.min(100, data.modulation)) : null,
     powerName: labelOf(known(data.modulation) ? "modulation" : "burner", data.source),
@@ -369,8 +371,17 @@ class HeatingPart extends HTMLElement {
     this.show();
   }
 
+  // The settings hold the fold of the hot water, whose parts are not theirs.
+  all(selector) {
+    return [...this.querySelectorAll(selector)].filter((element) => this.owns(element));
+  }
+
+  owns(element) {
+    return element.closest(".water-fold > *") === this.closest(".water-fold > *");
+  }
+
   find(selector) {
-    return this.querySelector(selector);
+    return this.all(selector)[0] ?? null;
   }
 
   report(text, error = false) {
@@ -390,6 +401,10 @@ class HeatingPart extends HTMLElement {
       try {
         this.take(await this.call("smart_energy/heating/save", { expected:this.state.settings, settings }));
         this.report("Uloženo.");
+        // Another part on the same page would otherwise save over an older state.
+        for (const part of this.getRootNode().querySelectorAll("smart-energy-heating-settings, smart-energy-heating-tank")) {
+          if (part !== this && part.state) part.take(this.state);
+        }
       } catch (err) {
         const text = err.message || "Uložení se nepovedlo.";
         try { this.take(await this.call("smart_energy/heating")); } catch { /* The first error says enough. */ }
@@ -431,6 +446,7 @@ class HeatingPart extends HTMLElement {
   own(handle) {
     for (const type of ["input", "change"]) {
       this.addEventListener(type, (event) => {
+        if (!this.owns(event.target)) return;
         event.stopPropagation();
         if (type === "change") handle(event.target);
       });
@@ -464,14 +480,9 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       ${tick("enabled", "Zobrazit topení v HEM")}
       <div class="heat-body">
         <details class="fold"><summary class="heat-setup">Sestava</summary><div class="heat-preview"></div><div class="heat-choices"></div>
-          <p class="hint heat-use" hidden>Zatím je to jen náhled, HEM počítá podle uložené sestavy.</p>
+          <p class="hint heat-use" hidden></p>
           <div class="buttons heat-use" hidden><button type="button" class="action heat-setup-save">Použít tuto sestavu</button><button type="button" class="action heat-setup-back">Vrátit</button></div></details>
-        <details class="fold heat-cheaper"><summary>Levnější ohřev vody</summary>
-          <p class="hint">Když je v nízkém tarifu teplo z kotle nebo čerpadla levnější, HEM elektrickou spirálu v NT nezapne. SOLAR a ON fungují dál.
-            Spirála hřeje jako dřív, když topení neposílá údaje nebo je voda studená.</p>
-          <div class="form-grid">${tick("cheaper_source", "Ohřívat vodu levnějším zdrojem")}</div>
-          <p class="hint heat-compare"></p>
-        </details>
+        <div class="heat-water"></div>
         <details class="fold heat-control"><summary>Regulace topení</summary>
           <p class="hint">HEM podle počasí a teploty doma sám počítá, jak teplou vodu má kotel posílat. Do kotle zapisuje jen tuto teplotu.
             Funguje jen se zapnutým Řízením HEM. Termostat na zdi, který kotel také řídí, by se s HEM přetahoval.</p>
@@ -510,7 +521,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             ${field("Název", '<input type="text" maxlength="80" data-text="model" placeholder="například Bosch Condens">')}
             ${field("Základ MQTT v EMS‑ESP", '<input type="text" maxlength="100" data-text="mqtt_base">')}
           </div><div class="entity-lines heat-fields"></div></details>
-        <details class="fold"><summary>Upozornění</summary>
+        <details class="fold heat-notices"><summary>Upozornění</summary>
           <p class="hint">Posílají se na výstupy vybrané v Oznámeních (Nastavení → EV).</p>
           <div class="form-grid">${tick("notify_fault", "Porucha kotle nebo čerpadla")}${tick("notify_offline", "Topení neposílá údaje")}
             ${tick("notify_pressure", "Tlak vody mimo meze")}${tick("notify_task", "Termín údržby")}
@@ -588,7 +599,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
   }
 
   showValues() {
-    for (const small of this.querySelectorAll(".entity-value")) {
+    for (const small of this.all(".entity-value")) {
       const state = this.hass.states[small.dataset.entity];
       const lost = !state || ["unavailable", "unknown"].includes(state.state);
       const word = { on:"Zapnuto", off:"Vypnuto" }[state?.state];
@@ -607,6 +618,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
   // The setup being looked at: the saved one with the choices not used yet.
   setup(settings) {
     const setup = { ...settings, ...this.draft };
+    if (setup.source === "none") setup.water = { tank:"electric", flow:"none" }[setup.water] ?? setup.water;
     if (setup.water !== "tank") setup.coil = setup.water === "electric";
     return setup;
   }
@@ -656,16 +668,16 @@ class SmartEnergyHeatingSettings extends HeatingPart {
   }
 
   show() {
-    const { settings, suggestion, prices, efficiency } = this.state;
+    const { settings, suggestion, efficiency } = this.state;
     const typing = this.getRootNode().activeElement;
-    this.find(".heat-intro").textContent = settings.enabled ? settings.control.enabled ? "HEM topení řídí: nastavuje teplotu topné vody." : "HEM kotel nebo čerpadlo jen sleduje. Řídit ho začne, až zapneš Regulaci topení."
+    this.find(".heat-intro").textContent = settings.enabled ? settings.source === "none" ? "HEM se stará jen o teplou vodu." : settings.control.enabled ? "HEM topení řídí: nastavuje teplotu topné vody." : "HEM kotel nebo čerpadlo jen sleduje. Řídit ho začne, až zapneš Regulaci topení."
       : suggestion?.imported ? "Našel jsem integraci Přehled topení. Zapnutím převezmu její nastavení."
         : Object.keys(suggestion?.found ?? {}).length ? "Našel jsem kotel připojený přes EMS‑ESP. Zapnutím ho přidáš do přehledu."
           : "Karta s kotlem nebo tepelným čerpadlem v přehledu. HEM ho jen sleduje.";
     this.find(".heat-body").hidden = !settings.enabled;
-    this.querySelectorAll("[data-flag]").forEach((input) => { input.checked = settings[input.dataset.flag]; });
+    this.all("[data-flag]").forEach((input) => { input.checked = settings[input.dataset.flag]; });
     for (const kind of ["number", "text"]) {
-      this.querySelectorAll(`[data-${kind}]`).forEach((input) => { if (input !== typing) input.value = settings[input.dataset[kind]]; });
+      this.all(`[data-${kind}]`).forEach((input) => { if (input !== typing) input.value = settings[input.dataset[kind]]; });
     }
     const choice = (text, pressed, run, disabled = false) => {
       const button = make("button", { type:"button", className:"action", textContent:text, disabled });
@@ -674,18 +686,20 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       return button;
     };
     const setup = this.setup(settings), changed = SETUP.some(([key]) => setup[key] !== settings[key]);
-    this.querySelectorAll(".heat-use").forEach((element) => { element.hidden = !changed; });
-    this.find(".heat-choices").replaceChildren(...SETUP.filter(([key]) => key !== "coil" || setup.water === "tank").map(([key, title, options]) => make("div", { className:"heat-choice" },
-      make("span", { textContent:title }), make("div", {}, ...options.map(([value, label]) => choice(label, setup[key] === value,
+    this.all(".heat-use").forEach((element) => { element.hidden = !changed; });
+    this.find("p.heat-use").textContent = setup.source === "none" && settings.control.enabled
+      ? "Zatím je to jen náhled. Bez kotle HEM netopí: po uložení se vypne Regulace topení." : "Zatím je to jen náhled, HEM počítá podle uložené sestavy.";
+    this.find(".heat-choices").replaceChildren(...SETUP.filter(([key]) => key === "coil" ? setup.water === "tank" : key !== "emitter" || setup.source !== "none").map(([key, title, options]) => make("div", { className:"heat-choice" },
+      make("span", { textContent:title }), make("div", {}, ...options.filter(([value]) => key !== "water" || setup.source !== "none" || ["none", "electric"].includes(value)).map(([value, label]) => choice(label, setup[key] === value,
         () => { this.draft = { ...this.draft, [key]:value }; this.show(); }))))));
-    this.find(".heat-setup").replaceChildren("Sestava", make("small", { textContent:SETUP.filter(([key]) => key !== "coil" && !(key === "water" && settings.water === "none"))
+    this.find(".heat-setup").replaceChildren("Sestava", make("small", { textContent:SETUP.filter(([key]) => key !== "coil" && !(key === "water" && settings.water === "none") && !(key === "emitter" && settings.source === "none"))
       .map(([key, , options]) => options.find(([value]) => value === settings[key])[1]).concat(settings.coil && settings.water === "tank" ? "spirála" : []).join(" · ") }));
     this.find(".heat-preview").innerHTML = heatingScene(setup);
-    this.find(".heat-cheaper").hidden = !settings.coil || settings.water !== "tank" || !["gas", "pump"].includes(settings.source);
-    const source = settings.source === "pump" ? "čerpadla" : "kotle";
-    this.find(".heat-compare").textContent = known(prices.heat_nt) && known(prices.nt)
-      ? `V nízkém tarifu: teplo z ${source} ${money(prices.heat_nt)}, spirála ${money(prices.nt)} za kWh. Levnější je ${prices.heat_nt < prices.nt ? "teplo z " + source : "spirála"}.`
-      : "Pro porovnání doplň v Nastavení → Ceny ceník elektřiny" + (settings.source === "gas" ? " a plynu." : ".");
+    for (const name of ["control", "entities", "notices"]) this.find(".heat-" + name).hidden = settings.source === "none";
+    // The hot water comes right after the setup; without the heating it stays on its own.
+    const water = this.getRootNode().querySelector(".water-fold"), slot = this.find(".heat-water");
+    if (water && settings.enabled && water.parentNode !== slot) slot.append(water);
+    else if (water && !settings.enabled && slot.contains(water)) this.after(water);
     this.find('[data-number="efficiency"]').closest("label").hidden = settings.source !== "gas";
     this.find('[data-number="cop"]').closest("label").hidden = settings.source !== "pump";
     this.find('[data-number="cop"]').closest("details").hidden = !["gas", "pump"].includes(settings.source);
@@ -700,7 +714,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const { settings:{ control }, sat } = this.state;
     const states = Object.values(this.hass.states);
     const name = (id) => this.hass.states[id]?.attributes.friendly_name ?? id;
-    this.querySelectorAll("[data-control]").forEach((input) => {
+    this.all("[data-control]").forEach((input) => {
       if (input.type === "checkbox") input.checked = control[input.dataset.control];
       else if (input !== typing) input.value = control[input.dataset.control];
     });
@@ -761,9 +775,14 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         }) });
     };
     const meters = ["gas_meter", "gas_pulse"], electric = ["electricity_meter", "power"];
-    const entries = Object.entries(fields);
+    // Only what this setup can have.
+    const boiler = ["gas", "solid"].includes(settings.source), tank = settings.water === "tank";
+    const spare = new Set([...takesPower(settings.source) ? [] : electric, ...boiler ? [] : ["exhaust"], ...settings.source === "district" ? ["burner", "modulation", "starts", "runtime"] : [],
+      ...tank ? [] : ["water_charging", "water_drop"],
+      ...tank || settings.water === "flow" ? [] : ["hot_water", "water_enabled", "water_temperature", "water_target", "water_set", "water_once", "water_comfort", "water_flow", "water_energy"]]);
+    const entries = Object.entries(fields).filter(([key]) => !spare.has(key) || settings.entities[key]);
     hosts[1].replaceChildren(...entries.filter(([key]) => meters.includes(key)).map(row));
-    hosts[0].replaceChildren(...entries.filter(([key]) => !meters.includes(key) && !(!takesPower(settings.source) && electric.includes(key))).map(row));
+    hosts[0].replaceChildren(...entries.filter(([key]) => !meters.includes(key)).map(row));
     this.showValues();
   }
 
@@ -863,13 +882,13 @@ class SmartEnergyGasPrices extends HeatingPart {
     this.find(".heat-gas-now").textContent = known(prices.gas)
       ? `Dnes: ${money(prices.gas)}/kWh · ${money(prices.gas * kwh_per_m3)}/m³${known(prices.gas_month) ? ` · stálé platby ${money(prices.gas_month)}/měsíc (s DPH)` : ""}`
       : "Zatím není zadaný žádný ceník plynu.";
-    this.find(".heat-gas-note").textContent = [!burns && `HEM teď plyn nepočítá: v Topení → Sestava je zdroj „${SETUP[0][2].find(([value]) => value === settings.source)[1]}“. Vrať tam Plynový kotel.`,
+    this.find(".heat-gas-note").textContent = [!burns && `HEM teď plyn nepočítá: v Topení a bojler → Sestava je zdroj „${SETUP[0][2].find(([value]) => value === settings.source)[1]}“. Vrať tam Plynový kotel.`,
       burns && known(prices.heat_vt) && `Teplo z kotle vyjde na ${money(prices.heat_vt)}/kWh.`,
       prices.gas_from_energy && "Cena je z panelu Energie. Stálé platby v ní nejsou, doplníš je v ceníku níže."].filter(Boolean).join(" ");
     this.find(".gas-period").replaceChildren(...periods.map((row) => new Option("od " + czechDate(row.from), row.from, false, row.from === this.selected)));
     const period = periods.find((row) => row.from === this.selected);
     const typing = this.getRootNode().activeElement;
-    this.querySelectorAll("[data-gas]").forEach((input) => {
+    this.all("[data-gas]").forEach((input) => {
       if (input !== typing || this.drawn !== this.selected) input.value = period?.[input.dataset.gas] ?? (input.dataset.gas === "from" ? todayIso() : "");
     });
     this.drawn = this.selected;
@@ -1094,7 +1113,7 @@ class SmartEnergyHeatingProgram extends HeatingPart {
         @media (max-width:560px) { .heat-window { grid-template-columns:1fr 1fr 62px auto; } .heat-window input { padding-inline:7px; }
           .heat-window input::-webkit-calendar-picker-indicator { display:none; } .heat-days { grid-column:1/-1; } }
       </style>
-      <p class="heat-off" hidden>Nejdřív zapni <a href="/smart-energy/nastaveni/topeni">Nastavení → Topení → Regulace topení</a>.</p>
+      <p class="heat-off" hidden>Nejdřív zapni <a href="/smart-energy/nastaveni/topeni">Nastavení → Topení a bojler → Regulace topení</a>.</p>
       <div class="heat-on">
         <div class="heat-aim"></div><p class="heat-aim-note"></p>
         <div class="heat-modes" role="group" aria-label="Režim topení"></div>
@@ -1166,7 +1185,7 @@ class SmartEnergyHeatingProgram extends HeatingPart {
     this.live();
     const { control } = this.state.settings, { rows, enabled } = control.program;
     const typing = this.getRootNode().activeElement;
-    this.querySelectorAll("[data-preset]").forEach((input) => { if (input !== typing) input.value = control[input.dataset.preset]; });
+    this.all("[data-preset]").forEach((input) => { if (input !== typing) input.value = control[input.dataset.preset]; });
     this.find("[data-week]").checked = enabled;
     this.find(".heat-week-note").textContent = rows.length ? `Mimo tyto časy platí NOC (${number(control.sleep)} °C). Ruční změna vydrží do další změny programu, PRYČ a OFF do odvolání.`
       : "Přidej čas, kdy má být teplo. Mimo něj platí NOC.";
@@ -1186,6 +1205,8 @@ class SmartEnergyHeatingTank extends HeatingPart {
         .tank-heat { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:6px; margin-top:10px; }
         .tank-sun { margin-top:10px; } .tank-on .tank-sun-kwh, .tank-drop .tank-sun-kwh { width:64px; height:auto; }
         .tank-aim[hidden], .tank-comfort[hidden], .tank-drop[hidden], .tank-switches[hidden] { display:none; }
+        .tank-late input[type=time] { width:auto; height:auto; }
+        smart-energy-heating-tank :is(.tank-rules, .tank-two, .tank-direct, .tank-cheaper)[hidden] { display:none; }
         .tank-table { width:100%; border-collapse:collapse; margin-top:8px; font-size:13px; font-variant-numeric:tabular-nums; }
         .tank-table th, .tank-table td { padding:5px 4px; text-align:right; border-top:1px solid #456581; } .tank-table th:first-child, .tank-table td:first-child { text-align:left; }
         .tank-table thead th { border:0; color:#b8cbdc; font-weight:400; font-size:12px; }
@@ -1197,23 +1218,29 @@ class SmartEnergyHeatingTank extends HeatingPart {
         <label class="heat-choice tank-drop"><span>Začít ohřívat</span><span>při poklesu o <input class="tank-sun-kwh" type="number" min="1" max="20" step="1" data-drop> °C</span></label>
         <p class="hint tank-aim-note"></p>
         <div class="table-wrap"><table class="tank-table"></table></div></div>
-      <div class="heat-part"><h3>Kotel a spirála společně</h3>
-        <label class="heat-week"><input type="checkbox" data-tank="enabled"> Řídit ohřev vody i kotlem</label>
-        <p class="hint tank-off">Kotel i spirála ohřívají stejnou vodu. HEM pak vybere ten zdroj, který je zrovna výhodnější, a kotli nastaví teplotu vody.</p>
+      <div class="heat-part tank-rules"><h3>Pravidla pro teplou vodu</h3>
+        <label class="heat-week"><input type="checkbox" data-tank="enabled"> <span class="tank-ask"></span></label>
+        <p class="hint tank-off"></p>
         <div class="tank-on"><p class="tank-now"></p><p class="hint tank-hint"></p>
-          <div class="tank-heat" role="group" aria-label="Ohřát vodu hned"></div></div></div>
-      <div class="tank-on">
+          <div class="tank-heat tank-hand" role="group" aria-label="Ohřát vodu hned"></div></div></div>
+      <div class="tank-on tank-rules">
         <div class="heat-part"><h3>Teploty vody (°C)</h3><div class="heat-degrees">${degrees("target", "Běžná", 35, 60)}${degrees("minimum", "Nejméně", 30, 50)}${degrees("solar", "Ze slunce", 35, 75)}</div>
-          <p class="hint">Pod nejnižší teplotou ohřeje vodu levnější zdroj kdykoli. Ze slunce ohřívá spirála, když svítí tlačítko SOLAR.</p>
-          <label class="heat-week tank-sun"><input type="checkbox" data-tank="wait_sun"> <span>Kotel počká na slunce, když má být dnes aspoň
+          <p class="hint">Pod nejnižší teplotou ohřeje vodu <span class="tank-by"></span> kdykoli. Ze slunce ohřívá spirála, když svítí tlačítko SOLAR.</p>
+          <label class="heat-week tank-sun tank-late"><input type="checkbox" data-tank="late"> <span>Když slunce vodu do <input type="time" data-tank="late_at" aria-label="Hodina"> neohřeje na běžnou teplotu, dohřeje ji <span class="tank-by"></span></span></label>
+          <label class="heat-week tank-sun tank-two"><input type="checkbox" data-tank="wait_sun"> <span>Kotel počká na slunce, když má být dnes aspoň
             <input class="tank-sun-kwh" type="number" min="0" max="1000" step="1" data-tank="sun_kwh" aria-label="Předpověď výroby v kWh"> kWh</span></label>
-          <p class="hint tank-forecast"></p></div>
-        <div class="heat-part"><h3>Časy pro kotel</h3>
+          <p class="hint tank-forecast tank-two"></p></div>
+        <div class="heat-part tank-two"><h3>Časy pro kotel</h3>
           <label class="heat-week"><input type="checkbox" data-week> Ohřívat kotlem jen v tyto časy</label>
           <div class="heat-windows-list"></div>
           <div class="buttons"><button type="button" class="action heat-window-add">Přidat čas</button></div>
           <p class="hint">Mimo tyto časy hlídá kotel jen nejnižší teplotu.</p></div>
-      </div><p class="message heat-message" role="status"></p>`;
+      </div>
+      <div class="heat-part tank-cheaper"><h3>Levnější ohřev vody</h3>
+        <label class="heat-week"><input type="checkbox" data-cheaper> Ohřívat vodu levnějším zdrojem</label>
+        <p class="hint">Když je v nízkém tarifu levnější teplo z kotle nebo čerpadla, HEM spirálu v NT nezapne. SOLAR a ON fungují dál.
+          Spirála hřeje jako dřív, když topení neposílá údaje nebo je voda studená.</p>
+        <p class="hint tank-compare"></p></div><p class="message heat-message" role="status"></p>`;
     this.own((input) => this.changed(input));
     this.find(".heat-window-add").addEventListener("click", () => this.save(({ tank }) => {
       const rows = tank.program.rows;
@@ -1235,7 +1262,8 @@ class SmartEnergyHeatingTank extends HeatingPart {
         tank.enabled = input.checked;
       });
     }
-    if (key) return this.save(({ tank }) => { tank[key] = input.type === "checkbox" ? input.checked : Number(input.value); });
+    if ("cheaper" in input.dataset) return this.save((settings) => { settings.cheaper_source = input.checked; });
+    if (key) return this.save(({ tank }) => { tank[key] = input.type === "checkbox" ? input.checked : input.type === "time" ? input.value.slice(0, 5) : Number(input.value); });
     if ("week" in input.dataset) return this.save(({ tank }) => { tank.program.enabled = input.checked; });
     if (row) {
       const [index, name] = row.split(":");
@@ -1246,8 +1274,9 @@ class SmartEnergyHeatingTank extends HeatingPart {
   update(hass, data) {
     this.hass = hass;
     this.data = data;
-    this.hidden = !(data?.enabled && data.water === "tank");
-    if (this.closest("dialog")?.open) this.live();
+    this.hidden = !data?.enabled || (data.water ?? "none") === "none";
+    const dialog = this.closest("dialog");
+    if (dialog ? dialog.open : this.offsetParent) this.live();
   }
 
   async heat(source) {
@@ -1338,17 +1367,32 @@ class SmartEnergyHeatingTank extends HeatingPart {
       button.addEventListener("click", () => this.heat(source));
       return button;
     };
-    this.find(".tank-heat").replaceChildren(...tank.hand ? [press("Zastavit ohřev", null, false)]
-      : [press("Ohřát teď kotlem", "boiler", !tank.ready?.boiler), ...this.data.coil ? [press("Ohřát teď spirálou", "coil", !tank.ready?.coil)] : []]);
+    this.find(".tank-hand").replaceChildren(...tank.hand ? [press("Zastavit ohřev", null, false)]
+      : [...this.data.water === "electric" ? [] : [press("Ohřát teď kotlem", "boiler", !tank.ready?.boiler)], ...this.data.coil ? [press("Ohřát teď spirálou", "coil", !tank.ready?.coil)] : []]);
     this.find(".tank-forecast").textContent = known(tank.forecast) ? `Předpověď na dnes je ${number(tank.forecast)} kWh.`
       : "Předpověď výroby HEM nemá, kotel proto nečeká. Přiřadíš ji v Nastavení → Solární systém.";
   }
 
   show() {
-    const { tank } = this.state.settings, typing = this.getRootNode().activeElement;
-    this.querySelectorAll(".tank-on").forEach((box) => { box.hidden = !tank.enabled; });
+    const { settings, prices } = this.state, { tank } = settings, typing = this.getRootNode().activeElement;
+    // One tank may have the boiler, the coil or both; water made on the way has nothing to plan.
+    const alone = settings.water === "electric", source = settings.source === "pump" ? "čerpadlo" : "kotel", from = settings.source === "pump" ? "čerpadla" : "kotle";
+    this.find(".tank-direct").hidden = alone;
+    this.all(".tank-rules").forEach((box) => { box.hidden = !alone && settings.water !== "tank"; });
+    this.all(".tank-two").forEach((box) => { box.hidden = alone; });
+    this.all(".tank-by").forEach((text) => { text.textContent = alone ? "spirála" : settings.coil ? "levnější zdroj" : source; });
+    this.find(".tank-ask").textContent = alone ? "Hlídat teplotu vody" : settings.coil ? "Řídit ohřev vody kotlem i spirálou" : "Řídit ohřev vody kotlem";
+    this.find(".tank-off").textContent = alone ? "HEM pohlídá nejnižší teplotu a dohřeje vodu, když ji slunce neohřeje."
+      : settings.coil ? "Kotel i spirála ohřívají stejnou vodu. HEM pak vybere ten zdroj, který je zrovna výhodnější, a kotli nastaví teplotu vody."
+        : "HEM kotli nastaví teplotu vody podle času a nejnižší teploty.";
+    this.find(".tank-cheaper").hidden = !settings.coil || settings.water !== "tank" || !["gas", "pump"].includes(settings.source);
+    this.find("[data-cheaper]").checked = settings.cheaper_source;
+    this.find(".tank-compare").textContent = known(prices.heat_nt) && known(prices.nt)
+      ? `V nízkém tarifu: teplo z ${from} ${money(prices.heat_nt)}, spirála ${money(prices.nt)} za kWh. Levnější je ${prices.heat_nt < prices.nt ? "teplo z " + from : "spirála"}.`
+      : "Pro porovnání doplň v Nastavení → Ceny ceník elektřiny" + (settings.source === "gas" ? " a plynu." : ".");
+    this.all(".tank-on").forEach((box) => { box.hidden = !tank.enabled || !alone && settings.water !== "tank"; });
     this.find(".tank-off").hidden = tank.enabled;
-    this.querySelectorAll("[data-tank]").forEach((input) => {
+    this.all("[data-tank]").forEach((input) => {
       if (input.type === "checkbox") input.checked = tank[input.dataset.tank];
       else if (input !== typing) input.value = tank[input.dataset.tank];
     });

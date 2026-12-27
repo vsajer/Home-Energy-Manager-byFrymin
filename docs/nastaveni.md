@@ -32,7 +32,7 @@ Nabíjení má tři pevná pravidla **SOLAR**, **NT** a **ON**. SOLAR a NT mohou
 
 ## 3. Bojler
 
-Na záložce **Bojler** přiřaď termostat nebo relé spirály.
+V **Nastavení → Topení a bojler → Teplá voda → Bojler** přiřaď termostat nebo relé spirály.
 
 Ohřev má stejná pevná pravidla jako auto: **SOLAR** ohřívá z přebytku, **NT** v nízkém tarifu, obě mohou běžet zároveň. **ON** ohřívá hned, **OFF** ohřev vypne. Dokud nezvolíš SOLAR nebo NT, HEM bojler podle přebytku ani tarifu neřídí.
 
@@ -40,17 +40,18 @@ Ohřev má stejná pevná pravidla jako auto: **SOLAR** ohřívá z přebytku, *
 
 ![Karta Topení](images/topeni.jpg)
 
-Na záložce **Topení** zapni **Zobrazit topení v HEM**. Kotel nebo čerpadlo HEM jen sleduje. Řídit topení začne, až zapneš [Regulaci topení](#regulace-topení).
+Na záložce **Topení a bojler** zapni **Zobrazit topení v HEM**. Kotel nebo čerpadlo HEM jen sleduje. Řídit topení začne, až zapneš [Regulaci topení](#regulace-topení).
 
 ![Nastavení topení](images/topeni-nastaveni.jpg)
 
-- **Sestava:** vyber zdroj tepla, teplou vodu, topení a elektrickou spirálu. Obrázek se hned překreslí, uloží se to až tlačítkem **Použít tuto sestavu**. **Samostatný el. bojler** je bojler, který kotel neohřívá. U dřeva, pelet a dálkového tepla HEM nepočítá cenu.
+- **Sestava:** vyber zdroj tepla, teplou vodu, topení a elektrickou spirálu. Obrázek se hned překreslí, uloží se to až tlačítkem **Použít tuto sestavu**. **Samostatný el. bojler** je bojler, který kotel neohřívá. **Bez kotle** je dům, kde HEM hlídá jen teplou vodu. Další položky na záložce se ukazují podle sestavy. U dřeva, pelet a dálkového tepla HEM nepočítá cenu.
 - **EMS‑ESP:** kotel připojený přes EMS‑ESP a MQTT najde HEM sám. Jiný kotel, čerpadlo nebo čidlo přiřaď v části **Odkud se berou údaje**. Co nemáš, to se neukáže.
 - **Přehled topení (ems-esp-boiler-monitor):** při prvním zapnutí HEM převezme sestavu, meze tlaku, plynoměr a termíny údržby. Pak můžeš starou integraci odebrat.
 - **Elektrická spirála:** s volbou **Ano** ukazuje bojler na kartě Topení režim spirály z kroku 3. Klepnutím na bojler otevřeš tlačítka ON, SOLAR, NT a OFF. Zároveň samostatná karta Bojler z přehledu zmizí.
 - **Teplá voda v kotli:** klepni na bojler. U kotle s EMS‑ESP tu nastavíš teplotu vody, zapneš nebo vypneš ohřev, spustíš jednorázový ohřev a vybereš režim. Hodnoty se zapisují přímo do kotle. Když běží společná pravidla, teplotu určují ona.
-- **Kotel a spirála společně:** klepni na bojler a zapni **Řídit ohřev vody i kotlem**. HEM pak kotli nastavuje teplotu vody (entita `dhw_seltemp` z EMS‑ESP) a spirále teplotu na jejím termostatu. Pořadí je: tlačítko **Ohřát teď**, nejnižší teplota (ohřeje ji levnější zdroj), přebytek ze slunce spirálou, a nakonec časy pro kotel. Kotel může počkat na slunce, když je přiřazená předpověď výroby. Po vypnutí dostane kotel i spirála zpátky původní teplotu. Než pravidla zapneš, vypni vlastní automatizace, které řídí stejný bojler. Ochranný ohřev proti legionele zůstává na kotli.
+- **Kotel a spirála společně:** klepni na bojler a zapni **Řídit ohřev vody kotlem i spirálou**. HEM pak kotli nastavuje teplotu vody (entita `dhw_seltemp` z EMS‑ESP) a spirále teplotu na jejím termostatu. Pořadí je: tlačítko **Ohřát teď**, nejnižší teplota (ohřeje ji levnější zdroj), přebytek ze slunce spirálou, a nakonec časy pro kotel. Kotel může počkat na slunce, když je přiřazená předpověď výroby. Po vypnutí dostane kotel i spirála zpátky původní teplotu. Než pravidla zapneš, vypni vlastní automatizace, které řídí stejný bojler. Ochranný ohřev proti legionele zůstává na kotli.
 - **Plyn:** ceník a přepočet m³ na kWh zadej v **Nastavení → Ceny → Plyn**.
+- **Když slunce nestačí:** v pravidlech pro teplou vodu nastav hodinu. Když voda do té doby nemá běžnou teplotu, HEM ji jednou za den dohřeje levnějším zdrojem, u samostatného el. bojleru spirálou. Platí i mimo časy pro kotel.
 - **Levnější ohřev vody:** se zapnutou volbou **Ohřívat vodu levnějším zdrojem** HEM v nízkém tarifu nezapne spirálu, když je teplo z kotle nebo čerpadla levnější.
 - **Upozornění a údržba:** porucha, výpadek údajů, tlak mimo meze a termín údržby chodí na výstupy vybrané v Oznámeních.
 
@@ -71,7 +72,7 @@ Podlahovku chraň i mechanicky (termostatický ventil, havarijní termostat). HE
 
 ### Plynoměr
 
-**Nastavení → Topení → Plynoměr**. Máš-li v Home Assistantu čidlo se stavem plynoměru, vyber ho. Jinak stačí jazýčkový kontakt na plynoměru jako `binary_sensor`:
+**Nastavení → Topení a bojler → Plynoměr**. Máš-li v Home Assistantu čidlo se stavem plynoměru, vyber ho. Jinak stačí jazýčkový kontakt na plynoměru jako `binary_sensor`:
 
 1. Vyber ho v poli **Jazýček na plynoměru** a pole **Plynoměr** nech prázdné.
 2. Zadej **m³ na jedno sepnutí**. Bývá to 0,01 nebo 0,1 a je to napsané na plynoměru (například 1 imp = 0,01 m³).

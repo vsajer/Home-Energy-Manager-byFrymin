@@ -99,9 +99,16 @@ class TankRules:
                                          details={"value": NAMES.get(source, "konec")})
         self.monitor.refresh()
 
+    @property
+    def alone(self):
+        """True for a tank only the coil heats; the boiler, if there is one, has nothing to do with it."""
+        return self.monitor.settings["water"] == "electric"
+
     def _water(self, source=None):
         """The temperature of the tank; the coil stops by the sensor of its own thermostat."""
         coil = self.controller.coil_facts()["temperature"]
+        if self.alone:
+            return coil
         tank = self.monitor.values.get("water_temperature")
         first, second = (coil, tank) if source == "coil" else (tank, coil)
         return second if first is None else first
@@ -159,22 +166,23 @@ class TankRules:
             self._trouble("water", True, "Chybí teplota vody, pravidla bojleru stojí.")
             return self._block("Chybí teplota vody.")
         self._trouble("water", False, "")
-        self._entity = self.monitor.entities.get("water_set")
+        self._entity = None if self.alone else self.monitor.entities.get("water_set")
         state = self.hass.states.get(self._entity) if self._entity else None
-        off = values.get("water_enabled") is False
+        off = values.get("water_enabled") is False and not self.alone
         boiler_ready = state is not None and state.state not in ("unavailable", "unknown") and not off
         hand = self._hand(now, {"boiler": boiler_ready, "coil": coil["ready"]})
+        sun = self._sun(coil, now)
         plan = tank_plan(
             self.settings, dt_util.now(), water, self.memory.get("low", False), boiler=boiler_ready, coil=coil["ready"],
-            heat_price=self.monitor.heat_price(), coil_price=self.controller.price(), sun=self._sun(coil, now),
-            night=coil["night"], hand=hand)
+            heat_price=self.monitor.heat_price(), coil_price=self.controller.price(), sun=sun,
+            night=coil["night"], hand=hand, late=self._late(water) and now >= self._sun_until)
         if plan["low"] != self.memory.get("low", False):
             self.memory["low"] = plan["low"]
             self._save()
         self._goal, self._restored_at = plan["coil"], self._restored_at if off else 0
         if boiler_ready:
             self._ask(plan["boiler"], state, now)
-        elif off:
+        elif off or self.alone:
             # The boiler heats no water, its temperature is given back for the day it does again.
             self._wish = None
             self._give_back(now, coil=False)
@@ -182,7 +190,7 @@ class TankRules:
                       "Voda v bojleru je pod minimem a není čím ji ohřát.")
         self.published = {
             "enabled": True, "state": plan["state"], "setpoint": plan["boiler"] if boiler_ready else None,
-            "text": self._text(plan, hand, off, boiler_ready), "until": plan["until"], "next": plan["next"], "water": water,
+            "text": self._text(plan, hand, off, boiler_ready) if hand or not self.alone else self._coil_text(plan, coil["ready"]), "until": plan["until"], "next": plan["next"], "water": water,
             "hand": hand and {"source": hand["source"], "goal": hand["goal"]}, "ready": {"boiler": boiler_ready, "coil": coil["ready"]},
             "forecast": coil["forecast"], "cheaper": plan["cheaper"]}
 
@@ -197,6 +205,17 @@ class TankRules:
             self._save()
             return None
         return hand
+
+    def _late(self, water):
+        """True from the set hour until the water once gets warm that day. What is used up later is not heated again."""
+        now, tank = dt_util.now(), self.settings
+        if not tank["late"] or now.strftime("%H:%M") < tank["late_at"]:
+            return False
+        done = self.memory.get("warm") == now.date().isoformat()
+        if not done and water >= tank["target"] - 1:
+            self.memory["warm"], done = now.date().isoformat(), True
+            self._save()
+        return not done
 
     def _sun(self, coil, now):
         """True while the boiler should leave the water to the sun."""
@@ -224,8 +243,17 @@ class TankRules:
             tail = "" if boiler_ready else " Kotel teď ohřev vody nenabízí."
         return {"low": f"Voda je pod minimem, ohřívá ji {'spirála' if plan['cheaper'] == 'coil' else 'kotel'}.",
                 "sun": "Kotel čeká na slunce, hlídá jen minimum.", "night": "V nízkém tarifu je levnější spirála, kotel hlídá jen minimum.",
+                "late": f"Slunce vodu do nastavené hodiny neohřálo, ohřívá ji {'spirála' if plan['cheaper'] == 'coil' else 'kotel'}.",
                 "idle": "Mimo nastavené časy kotel hlídá jen minimum.",
                 "target": f"Kotel drží vodu na {plan['boiler']:.0f} °C."}[plan["state"]] + tail
+
+    @staticmethod
+    def _coil_text(plan, ready):
+        if not ready:
+            return "Spirálu teď HEM nemůže zapnout, je vypnutá nebo má vypnutou automatiku."
+        return {"low": "Voda je pod minimem, ohřívá ji spirála.",
+                "late": "Slunce vodu do nastavené hodiny neohřálo, ohřívá ji spirála."}.get(
+                    plan["state"], "Spirála ohřívá podle tlačítek SOLAR a NT, HEM k tomu hlídá minimum.")
 
     def _trouble(self, key, holds, text):
         if holds:

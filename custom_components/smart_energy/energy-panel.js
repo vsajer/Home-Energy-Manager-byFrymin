@@ -146,7 +146,8 @@ const layout = `
       border:1px solid var(--energy-accent); border-radius:18px; cursor:pointer; }
     /* The day stands above its switch, so seven of them cannot be mistaken for each other. */
     .day-row { display:flex; flex-direction:column; align-items:center; gap:2px; }
-    .device-rules.absent { display:none; }
+    .device-rules.absent, .water-fold.absent, .water-coil.absent { display:none; }
+    .card .water-coil > h3 { margin:18px 0 0; }
     /* The rule cards fold away like the other settings groups. */
     .device-rules:is([data-device], [data-fold]) { border:0; padding:0; margin:0; }
     /* The car and the boiler are switched above their rules, in a frame of their own. */
@@ -561,8 +562,7 @@ const layout = `
       <nav class="section-links settings-links" aria-label="Nastavení podle zařízení">
         <a class="settings" href="/smart-energy/nastaveni/solar" data-settings-link="solar">Solární systém</a>
         <a class="settings" href="/smart-energy/nastaveni/wallbox" data-settings-link="wallbox">EV</a>
-        <a class="settings" href="/smart-energy/nastaveni/bojler" data-settings-link="bojler">Bojler</a>
-        <a class="settings" href="/smart-energy/nastaveni/topeni" data-settings-link="topeni">Topení</a>
+        <a class="settings" href="/smart-energy/nastaveni/topeni" data-settings-link="topeni">Topení a bojler</a>
         <a class="settings" href="/smart-energy/nastaveni/spotrebice" data-settings-link="spotrebice">Spotřebiče</a>
         <a class="settings" href="/smart-energy/nastaveni/ceny" data-settings-link="ceny">Ceny</a>
         <a class="settings" href="/smart-energy/protokol" data-settings-link="protokol">Protokol</a>
@@ -570,10 +570,25 @@ const layout = `
     </div>
   <main class="settings-page" hidden>
     <div class="detail">
-      <section class="card full tuning" data-settings-view="solar wallbox bojler topeni spotrebice ceny">
+      <section class="card full tuning" data-settings-view="solar wallbox topeni spotrebice ceny">
       <smart-energy-prices data-settings-view="ceny"></smart-energy-prices>
       <smart-energy-gas-prices data-settings-view="ceny"></smart-energy-gas-prices>
       <smart-energy-heating-settings data-settings-view="topeni"></smart-energy-heating-settings>
+      <details class="fold water-fold" data-settings-view="topeni"><summary>Teplá voda</summary>
+        <smart-energy-heating-tank hidden></smart-energy-heating-tank>
+        <div class="water-coil"><h3>Elektrický bojler nebo spirála</h3>
+        <div class="device-rules" data-fold>
+          <div class="device-rules" data-device="boiler"></div>
+          <details class="settings-group"><summary>Pravidla ohřevu</summary>
+          <div class="fixed-rules boiler-rules">
+            <details data-rule="solar"><summary><strong>SOLAR</strong> <span></span></summary><div></div></details>
+            <details data-rule="night"><summary><strong>NT</strong> <span></span></summary><div></div></details>
+            <details data-rule="guard"><summary><strong>EPS</strong> <span></span></summary><div></div></details>
+          </div>
+          </details>
+        </div>
+        <div class="water-groups"></div></div>
+      </details>
       <details class="fold mode-setting" data-settings-view="solar">
           <summary>Nastavení systému</summary>
         <p class="hint">Které zařízení máš. Vypnuté zařízení zmizí ze záložek a HEM ho neřídí.</p>
@@ -606,16 +621,6 @@ const layout = `
           <details data-rule="solar"><summary><strong>SOLAR</strong> <span></span></summary><div></div></details>
           <details data-rule="night"><summary><strong>NT</strong> <span></span></summary><div></div></details>
           <details data-rule="on"><summary><strong>ON</strong> <span></span></summary><div></div></details>
-        </div>
-        </details>
-      </div>
-      <div class="device-rules" data-settings-view="bojler" data-fold>
-        <div class="device-rules" data-device="boiler"></div>
-        <details class="settings-group"><summary>Pravidla ohřevu</summary>
-        <div class="fixed-rules boiler-rules">
-          <details data-rule="solar"><summary><strong>SOLAR</strong> <span></span></summary><div></div></details>
-          <details data-rule="night"><summary><strong>NT</strong> <span></span></summary><div></div></details>
-          <details data-rule="guard"><summary><strong>EPS</strong> <span></span></summary><div></div></details>
         </div>
         </details>
       </div>
@@ -723,9 +728,9 @@ const layout = `
       </div>
         <form class="tuning-form" hidden>
           <div class="tuning-fields"></div>
-          <p class="hint" data-settings-view="solar wallbox bojler">Původní automatizace mohou ovládat stejné entity. Ruční povely jsou dostupné při vypnutém automatickém řízení daného zařízení v tomto regulátoru.</p>
+          <p class="hint" data-settings-view="solar wallbox topeni">Původní automatizace mohou ovládat stejné entity. Ruční povely jsou dostupné při vypnutém automatickém řízení daného zařízení v tomto regulátoru.</p>
           <p class="hint" data-settings-view="wallbox">Oznámení: vyber telefony, reproduktory nebo jiné výstupy. Tlačítka umí jen telefon s aplikací Home Assistant, platí 10 minut a pouze pro stejné připojení auta.</p>
-          <p class="hint" data-settings-view="solar wallbox bojler ceny">Změny se ukládají samy.</p>
+          <p class="hint" data-settings-view="solar wallbox topeni ceny">Změny se ukládají samy.</p>
         </form>
         <p class="message tuning-message" role="status"></p>
       </section>
@@ -755,9 +760,9 @@ const applianceModes = { monitor: "Jen sledovat", manual: "Ručně", solar: "Pod
 const applianceModeKeys = { ...Object.fromEntries(Object.entries(applianceModes).map(([key, label]) => [label, key])),
   "Auto z FVE": "solar" };
 const outletNumbers = ["watts", "min_on_s", "min_off_s"];
-const settingsTitles = { solar: "Solární systém", wallbox: "EV", bojler: "Bojler", topeni: "Topení",
+const settingsTitles = { solar: "Solární systém", wallbox: "EV", topeni: "Topení a bojler",
   spotrebice: "Spotřebiče", notifikace: "Oznámení", ceny: "Ceny" };
-const viewAliases = { auto: "wallbox", notifikace: "wallbox", limity: "solar", kokpit: "spotrebice", entity: "spotrebice" };
+const viewAliases = { bojler: "topeni", auto: "wallbox", notifikace: "wallbox", limity: "solar", kokpit: "spotrebice", entity: "spotrebice" };
 const deviceRoles = {
   // Order: solar, battery, EPS, grid, ATS, inverter.
   solar: ["pv", "pv_energy_today", "pv_forecast_today",
@@ -771,7 +776,7 @@ const deviceRoles = {
   wallbox: ["ev_status", "ev_power", "current", "session", "wallbox_source", "ev_energy_today",
     "grid_current_l2", "grid_current_l3",
     "connected", "ev_soc", "ev_target_soc", "ev_range", "vehicle_climate"],
-  bojler: ["boiler", "boiler_power", "boiler_energy_today"],
+  topeni: ["boiler", "boiler_power", "boiler_energy_today"],
 };
 // Shown inside the inverter state panel instead of the general entity list.
 const inverterGroups = [
@@ -782,7 +787,7 @@ const inverterGroups = [
 const inverterRoles = inverterGroups.flatMap(([, roles]) => roles);
 
 const devicePresence = { has_battery: "Domácí baterie", has_ats: "ATS (přepínač zdroje)", has_wallbox: "EV", has_boiler: "Bojler" };
-const deviceViews = { has_wallbox: "wallbox", has_boiler: "bojler" };
+const deviceViews = { has_wallbox: "wallbox" };
 
 // Entities listed inside the panel of the part of the system they belong to.
 const groupRoles = {
@@ -958,13 +963,13 @@ const settingGroups = [
     boiler_w: "Orientační příkon bojleru (W)",
     boiler_indicator_w: "Ikona · rozsvícení od (W)",
     boiler_indicator_hold_s: "Ikona · dosvit (s)",
-  }, "bojler"],
+  }, "topeni"],
   ["Ochrana EPS", {
     boiler_limit_w: "Ochranný strop EPS pro bojler (W)",
     boiler_resume_w: "Obnovení bojleru pod odběrem (W)",
     boiler_resume_s: "Doba stabilní obnovy bojleru (s)",
-  }, "bojler"],
-  ["Statistika bojleru", {}, "bojler"],
+  }, "topeni"],
+  ["Statistika bojleru", {}, "topeni"],
 ];
 
 const inputRoles = {
@@ -1477,7 +1482,10 @@ class SmartEnergyPanel extends HTMLElement {
         (type, changes) => this.callSettings(type, changes));
       this.openHeating("prices");
     }
-    if (page === 1 && this.settingsView === "topeni" && this.currentHass && this.panelConfig) this.openHeating("settings");
+    if (page === 1 && this.settingsView === "topeni" && this.currentHass && this.panelConfig) {
+      this.openHeating("settings");
+      this.openHeating("tank", ".water-fold ");
+    }
     if (page === 1 && this.currentHass && this.panelConfig && !this.controlSnapshot && !this.loadingControls) {
       this.loadControls();
     }
@@ -1494,8 +1502,8 @@ class SmartEnergyPanel extends HTMLElement {
     }
   }
 
-  openHeating(part) {
-    const element = this.shadowRoot.querySelector(part === "prices" ? "smart-energy-gas-prices" : "smart-energy-heating-" + part);
+  openHeating(part, inside = "") {
+    const element = this.shadowRoot.querySelector(inside + (part === "prices" ? "smart-energy-gas-prices" : "smart-energy-heating-" + part));
     element.open(this.currentHass, (type, changes) => this.callSettings(type, changes));
   }
 
@@ -1693,7 +1701,8 @@ class SmartEnergyPanel extends HTMLElement {
   drawControls({ values, ranges }) {
     this.controlSnapshot = values;
     this.controlRanges = ranges;
-    const opened = new Map([...this.tuningFields.children].map((item) => [item.dataset.title, item.open]));
+    const water = this.shadowRoot.querySelector(".water-groups");
+    const opened = new Map([...this.tuningFields.children, ...water.children].map((item) => [item.dataset.title, item.open]));
     const sections = settingGroups.map(([title, entries, view, advanced]) => {
       const group = document.createElement("details");
       group.className = "settings-group rule-group";
@@ -1766,7 +1775,11 @@ class SmartEnergyPanel extends HTMLElement {
       gridCharge.dataset.moved = "true";
       for (const type of ["input", "change"]) gridCharge.addEventListener(type, (event) => event.stopPropagation());
     }
-    this.tuningFields.replaceChildren(...sections.filter((group) => !["Nabíjení", "Ochrana EPS"].includes(group.dataset.title)));
+    this.tuningFields.replaceChildren(...sections.filter((group) => !["Nabíjení", "Ochrana EPS", "Bojler", "Statistika bojleru"].includes(group.dataset.title)));
+    // The electric boiler belongs to the hot water. Out of the form its fields still save with it.
+    water.replaceChildren(...sections.filter((group) => ["Bojler", "Statistika bojleru"].includes(group.dataset.title)));
+    water.querySelectorAll("input, select").forEach((input) => { input.setAttribute("form", "tuning-form"); });
+    water.onchange = () => this.queueControlsSave(200);
     sections.find((group) => group.dataset.title === "Domácí baterie").after(gridCharge);
     const section = (title) => sections.find((group) => group.dataset.title === title);
     this.arrangeRules(this.shadowRoot.querySelector(".fixed-rules:not(.boiler-rules)"), [section("Nabíjení")],
@@ -1914,6 +1927,14 @@ class SmartEnergyPanel extends HTMLElement {
       if (panel && values[key] === false) panel.open = false;
     }
     this.shadowRoot.querySelector(`.device-rules[data-device="battery"]`).classList.toggle("absent", values.has_battery === false);
+    this.showWater();
+  }
+
+  // The hot water has its fold when something heats it.
+  showWater() {
+    const fold = this.shadowRoot.querySelector(".water-fold"), electric = this.controlSnapshot?.has_boiler !== false;
+    fold.querySelector(".water-coil").classList.toggle("absent", !electric);
+    fold.classList.toggle("absent", !electric && fold.querySelector("smart-energy-heating-tank").hidden);
   }
 
   queueControlsSave(delay = 0) {
@@ -2542,6 +2563,8 @@ class SmartEnergyPanel extends HTMLElement {
     const outlets = states[diagnostics.outlets]?.attributes ?? {};
     const heating = states[diagnostics.heating ?? "sensor.smart_energy_heating"]?.attributes ?? {};
     for (const part of ["detail", "program", "tank", "settings"]) this.shadowRoot.querySelector("smart-energy-heating-" + part).update(this.currentHass, heating);
+    this.shadowRoot.querySelector(".water-fold smart-energy-heating-tank").update(this.currentHass, heating);
+    this.showWater();
     this.shadowRoot.querySelector("#heating-detail-title").textContent = ["Topení", heating.model].filter(Boolean).join(" · ");
     this.shadowRoot.querySelector(".heating-coil").hidden = !heatsTank(heating, ev);
     this.cockpit.readings = { ev, boiler, outlets, heating, states, hass: this.currentHass, powerEntities: { thermostat: entities.boiler, climate: entities.vehicle_climate }, chargeProfiles: {
@@ -3033,7 +3056,7 @@ class SmartEnergyPanel extends HTMLElement {
   // Sentence rules of the charger and the boiler; every change is saved by itself.
   async updateDeviceRules(states, published) {
     const view = this.settingsView;
-    const device = view === "wallbox" ? "ev" : view === "bojler" ? "boiler" : (view ?? "solar") === "solar" ? "battery" : null;
+    const device = view === "wallbox" ? "ev" : view === "topeni" ? "boiler" : (view ?? "solar") === "solar" ? "battery" : null;
     if (!device) return;
     this.deviceCards ??= {};
     let card = this.deviceCards[device];

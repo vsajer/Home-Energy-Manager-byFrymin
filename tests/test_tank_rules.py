@@ -166,3 +166,41 @@ def test_no_water_temperature_gives_the_boiler_back(tank):
     assert tank.sent == [52]
     tank.run(400)
     assert tank.sent == [52, 53.0] and tank.published["tank"]["state"] == "blocked"
+
+
+def test_water_the_sun_has_not_warmed_is_heated_late():
+    late = plan(45, late=True, tank={"program": MORNING})
+    assert (late["state"], late["boiler"], late["coil"]) == ("late", 52, None)
+    assert plan(45, late=True, sun=True)["state"] == "late" and plan(39, late=True)["state"] == "low"
+    assert (plan(45, late=True, boiler=False)["coil"], plan(45, late=True, coil_price=1)["coil"]) == (52, 52)
+    with pytest.raises(ValueError):
+        clean_tank({"late_at": "25:00"})
+
+
+def test_the_late_heating_comes_once_a_day(tank):
+    tank.settings = {**tank.settings, "tank": {"enabled": True, "late": True, "late_at": "17:00", "program": MORNING}}
+    tank.set("sensor.water", "45")
+    tank.start()
+    tank.now = tank.now.replace(hour=16, minute=50)
+    tank.run()
+    assert tank.published["tank"]["state"] == "idle"
+    tank.now = tank.now.replace(hour=17, minute=1)
+    tank.set("sensor.water", "45")
+    tank.run()
+    assert tank.published["tank"]["state"] == "late" and tank.sent[-1] == 52
+    tank.set("sensor.water", "52")
+    tank.run()
+    tank.set("sensor.water", "45")
+    tank.run()
+    assert tank.published["tank"]["state"] == "idle"
+
+
+def test_a_tank_of_its_own_is_heated_by_the_coil_only(tank):
+    tank.settings = {**tank.settings, "source": "none", "tank": {"enabled": True}}
+    tank.coil["temperature"] = 38
+    tank.start()
+    published = tank.published["tank"]
+    assert (published["state"], published["ready"]["boiler"], tank.monitor.tank.coil()["goal"]) == ("low", False, 45)
+    assert tank.sent == [] and tank.published["state"] == "idle" and "Kotel" not in published["text"]
+    tank.run(3600)
+    assert not any("neposílá" in text for text in tank.published["warnings"])

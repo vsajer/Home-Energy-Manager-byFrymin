@@ -122,7 +122,7 @@ class HeatingMonitor:
 
     @callback
     def _tick(self, _now=None):
-        if self.settings["enabled"]:
+        if self.settings["enabled"] and self.settings["source"] != "none":
             found = {**find_entities(er.async_get(self.hass).entities.values(), self.settings["mqtt_base"]),
                      **self.settings["entities"]}
         else:
@@ -240,7 +240,7 @@ class HeatingMonitor:
         today = self.counters.today(now)
         meter, meter_value, meter_unit = self.gas_meter(values) if self.settings["source"] == "gas" else (None, None, None)
         self.controller._publish("heating", {
-            "state": found or "unavailable",
+            "state": "idle" if self.settings["source"] == "none" else found or "unavailable",
             "enabled": True,
             "mode": found,
             **{key: self.settings[key] for key in ("source", "water", "emitter", "coil", "model", "cheaper_source")},
@@ -318,6 +318,8 @@ class HeatingMonitor:
         if self._usable is None and available:
             self._usable = True
             self.memory.pop("offline", None)
+        if self.settings["source"] == "none":
+            self._usable = None
         if available == self._usable or not any(field in self.entities for field in MODE_FIELDS):
             self._usable_since = None
             return

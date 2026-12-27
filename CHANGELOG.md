@@ -9,6 +9,9 @@
 - Entity v Topení se vybírají stejně jako u wallboxu: název, ID, hledání podle jména a aktuální hodnota. Vlastní výběr zruší volba **Najít automaticky**.
 - **Sestava** topení se po klepnutí jen ukáže na obrázku. Uloží se až tlačítkem **Použít tuto sestavu**.
 - Vyplněný ceník plynu zůstává v Cenách vidět, i když je v Sestavě jiný zdroj než plynový kotel. HEM u něj napíše, proč plyn nepočítá.
+- Záložky Bojler a Topení jsou spojené do jedné, **Topení a bojler**. Teplá voda má vlastní sekci s pravidly, spirálou i statistikou. Položky se ukazují podle sestavy.
+- Nový zdroj tepla **Bez kotle** pro dům, kde HEM hlídá jen teplou vodu.
+- Nové pravidlo: když slunce vodu do nastavené hodiny neohřeje, dohřeje ji levnější zdroj. Pravidla pro teplou vodu fungují i pro samostatný el. bojler.
 
 ## 4.3.0
 

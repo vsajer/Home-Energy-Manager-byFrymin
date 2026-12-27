@@ -570,7 +570,7 @@ class SmartEnergySolar extends HTMLElement {
     const carWatts = data.ev_w ?? (data.vehicle_charging === false ? 0 : null);
     const boilerWatts = boiler?.boiler_w ?? (boiler?.heating === false ? 0 : null);
     // The heating: what burns gas has a meter of its own, what takes electricity hangs on the house.
-    const heats = heating?.enabled === true, burnsGas = heats && heating.source === "gas", burns = heats && !takesPower(heating.source);
+    const heats = heating?.enabled === true && heating.source !== "none", burnsGas = heats && heating.source === "gas", burns = heats && !takesPower(heating.source);
     const heaterWatts = heats && !burns && Number.isFinite(heating.power) ? heating.power : null;
     const otherWatts = rest(house, has("has_wallbox") ? carWatts : 0, has("has_boiler") ? boilerWatts : 0,
       monitoredWatts ?? 0, heaterWatts ?? 0);
@@ -1745,7 +1745,7 @@ class SmartEnergyHeating extends HTMLElement {
     track.setAttribute("aria-valuenow", String(Math.round(facts.power ?? 0)));
     const note = root.querySelector(".note");
     const warning = data.warnings?.[0];
-    const text = !heating?.enabled ? "Topení zapneš v HEM: Nastavení → Topení." : warning ? "⚠ " + warning
+    const text = !heating?.enabled ? "Topení zapneš v HEM: Nastavení → Topení a bojler." : warning ? "⚠ " + warning
       : data.coil_waits && shared && ev?.boiler_night === true ? "Vodu levněji ohřívá " + (data.source === "pump" ? "čerpadlo" : "kotel") + ", spirála v NT čeká." : "";
     if (note.textContent !== text) note.textContent = text;
     note.toggleAttribute("data-warning", Boolean(warning));
@@ -1853,7 +1853,7 @@ class SmartEnergyCockpit extends HTMLElement {
     const devices = readings.ev?.devices;
     root.querySelector("smart-energy-vehicle").hidden = devices?.has_wallbox === false;
     root.querySelector("smart-energy-boiler").hidden = devices?.has_boiler === false || heatsTank(readings.heating, readings.ev);
-    root.querySelector("smart-energy-heating").hidden = readings.heating?.enabled !== true;
+    root.querySelector("smart-energy-heating").hidden = readings.heating?.enabled !== true || readings.heating.source === "none";
   }
 }
 
