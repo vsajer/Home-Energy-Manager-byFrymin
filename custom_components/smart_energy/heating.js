@@ -114,7 +114,8 @@ export const sceneStyles = `
   .heat-scene .live > .pipe { stroke:#ff9d55; }
   .heat-scene .live > .flow { opacity:1; animation:heat-flow .8s linear infinite; }
   .heat-scene .screen { fill:#d8f6ff; font:700 13px Roboto,system-ui,sans-serif; font-variant-numeric:tabular-nums; }
-  .heat-scene .watts { fill:#ffe08a; font:700 11px Roboto,system-ui,sans-serif; }
+  .heat-scene .watts, .heat-scene .supply { fill:#ffe08a; font:700 10px Roboto,system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  .heat-scene .supply { fill:#ffc48a; }
   .heat-scene .flames, .heat-scene .waves, .heat-scene .stream { opacity:0; }
   .heat-scene .on .flames, .heat-scene .on .waves, .heat-scene .on .stream { opacity:1; }
   .heat-scene .flames path { transform-box:fill-box; transform-origin:50% 100%; }
@@ -191,7 +192,8 @@ export function heatingScene(setup, live = {}) {
       <text class="aim" x="182" y="109.5" text-anchor="middle">${live.coilAim}</text>` : ""}
     ${setup.coil ? `<path class="heater" d="M167 87q4-9 7 0t7 0 7 0 8 0" stroke-width="3.5"/>
       <circle class="bolt" cx="214" cy="93" r="11" stroke-width="1.5"/><path d="M216 85l-7 9h5l-2 8 7-10h-5z"/>
-      ${live.coil && known(live.watts) ? `<text class="watts" x="229" y="97">${number(live.watts / 1000)} kW</text>` : ""}` : ""}</g>`;
+      ${live.coil && known(live.watts) ? `<rect x="159" y="17" width="46" height="14" rx="5" fill="#101c2a" stroke="#ffcf5c"/>
+      <text class="watts" x="182" y="27.5" text-anchor="middle">${number(live.watts / 1000)} kW</text>` : ""}` : ""}</g>`;
   const tap = () => `<g class="${on(live.water)}" transform="translate(0 8)">
     <path d="M179 60V48m-12-2h24" stroke="#c3d2dd" stroke-width="6" stroke-linecap="round"/>
     <path d="M164 70h30q14 0 14 14v4" fill="none" stroke="#dcebf4" stroke-width="13"/>
@@ -215,6 +217,7 @@ export function heatingScene(setup, live = {}) {
   const edge = pump ? 106 : 94, bottom = pump ? 112 : 107;
   const pipes = !heats ? "" : middle
     ? (setup.water === "electric" ? "" : pipe(`M${edge} 78H${setup.water === "tank" ? 150 : 160}`, live.water))
+      + (setup.water === "tank" && live.water && known(live.supply) ? `<text class="supply" x="${(edge + 150) / 2}" y="70" text-anchor="middle">ÚT ${degrees(live.supply)}</text>` : "")
       + pipe(`M54 ${bottom}V128q0 9 9 9H${radiators ? 299 : 297}q9 0 9-9V${radiators ? 116 : 122}`, live.heating)
     : pipe(radiators ? `M${edge} 84H222` : `M${edge - 4} 96H226`, live.heating);
   return `<svg class="heat-scene" viewBox="0 0 360 146" ${live.aim || live.coilAim ? 'role="group" aria-label="Topení"' : 'aria-hidden="true"'}><defs>
