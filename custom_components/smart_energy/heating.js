@@ -248,8 +248,7 @@ export function heatingFacts(data, shared, boiler = {}, tank = {}) {
   const alone = data.water === "electric";
   const waterNow = !alone && known(data.water_temperature) ? data.water_temperature
     : shared && known(tank.current_temperature) ? tank.current_temperature : null;
-  const ran = (seconds) => !known(seconds) || seconds < 60 ? "" : "dnes "
-    + (seconds >= 3600 ? Math.floor(seconds / 3600) + " h " : "") + Math.floor(seconds % 3600 / 60) + " min";
+  const ran = (seconds) => !known(seconds) || seconds < 60 ? "" : (seconds >= 3600 ? Math.floor(seconds / 3600) + " h " : "") + Math.floor(seconds % 3600 / 60) + " min";
   // What went into the rooms and what into the water, in the unit the user has chosen, with the money it cost.
   const gas = data.source === "gas";
   const metered = gas ? data.entities?.gas_meter || data.gas_counted : takesPower(data.source) && data.entities?.electricity_meter;
@@ -263,21 +262,22 @@ export function heatingFacts(data, shared, boiler = {}, tank = {}) {
   const waterName = data.water === "tank" ? "Bojler" : "Teplá voda";
   const stats = [["Topení dnes", used("heating")], ...(data.water === "none" ? [] : alone ? [["Bojler dnes", coilToday || "—"]] : [[waterName + " dnes", used("water")]])];
   const control = data.control?.enabled ? data.control : null;
-  const lines = (...parts) => parts.filter(Boolean).join(" · ");
+  // Small figures with an icon each: [icon, what it is, value]; those without a value are left out.
+  const chips = (...parts) => ({ chips:parts.filter(([, , value]) => value) });
   // Today's fuel, the heat made of it and the money.
   const spent = (part) => {
     const heat = today[part === "water" ? "water" : "heat"], own = part === "water" ? "_water" : "";
     const share = (key) => own ? today[key + own] ?? 0 : Math.max(0, (today[key] ?? 0) - (today[key + "_water"] ?? 0));
     const counts = part === "water" ? data.entities?.water_energy : data.entities?.heat_energy;
-    return [lines(metered && number(share(field), field === "gas" ? 2 : 1) + " " + (field === "gas" ? data.gas_unit ?? "m³" : "kWh"),
-      (counts || known(heat)) && "teplo " + number(heat ?? 0) + " kWh"),
-    lines(ran(today[part + "_s"]), metered && known(today.kc) && money(share("kc")))];
+    return [[gas ? "mdi:fire" : "mdi:lightning-bolt", gas ? "Plyn dnes" : "Elektřina dnes", metered && number(share(field), field === "gas" ? 2 : 1) + " " + (field === "gas" ? data.gas_unit ?? "m³" : "kWh")],
+      ["mdi:heat-wave", "Teplo dnes", (counts || known(heat)) && number(heat ?? 0) + " kWh"],
+      ["mdi:clock-outline", "Doba dnes", ran(today[part + "_s"])], ["mdi:cash", "Cena dnes", metered && known(today.kc) && money(share("kc"))]];
   };
   const tiles = [[SOURCE_NAMES[data.source] ?? "Kotel", known(data.supply) ? number(data.supply, 0) + (data.target > 0 ? " → " + number(data.target, 0) : "") + " °C"
     : off ? "—" : heating ? "Topí" : water ? "Ohřívá vodu" : "Stojí",
-    lines(control && known(control.room) && "doma " + number(control.room) + " °C", known(data.outdoor) && "venku " + number(data.outdoor) + " °C"),
-    ...spent("heating"),
-    lines(known(data.return) && "zpátečka " + shown("return", data.return), known(data.pressure) && shown("pressure", data.pressure))]];
+    chips(["mdi:home-thermometer-outline", "Teplota doma", control && known(control.room) && number(control.room) + " °C"],
+      ["mdi:thermometer", "Teplota venku", known(data.outdoor) && number(data.outdoor) + " °C"], ...spent("heating"),
+      ["mdi:keyboard-return", "Zpátečka", known(data.return) && shown("return", data.return)], ["mdi:gauge", "Tlak vody", known(data.pressure) && shown("pressure", data.pressure)])]];
   if (alone) {
     tiles.push(["Bojler", waterNow === null ? "—" : Math.round(waterNow) + (known(tank.temperature) ? " → " + Math.round(tank.temperature) : "") + " °C",
       shared ? coil ? "ohřívá se" : "neohřívá se" : "přiřaď ho v Nastavení → Topení a bojler"]);
@@ -285,13 +285,13 @@ export function heatingFacts(data, shared, boiler = {}, tank = {}) {
     tiles.push(["Bojler", waterNow === null ? "—" : Math.round(waterNow) + (known(data.water_target) && data.water_target > 0
       ? " → " + Math.round(data.water_target) : "") + " °C",
     // Two sources of heat in one tank, each with its own state and today's use.
-    ...shared ? [{ source:SOURCE_NAMES[data.source] ?? "Kotel", state:water ? "ohřívá" : off ? "bez údajů" : "neohřívá", on:water }, ...spent("water"),
-      { source:"Spirála", state:coil ? "ohřívá" : "neohřívá", on:coil },
-      known(boiler.statistics?.today_kwh) && number(boiler.statistics.today_kwh, 2) + " kWh",
-      lines(ran(boiler.statistics?.today_s), known(boiler.cost_today) && money(boiler.cost_today))]
-    : [water ? "ohřívá se" : off ? "" : "neohřívá se", ...spent("water")]]);
+    ...shared ? [{ source:SOURCE_NAMES[data.source] ?? "Kotel", icon:gas ? "mdi:fire" : "mdi:heat-pump", state:water ? "ohřívá" : off ? "bez údajů" : "stojí", on:water }, chips(...spent("water")),
+      { source:"Spirála", icon:"mdi:heating-coil", state:coil ? "ohřívá" : "stojí", on:coil },
+      chips(["mdi:lightning-bolt", "Elektřina dnes", known(boiler.statistics?.today_kwh) && number(boiler.statistics.today_kwh, 2) + " kWh"],
+        ["mdi:clock-outline", "Doba dnes", ran(boiler.statistics?.today_s)], ["mdi:cash", "Cena dnes", known(boiler.cost_today) && money(boiler.cost_today)])]
+    : [water ? "ohřívá se" : off ? "" : "neohřívá se", chips(...spent("water"))]]);
   } else if (data.water === "flow") {
-    tiles.push([waterName, off ? "—" : !water ? "Neteče" : known(data.water_flow) ? shown("water_flow", data.water_flow) : "Teče", "průtokem", ...spent("water")]);
+    tiles.push([waterName, off ? "—" : !water ? "Neteče" : known(data.water_flow) ? shown("water_flow", data.water_flow) : "Teče", "průtokem", chips(...spent("water"))]);
   }
   if (data.source === "none") tiles.shift();
   return { off, heating, water, coil, stats, tiles, status:boilerStatus(data, off, heating, water),

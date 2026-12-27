@@ -1625,7 +1625,8 @@ class SmartEnergyHeating extends HTMLElement {
       ${cardSurface}
       ${sceneStyles}
       ${newsStyles}
-      .garage .news { margin:0 0 8px; }
+      /* The news close the card, below the tiles. */
+      .heating-card > .news { flex:none; margin:9px 0 0; }
       .garage { position:relative; display:flex; flex-direction:column; border-radius:14px; padding:9px 10px 0;
         background:radial-gradient(ellipse at 60% 60%,#243f56, #121f30 76%); border:1px solid #456581; box-shadow:inset 0 0 22px #09131fb0; }
       .heating-card { min-height:0; }
@@ -1664,9 +1665,17 @@ class SmartEnergyHeating extends HTMLElement {
       .stats small { display:block; line-height:15px; } .stats small:empty { display:none; }
       .stats .source { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 6px; margin-top:5px; padding-top:4px; border-top:1px solid #6d94b544; }
       .stats .source b { color:#eaf5ff; } .stats .source i { font-style:normal; } .stats .source[data-on] i { color:#ffb37a; font-weight:700; }
+      .stats .source b { display:flex; align-items:center; gap:4px; } .stats .source ha-icon { --mdc-icon-size:14px; color:#8fa9bd; }
+      .stats .source[data-on] ha-icon { color:#ffb37a; }
+      /* The name stands beside the temperature and the figures of today two in a row. */
+      .stats > div { display:grid; grid-template-columns:auto 1fr; column-gap:6px; align-content:start; align-items:baseline; }
+      .stats > div > dd { margin:0; text-align:end; white-space:nowrap; } .stats > div > small { grid-column:1 / -1; }
+      .stats .chips { display:grid; grid-template-columns:repeat(auto-fill,minmax(64px,1fr)); gap:1px 4px; margin-top:3px; }
+      .stats .chips span { display:flex; align-items:center; gap:3px; white-space:nowrap; line-height:16px; font-variant-numeric:tabular-nums; }
+      .stats .chips ha-icon { flex:none; --mdc-icon-size:13px; color:#8fc3e8; }
       :host([panel-controls]) .stats [data-detail] { cursor:pointer; }
       /* One line: what does not fit, the next change of the program, wraps out of sight. */
-      .room-heat { box-sizing:border-box; height:32px; margin-top:9px; display:flex; flex-wrap:wrap; justify-content:space-around; gap:8px 6px; padding:4px 8px; overflow:hidden;
+      .room-heat { box-sizing:border-box; height:32px; flex:none; margin:0 0 9px; display:flex; flex-wrap:wrap; justify-content:space-around; gap:8px 6px; padding:4px 8px; overflow:hidden;
         border:1px solid #ff9a5c; border-radius:12px; background:linear-gradient(180deg,#3a2415cc,#1c1512cc); }
       .room-heat[hidden] { display:none; } :host([panel-controls]) .room-heat { cursor:pointer; }
       .room-heat[data-off] { border-color:#456581; background:#0b1b2b80; }
@@ -1688,10 +1697,10 @@ class SmartEnergyHeating extends HTMLElement {
           <dl class="charge-stats"></dl>
           <p class="note"></p>
         </div>
-        ${newsBox}
+        <div class="room-heat" data-detail="heating-program" tabindex="0" role="button" hidden></div>
       </div>
-      <div class="room-heat" data-detail="heating-program" tabindex="0" role="button" hidden></div>
       <dl class="stats"></dl>
+      ${newsBox}
       </section>`;
     bindCardDetail(this, "heating");
     this.shadowRoot.querySelector(".weather").addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-more-info",
@@ -1742,11 +1751,21 @@ class SmartEnergyHeating extends HTMLElement {
       tile.append(Object.assign(document.createElement("dt"), { textContent:name }), Object.assign(document.createElement("dd"), { textContent:value }),
         ...details.map((detail) => {
           const line = document.createElement("small");
-          if (!detail?.source) line.textContent = detail || "";
+          const icon = (name) => { const image = document.createElement("ha-icon"); image.setAttribute("icon", name); return image; };
+          if (detail?.chips) {
+            line.className = "chips";
+            line.append(...detail.chips.flatMap(([name, title, value]) => {
+              const chip = Object.assign(document.createElement("span"), { title });
+              chip.append(icon(name), value);
+              return [chip, " "];
+            }));
+          } else if (!detail?.source) line.textContent = detail || "";
           else {
             line.className = "source";
             line.toggleAttribute("data-on", detail.on);
-            line.append(Object.assign(document.createElement("b"), { textContent:detail.source }), " ", Object.assign(document.createElement("i"), { textContent:detail.state }));
+            const source = document.createElement("b");
+            source.append(icon(detail.icon), detail.source);
+            line.append(source, " ", Object.assign(document.createElement("i"), { textContent:detail.state }));
           }
           return line;
         }));
