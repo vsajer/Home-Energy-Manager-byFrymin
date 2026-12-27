@@ -564,16 +564,17 @@ const layout = `
         <a class="settings" href="/smart-energy/nastaveni/wallbox" data-settings-link="wallbox">EV</a>
         <a class="settings" href="/smart-energy/nastaveni/topeni" data-settings-link="topeni">Topení a bojler</a>
         <a class="settings" href="/smart-energy/nastaveni/spotrebice" data-settings-link="spotrebice">Spotřebiče</a>
+        <a class="settings" href="/smart-energy/nastaveni/mistnosti" data-settings-link="mistnosti">Místnosti</a>
         <a class="settings" href="/smart-energy/nastaveni/ceny" data-settings-link="ceny">Ceny</a>
         <a class="settings" href="/smart-energy/protokol" data-settings-link="protokol">Protokol</a>
       </nav>
     </div>
   <main class="settings-page" hidden>
     <div class="detail">
-      <section class="card full tuning" data-settings-view="solar wallbox topeni spotrebice ceny">
+      <section class="card full tuning" data-settings-view="solar wallbox topeni spotrebice mistnosti ceny">
       <smart-energy-prices data-settings-view="ceny"></smart-energy-prices>
       <smart-energy-gas-prices data-settings-view="ceny"></smart-energy-gas-prices>
-      <smart-energy-heating-settings data-settings-view="topeni"></smart-energy-heating-settings>
+      <smart-energy-heating-settings data-settings-view="topeni mistnosti"></smart-energy-heating-settings>
       <details class="fold water-fold" data-settings-view="topeni"><summary>Teplá voda</summary>
         <div class="water-switch"></div>
         <div class="water-rules">
@@ -764,7 +765,7 @@ const applianceModeKeys = { ...Object.fromEntries(Object.entries(applianceModes)
   "Auto z FVE": "solar" };
 const outletNumbers = ["watts", "min_on_s", "min_off_s"];
 const settingsTitles = { solar: "Solární systém", wallbox: "EV", topeni: "Topení a bojler",
-  spotrebice: "Spotřebiče", notifikace: "Oznámení", ceny: "Ceny" };
+  spotrebice: "Spotřebiče", mistnosti: "Místnosti", notifikace: "Oznámení", ceny: "Ceny" };
 const viewAliases = { bojler: "topeni", auto: "wallbox", notifikace: "wallbox", limity: "solar", kokpit: "spotrebice", entity: "spotrebice" };
 const deviceRoles = {
   // Order: solar, battery, EPS, grid, ATS, inverter.
@@ -1483,6 +1484,7 @@ class SmartEnergyPanel extends HTMLElement {
     if (page === 1) {
       const view = viewAliases[sub] ?? sub;
       this.settingsView = Object.hasOwn(settingsTitles, view) ? view : "solar";
+      this.shadowRoot.querySelector("smart-energy-heating-settings").toggleAttribute("data-rooms", this.settingsView === "mistnosti");
       this.showSettingsView();
     }
     if (page === 1 && this.settingsView === "ceny" && this.currentHass && this.panelConfig) {
@@ -1490,7 +1492,7 @@ class SmartEnergyPanel extends HTMLElement {
         (type, changes) => this.callSettings(type, changes));
       this.openHeating("prices");
     }
-    if (page === 1 && this.settingsView === "topeni" && this.currentHass && this.panelConfig) {
+    if (page === 1 && ["topeni", "mistnosti"].includes(this.settingsView) && this.currentHass && this.panelConfig) {
       this.openHeating("settings");
       this.openHeating("tank", ".water-fold ");
     }

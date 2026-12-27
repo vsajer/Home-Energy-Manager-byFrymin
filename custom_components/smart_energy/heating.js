@@ -592,6 +592,9 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     this.innerHTML = `<style>
         smart-energy-heating-settings { display:block; }
         smart-energy-heating-settings[hidden] { display:none; }
+        /* The rooms have a page of their own; the element is the same one, so both pages share what was loaded. */
+        smart-energy-heating-settings:not([data-rooms]) .heat-rooms, [data-rooms] > .heat-intro, [data-rooms] > .heat-body > :not(.heat-more), [data-rooms] .heat-more > :not(.heat-rooms),
+        smart-energy-heating-settings:not([data-rooms]) > .heat-rooms-off, .heat-rooms-off[hidden] { display:none; }
         smart-energy-heating-settings input[type=checkbox] { width:20px; height:20px; justify-self:end; }
         .heat-choice { display:grid; grid-template-columns:100px minmax(0,1fr); align-items:center; gap:10px; margin-top:8px; font-size:13px; }
         .heat-sky { overflow-wrap:anywhere; margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; } .heat-sky h3 { margin:0 0 4px; font-size:14px; }
@@ -611,6 +614,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         ${sceneStyles}
       </style>
       <p class="hint heat-intro"></p>
+      <p class="hint heat-rooms-off" hidden>Nejdřív vyber, čím topíš: <a href="/smart-energy/nastaveni/topeni">Topení a bojler → Sestava</a>.</p>
       <div class="heat-body" hidden>
         <details class="fold heat-choose"><summary class="heat-setup">Sestava</summary><div class="heat-preview"></div><div class="heat-choices"></div>
           <p class="hint heat-use" hidden></p>
@@ -638,10 +642,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             <div class="heat-sky-table">${Object.entries(SKIES).map(([key, name]) =>
               `<label data-kind="${key}"><span>${name}</span><input type="number" min="-2" max="2" step="0.1" data-sky="${key}"><span>°C</span></label>`).join("")}</div>
             <p class="hint">Plus topí víc, minus míň. HEM hodnotu připočte k požadované teplotě doma, skutečný průměr nechá, jak je. Oteplení a ochlazení hlídá sám podle předpovědi.</p></div>
-          <p class="hint">Místnosti, jejich teploměry a okna vyplníš níž v části Místnosti. Když v některé zaškrtneš Řídí kotel, platí místo Teploty doma průměr takových místností.</p>
+          <p class="hint">Místnosti, jejich teploměry a okna vyplníš na kartě <a href="/smart-energy/nastaveni/mistnosti">Místnosti</a>. Když v některé zaškrtneš Řídí kotel, platí místo Teploty doma průměr takových místností.</p>
           ${field("Řídit topení", '<input type="checkbox" data-control="enabled">')}
         </details>
-        <details class="fold heat-rooms"><summary>Místnosti</summary>
+        <div class="heat-rooms">
           <p class="hint">Přidávej místnosti postupně, vyplnit stačí jen to, co máš. Z místností se zaškrtnutým <b>Řídí kotel</b> počítá HEM průměrnou teplotu doma; tu, kde je otevřené okno, vynechá. Místnost s vlastním termostatem má svůj cíl a kotel topí, i když teplo potřebuje jen ona.</p>
           <p class="hint heat-rooms-now"></p>
           <div class="heat-room-list"></div>
@@ -650,7 +654,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <p class="hint">Když je některé z oken celého domu otevřené, topení se zastaví.</p>
           <div class="form-grid">${field("Otevřené okno počítat až po (min)", '<input type="number" min="0" max="120" step="0.5" data-control="window_open">')}
             ${field("Zavřené okno počítat až po (min)", '<input type="number" min="0" max="120" step="0.5" data-control="window_closed">')}</div>
-          <p class="hint">Prodlevy platí pro topení i pro spotřebiče. Teplotu, vlhkost a okno místnosti použiješ v pravidlech spotřebiče: + podmínka → místnost.</p></details>
+          <p class="hint">Prodlevy platí pro topení i pro spotřebiče. Teplotu, vlhkost a okno místnosti použiješ v pravidlech spotřebiče: + podmínka → místnost.</p></div>
         <details class="fold heat-meter"><summary>Plynoměr</summary>
           <p class="hint">Máš-li v Home Assistantu stav plynoměru, vyber ho. Když ho nemáš, stačí jazýčkový kontakt na plynoměru: HEM počítá jeho sepnutí sám
             a vytvoří čidlo <b>HEM Gas Meter</b>, které jde použít i v panelu Energie.</p>
@@ -848,6 +852,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           : "Vyber, čím topíš a čím ohříváš vodu.";
     this.find(".heat-body").hidden = false;
     this.find(".heat-more").hidden = !settings.enabled;
+    this.find(".heat-rooms-off").hidden = settings.enabled;
     if (!settings.enabled && !this.draft) {
       // Offered straight away, used only when confirmed.
       this.draft = suggestion?.imported || Object.keys(suggestion?.found ?? {}).length ? Object.fromEntries(SETUP.map(([key]) => [key, suggestion.settings[key]])) : {};
