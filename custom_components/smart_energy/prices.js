@@ -68,10 +68,11 @@ class SmartEnergyPrices extends HTMLElement {
         smart-energy-prices a { color:var(--primary-color, #03a9f4); }
         smart-energy-prices table { font-size:13px; font-variant-numeric:tabular-nums; }
         smart-energy-prices th, smart-energy-prices td { padding:4px 10px 4px 0; white-space:nowrap; }
-        smart-energy-prices .price-now { font-size:17px; font-weight:650; margin:4px 0; }
       </style>
+      <section class="price-part" style="--part:#ffc53d" aria-labelledby="price-power">
+      <h3 id="price-power"><ha-icon icon="mdi:lightning-bolt"></ha-icon>Elektřina</h3>
       <p class="price-now"></p>
-      <details class="fold" open><summary>Ceny podle faktury</summary>
+      <details class="fold"><summary>Ceny podle faktury</summary>
         <p class="hint">Zadávej bez DPH, jak jsou na faktuře: elektřina v Kč za MWh, stálé platby v Kč za měsíc.</p>
         <p class="hint">Distribuci a poplatky na rok 2027 vydal ERÚ:
           <a href="https://eru.gov.cz/sites/default/files/obsah/prilohy/erv142026.pdf" target="_blank" rel="noopener noreferrer">distribuce (výměr 12/2026)</a>,
@@ -95,7 +96,7 @@ class SmartEnergyPrices extends HTMLElement {
         </div>
         <p class="price-billing"></p>
       </details>
-      <details class="fold" open><summary>Spotřeba a úspora po měsících</summary>
+      <details class="fold"><summary>Spotřeba a úspora po měsících</summary>
         <div class="table-wrap"><table><thead><tr><th>Měsíc</th><th>Ze slunce a baterie</th><th>Úspora</th>
           <th>Ze sítě VT</th><th>Ze sítě NT</th><th>Za elektřinu a stálé platby</th></tr></thead><tbody></tbody></table></div>
         <p class="hint price-note"></p>
@@ -106,7 +107,8 @@ class SmartEnergyPrices extends HTMLElement {
         <p class="price-energy"></p>
         <button type="button" class="action primary price-apply">Propsat do Energie</button>
       </details>
-      <p class="message price-message" role="status"></p>`;
+      <p class="message price-message" role="status"></p>
+      </section>`;
     for (const type of ["input", "change"]) {
       this.addEventListener(type, (event) => {
         event.stopPropagation();
@@ -165,7 +167,7 @@ class SmartEnergyPrices extends HTMLElement {
     if (!periods.some((row) => row.from === this.selected)) this.selected = current?.from ?? periods.at(-1)?.from ?? null;
     this.find(".price-now").textContent = current
       ? `Dnes: VT ${number(current.vt, 2)} Kč/kWh · NT ${number(current.nt, 2)} Kč/kWh · stálé platby ${number(current.monthly)} Kč/měsíc (s DPH)`
-      : "Zatím není zadaný žádný ceník.";
+      : "Zatím není zadaný žádný ceník elektřiny.";
     const select = this.find(".price-period");
     select.replaceChildren(...periods.map((row) => new Option("od " + czechDate(row.from), row.from, false, row.from === this.selected)));
     const period = periods.find((row) => row.from === this.selected);

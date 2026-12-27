@@ -14,7 +14,7 @@
   - Události: kdy domácí baterie dojde nebo bude plná (z průměru posledních 10 minut a zadané kapacity), začátek nabíjení baterie ze sítě podle pravidel, začátek a konec nízkého tarifu, nabíjení auta, ohřev bojleru, spotřebiče spouštěné podle hodin a východ slunce s předpovědí na zítra.
   - Časy se znakem ≈ jsou odhady. Pravidla závislé na čidlech (okno, teplota, přebytek) se předem odhadnout nedají, a proto v řádku nejsou.
 - Kliknutím na **spotřebič** se nad grafem ukážou dlaždice s malou křivkou: **Dnes** (kWh a doba provozu), **Příkon** (poslední hodina a dnešní maximum), **Sepnutí dnes** a **7 dní**. Spotřebiči bez měření příkonu zůstanou jen ty, pro které HEM má údaje.
-- **Nastavení → Ceny**: ceník se zadává jako na faktuře (bez DPH, Kč/MWh a Kč/měsíc) a má datum platnosti; změnu cen přidej jako **Nový ceník**.
+- **Nastavení → Ceny**: elektřina a plyn mají každý svůj rámeček. Ceník se zadává jako na faktuře (bez DPH, Kč/MWh a Kč/měsíc) a má datum platnosti; změnu cen přidej jako **Nový ceník**.
   - HEM z něj vytvoří senzory ceny VT, NT a aktuální ceny, počítadla odběru ze sítě VT a NT a senzor úspory. Tlačítko **Propsat do Energie** je v Energii Home Assistantu nastaví jako dvě přípojky ze sítě.
   - Bez hlavního elektroměru je odběr ze sítě odhad (spotřeba domu na síti, auto na síti a nabíjení domácí baterie). Přesné vyúčtování dávají odečty elektroměru v části **Vyúčtování a zálohy**.
   - Úspora po měsících se bere z měřičů solárů a baterie v Energii a z ceníku pro daný měsíc.

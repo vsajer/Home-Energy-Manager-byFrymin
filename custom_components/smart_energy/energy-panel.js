@@ -292,6 +292,14 @@ const layout = `
       background:color-mix(in srgb, #d98a00 16%, transparent); font-size:13px; }
     .missing-banner span { flex:1; }
     .optional-entities { margin-top:10px; }
+    /* The page of prices: one frame for the electricity, one for the gas. */
+    .price-part { padding:14px 14px 12px; border:1px solid var(--energy-line); border-left:4px solid var(--part); border-radius:12px;
+      background:linear-gradient(100deg,color-mix(in srgb,var(--part) 9%,transparent),transparent 45%); }
+    .price-part[hidden] { display:none; }
+    .card .price-part h3 { display:flex; align-items:center; gap:9px; margin:0; font-size:18px; }
+    .price-part h3 ha-icon { --mdc-icon-size:24px; color:var(--part); }
+    .price-part .price-now { font-size:16px; font-weight:650; margin:8px 0 4px; }
+    .price-part .message:empty { display:none; }
     details.fold, .device-entities, .optional-entities, details.settings-group { border:1px solid var(--energy-line); border-radius:8px; padding:0 12px; }
     details.fold, .device-entities, details.settings-group { margin-top:12px; }
     .tuning > details:first-of-type { margin-top:0; }

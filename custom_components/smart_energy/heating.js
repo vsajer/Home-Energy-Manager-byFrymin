@@ -687,9 +687,11 @@ class SmartEnergyGasPrices extends HeatingPart {
   connectedCallback() {
     if (this.built) return;
     this.built = true;
-    this.innerHTML = `<style>smart-energy-gas-prices { display:block; } smart-energy-gas-prices[hidden] { display:none; }</style>
-      <details class="fold heat-gas" hidden><summary>Plyn</summary>
-        <p class="price-now heat-gas-now"></p>
+    this.innerHTML = `<style>smart-energy-gas-prices { display:block; margin-top:16px; } smart-energy-gas-prices[hidden] { display:none; }</style>
+      <section class="price-part heat-gas" style="--part:#ff8a4c" aria-labelledby="price-gas" hidden>
+      <h3 id="price-gas"><ha-icon icon="mdi:fire"></ha-icon>Plyn</h3>
+      <p class="price-now heat-gas-now"></p><p class="hint heat-gas-note"></p>
+      <details class="fold"><summary>Ceny podle faktury</summary>
         <p class="hint">Zadávej bez DPH, jak jsou ceny na faktuře. Kolik kWh je v m³, najdeš na faktuře jako přepočet (spalné teplo krát objemový koeficient).</p>
         <div class="form-grid">
           <label class="form-row"><span>Ceník</span> <select class="gas-period"></select></label>
@@ -699,8 +701,9 @@ class SmartEnergyGasPrices extends HeatingPart {
         </div>
         <div class="buttons"><button type="button" class="action gas-add">Nový ceník (změna cen)</button>
           <button type="button" class="action gas-remove">Smazat tento ceník</button></div>
-        <p class="message heat-message" role="status"></p>
-      </details>`;
+      </details>
+      <p class="message heat-message" role="status"></p>
+      </section>`;
     this.own((input) => this.changed(input));
     this.find(".gas-add").addEventListener("click", () => {
       const { periods } = this.state.settings.gas;
@@ -753,9 +756,10 @@ class SmartEnergyGasPrices extends HeatingPart {
       this.selected = ([...periods].reverse().find((row) => row.from <= todayIso()) ?? periods[0])?.from ?? null;
     }
     this.find(".heat-gas-now").textContent = known(prices.gas)
-      ? `Dnes: plyn ${money(prices.gas)}/kWh · ${money(prices.gas * kwh_per_m3)}/m³ · teplo ${money(prices.heat_vt)}/kWh${known(prices.gas_month) ? ` · stálé platby ${money(prices.gas_month)} měsíčně (s DPH)` : ""}.`
-      + (prices.gas_from_energy ? " Cena je z panelu Energie, stálé platby v ní nejsou." : "")
+      ? `Dnes: ${money(prices.gas)}/kWh · ${money(prices.gas * kwh_per_m3)}/m³${known(prices.gas_month) ? ` · stálé platby ${money(prices.gas_month)}/měsíc (s DPH)` : ""}`
       : "Zatím není zadaný žádný ceník plynu.";
+    this.find(".heat-gas-note").textContent = [known(prices.heat_vt) && `Teplo z kotle vyjde na ${money(prices.heat_vt)}/kWh.`,
+      prices.gas_from_energy && "Cena je z panelu Energie. Stálé platby v ní nejsou, doplníš je v ceníku níže."].filter(Boolean).join(" ");
     this.find(".gas-period").replaceChildren(...periods.map((row) => new Option("od " + czechDate(row.from), row.from, false, row.from === this.selected)));
     const period = periods.find((row) => row.from === this.selected);
     const typing = this.getRootNode().activeElement;
