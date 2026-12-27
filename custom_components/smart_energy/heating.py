@@ -463,6 +463,8 @@ def main_source_wins(settings, values, usable, cold, heat, coil):
 
     The coil gives way only to a source that works and keeps the water warm; in any doubt it heats as before.
     """
+    if settings["water"] != "tank":
+        return False  # nothing but the coil heats that water
     if not (settings["enabled"] and (settings["cheaper_source"] or settings.get("tank", {}).get("enabled")) and usable) or cold or None in (heat, coil):
         return False
     return values.get("water_enabled") is not False and heat < coil
