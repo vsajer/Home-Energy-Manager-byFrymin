@@ -253,7 +253,7 @@ export function heatingFacts(data, shared, boiler = {}, tank = {}) {
       shared ? coil ? "ohřívá se" : "neohřívá se" : "přiřaď ho v Nastavení → Topení a bojler"]);
   } else if (data.water === "tank") {
     tiles.push(["Bojler", waterNow === null ? "—" : Math.round(waterNow) + (known(data.water_target) && data.water_target > 0
-      ? " → " + Math.round(data.water_target) : "") + " °C", lines(coil ? "hřeje spirála" : water ? "ohřívá se" : off ? "" : data.tank?.state === "sun" ? "čeká na slunce" : "neohřívá se"), ...spent("water"),
+      ? " → " + Math.round(data.water_target) : "") + " °C", lines(coil ? "hřeje spirála" : water ? "ohřívá se" : off ? "" : data.tank?.state === "sun" ? "čeká na soláry" : "neohřívá se"), ...spent("water"),
     coilToday && "spirála " + coilToday]);
   } else if (data.water === "flow") {
     tiles.push([waterName, off ? "—" : !water ? "Neteče" : known(data.water_flow) ? shown("water_flow", data.water_flow) : "Teče", "průtokem", ...spent("water")]);
@@ -1227,7 +1227,7 @@ class SmartEnergyHeatingTank extends HeatingPart {
         .tank-sun { margin-top:10px; } .tank-on .tank-sun-kwh, .tank-drop .tank-sun-kwh { width:64px; height:auto; }
         .tank-aim[hidden], .tank-comfort[hidden], .tank-drop[hidden], .tank-switches[hidden] { display:none; }
         .tank-late input[type=time] { width:auto; height:auto; }
-        smart-energy-heating-tank :is(.tank-rules, .tank-two, .tank-direct, .tank-cheaper)[hidden] { display:none; }
+        smart-energy-heating-tank :is(.tank-rules, .tank-two, .tank-both, .tank-coil, .heat-degrees label, .tank-direct, .tank-cheaper)[hidden] { display:none; }
         .tank-table { width:100%; border-collapse:collapse; margin-top:8px; font-size:13px; font-variant-numeric:tabular-nums; }
         .tank-table th, .tank-table td { padding:5px 4px; text-align:right; border-top:1px solid #456581; } .tank-table th:first-child, .tank-table td:first-child { text-align:left; }
         .tank-table thead th { border:0; color:#b8cbdc; font-weight:400; font-size:12px; }
@@ -1245,12 +1245,12 @@ class SmartEnergyHeatingTank extends HeatingPart {
         <div class="tank-on"><p class="tank-now"></p><p class="hint tank-hint"></p>
           <div class="tank-heat tank-hand" role="group" aria-label="Ohřát vodu hned"></div></div></div>
       <div class="tank-on tank-rules">
-        <div class="heat-part"><h3>Teploty vody (°C)</h3><div class="heat-degrees">${degrees("target", "Běžná", 35, 60)}${degrees("minimum", "Nejméně", 30, 50)}${degrees("solar", "Ze slunce", 35, 75)}</div>
-          <p class="hint">Pod nejnižší teplotou ohřeje vodu <span class="tank-by"></span> kdykoli. Ze slunce ohřívá spirála, když svítí tlačítko SOLAR.</p>
-          <label class="heat-week tank-sun tank-late"><input type="checkbox" data-tank="late"> <span>Když slunce vodu do <input type="time" data-tank="late_at" aria-label="Hodina"> neohřeje na běžnou teplotu, dohřeje ji <span class="tank-by"></span></span></label>
-          <label class="heat-week tank-sun tank-two"><input type="checkbox" data-tank="wait_sun"> <span>Kotel počká na slunce, když má být dnes aspoň
+        <div class="heat-part"><h3>Teploty vody (°C)</h3><div class="heat-degrees">${degrees("target", "Běžná", 35, 60)}${degrees("minimum", "Nejméně", 30, 50)}${degrees("solar", "Ze solárů", 35, 75)}</div>
+          <p class="hint">Pod nejnižší teplotou ohřeje vodu <span class="tank-by"></span> kdykoli<span class="tank-coil">, i ze sítě. S volbou SOLAR ohřívá spirála přebytkem ze solárů</span>.</p>
+          <label class="heat-week tank-sun tank-late"><input type="checkbox" data-tank="late"> <span>Když voda v <input type="time" data-tank="late_at" aria-label="Hodina"> nemá běžnou teplotu, dohřeje ji <span class="tank-late-by"></span></span></label>
+          <label class="heat-week tank-sun tank-both"><input type="checkbox" data-tank="wait_sun"> <span>Kotel počká na přebytek ze solárů, když má dnešní výroba být aspoň
             <input class="tank-sun-kwh" type="number" min="0" max="1000" step="1" data-tank="sun_kwh" aria-label="Předpověď výroby v kWh"> kWh</span></label>
-          <p class="hint tank-forecast tank-two"></p></div>
+          <p class="hint tank-forecast tank-both"></p></div>
         <div class="heat-part tank-two"><h3>Časy pro kotel</h3>
           <label class="heat-week"><input type="checkbox" data-week> Ohřívat kotlem jen v tyto časy</label>
           <div class="heat-windows-list"></div>
@@ -1382,7 +1382,7 @@ class SmartEnergyHeatingTank extends HeatingPart {
     const when = tank.until && tank.state !== "hand" && new Date(tank.until).toLocaleString("cs-CZ", { weekday:"short", hour:"2-digit", minute:"2-digit" });
     this.find(".tank-now").textContent = tank.text;
     this.find(".tank-hint").textContent = [when && known(tank.next) ? `Od ${when} ${number(tank.next)} °C.` : "",
-      this.data.coil && !tank.ready?.coil && tank.state !== "blocked" ? "Spirála se nepoužije: je vypnutá tlačítkem OFF nebo má vypnutou automatiku." : ""].filter(Boolean).join(" ");
+      this.data.coil && this.data.water !== "electric" && !tank.ready?.coil && tank.state !== "blocked" ? "Spirála se nepoužije: je vypnutá tlačítkem OFF nebo má vypnutou automatiku." : ""].filter(Boolean).join(" ");
     const press = (text, source, disabled) => {
       const button = make("button", { type:"button", className:"action", textContent:text, disabled });
       button.addEventListener("click", () => this.heat(source));
@@ -1401,9 +1401,14 @@ class SmartEnergyHeatingTank extends HeatingPart {
     this.find(".tank-direct").hidden = alone;
     this.all(".tank-rules").forEach((box) => { box.hidden = !alone && settings.water !== "tank"; });
     this.all(".tank-two").forEach((box) => { box.hidden = alone; });
+    // The solar surplus reaches the water only through the coil.
+    this.all(".tank-coil").forEach((text) => { text.hidden = !settings.coil; });
+    this.all(".tank-both").forEach((box) => { box.hidden = alone || !settings.coil; });
+    this.find('[data-tank="solar"]').closest("label").hidden = !settings.coil;
+    this.find(".tank-late-by").textContent = alone ? "spirála ze sítě" : settings.coil ? "levnější zdroj" : source;
     this.all(".tank-by").forEach((text) => { text.textContent = alone ? "spirála" : settings.coil ? "levnější zdroj" : source; });
     this.find(".tank-ask").textContent = alone ? "Hlídat teplotu vody" : settings.coil ? "Řídit ohřev vody kotlem i spirálou" : "Řídit ohřev vody kotlem";
-    this.find(".tank-off").textContent = alone ? "HEM pohlídá nejnižší teplotu a dohřeje vodu, když ji slunce neohřeje."
+    this.find(".tank-off").textContent = alone ? "HEM pohlídá nejnižší teplotu a a když přebytek ze solárů nestačí, dohřeje vodu ze sítě."
       : settings.coil ? "Kotel i spirála ohřívají stejnou vodu. HEM pak vybere ten zdroj, který je zrovna výhodnější, a kotli nastaví teplotu vody."
         : "HEM kotli nastaví teplotu vody podle času a nejnižší teploty.";
     this.find(".tank-cheaper").hidden = !settings.coil || settings.water !== "tank" || !["gas", "pump"].includes(settings.source);

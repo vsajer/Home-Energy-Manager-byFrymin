@@ -172,8 +172,10 @@ class TankRules:
         boiler_ready = state is not None and state.state not in ("unavailable", "unknown") and not off
         hand = self._hand(now, {"boiler": boiler_ready, "coil": coil["ready"]})
         sun = self._sun(coil, now)
+        # The hours of the program are for the boiler.
+        tank = {**self.settings, "program": {"enabled": False, "rows": []}} if self.alone else self.settings
         plan = tank_plan(
-            self.settings, dt_util.now(), water, self.memory.get("low", False), boiler=boiler_ready, coil=coil["ready"],
+            tank, dt_util.now(), water, self.memory.get("low", False), boiler=boiler_ready, coil=coil["ready"],
             heat_price=self.monitor.heat_price(), coil_price=self.controller.price(), sun=sun,
             night=coil["night"], hand=hand, late=self._late(water) and now >= self._sun_until)
         if plan["low"] != self.memory.get("low", False):
@@ -242,18 +244,18 @@ class TankRules:
         else:
             tail = "" if boiler_ready else " Kotel teď ohřev vody nenabízí."
         return {"low": f"Voda je pod minimem, ohřívá ji {'spirála' if plan['cheaper'] == 'coil' else 'kotel'}.",
-                "sun": "Kotel čeká na slunce, hlídá jen minimum.", "night": "V nízkém tarifu je levnější spirála, kotel hlídá jen minimum.",
-                "late": f"Slunce vodu do nastavené hodiny neohřálo, ohřívá ji {'spirála' if plan['cheaper'] == 'coil' else 'kotel'}.",
+                "sun": "Kotel čeká na přebytek ze solárů, hlídá jen minimum.", "night": "V nízkém tarifu je levnější spirála, kotel hlídá jen minimum.",
+                "late": f"Voda v nastavenou hodinu neměla běžnou teplotu, ohřívá ji {'spirála' if plan['cheaper'] == 'coil' else 'kotel'}.",
                 "idle": "Mimo nastavené časy kotel hlídá jen minimum.",
                 "target": f"Kotel drží vodu na {plan['boiler']:.0f} °C."}[plan["state"]] + tail
 
     @staticmethod
     def _coil_text(plan, ready):
         if not ready:
-            return "Spirálu teď HEM nemůže zapnout, je vypnutá nebo má vypnutou automatiku."
+            return "Pravidla teď neohřívají: bojler je na OFF nebo má vypnutou automatiku. Zvol SOLAR nebo NT."
         return {"low": "Voda je pod minimem, ohřívá ji spirála.",
-                "late": "Slunce vodu do nastavené hodiny neohřálo, ohřívá ji spirála."}.get(
-                    plan["state"], "Spirála ohřívá podle tlačítek SOLAR a NT, HEM k tomu hlídá minimum.")
+                "late": "Přebytek ze solárů do nastavené hodiny nestačil, spirála dohřívá ze sítě."}.get(
+                    plan["state"], "Spirála ohřívá podle voleb SOLAR a NT, HEM k tomu hlídá nejnižší teplotu.")
 
     def _trouble(self, key, holds, text):
         if holds:

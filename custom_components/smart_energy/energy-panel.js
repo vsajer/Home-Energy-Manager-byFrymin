@@ -148,7 +148,6 @@ const layout = `
     .day-row { display:flex; flex-direction:column; align-items:center; gap:2px; }
     .device-rules.absent, .water-fold.absent, .water-coil.absent, .water-switch.absent { display:none; }
     .device-switches + .outlet-heading { margin-top:10px; }
-    .card .water-coil > h3 { margin:18px 0 0; } .water-switch:not(.absent) ~ .water-coil > h3 { display:none; }
     /* The rule cards fold away like the other settings groups. */
     .device-rules:is([data-device], [data-fold]) { border:0; padding:0; margin:0; }
     /* The car and the boiler are switched above their rules, in a frame of their own. */
@@ -166,6 +165,7 @@ const layout = `
     .device-head { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:12px; align-items:center; margin-bottom:8px; }
     .device-head .appliance-state { display:block; font-size:12px; color:var(--secondary-text-color); }
     .device-head { position:relative; }
+    @media (max-width:560px) { .device-head { grid-template-columns:minmax(0,1fr) auto; } .device-head > .appliance-switch { grid-column:1 / -1; justify-self:start; } }
     .device-rules[data-device=battery] { position:relative; }
     .device-head .appliance-preview, .device-rules > .appliance-preview { left:0; right:0; top:calc(100% + 4px); }
     .appliance-found { margin-bottom:10px; }
@@ -577,19 +577,19 @@ const layout = `
       <smart-energy-heating-settings data-settings-view="topeni"></smart-energy-heating-settings>
       <details class="fold water-fold" data-settings-view="topeni"><summary>Teplá voda</summary>
         <div class="water-switch"></div>
-        <smart-energy-heating-tank hidden></smart-energy-heating-tank>
-        <div class="water-coil"><h3>Elektrický bojler nebo spirála</h3>
+        <div class="water-coil">
         <div class="device-rules" data-fold>
           <div class="device-rules" data-device="boiler"></div>
-          <details class="settings-group"><summary>Pravidla ohřevu</summary>
+          <details class="settings-group"><summary>Co dělá SOLAR, NT a EPS</summary>
           <div class="fixed-rules boiler-rules">
             <details data-rule="solar"><summary><strong>SOLAR</strong> <span></span></summary><div></div></details>
             <details data-rule="night"><summary><strong>NT</strong> <span></span></summary><div></div></details>
             <details data-rule="guard"><summary><strong>EPS</strong> <span></span></summary><div></div></details>
           </div>
           </details>
-        </div>
-        <div class="water-groups"></div></div>
+        </div></div>
+        <smart-energy-heating-tank hidden></smart-energy-heating-tank>
+        <div class="water-coil water-groups"></div>
       </details>
       <details class="fold mode-setting" data-settings-view="solar">
           <summary>Nastavení systému</summary>
@@ -1945,7 +1945,7 @@ class SmartEnergyPanel extends HTMLElement {
   // The hot water has its fold when something heats it. The switch is there only to mend a difference from the setup.
   showWater() {
     const fold = this.shadowRoot.querySelector(".water-fold"), electric = this.controlSnapshot?.has_boiler !== false;
-    fold.querySelector(".water-coil").classList.toggle("absent", !electric);
+    fold.querySelectorAll(".water-coil").forEach((part) => part.classList.toggle("absent", !electric));
     const heating = this.shadowRoot.querySelector("smart-energy-heating-settings").state?.settings ?? this.heatingNow;
     const agreed = heating?.enabled !== true || heating.coil === electric;
     fold.querySelector(".water-switch").classList.toggle("absent", agreed);
@@ -3114,8 +3114,8 @@ class SmartEnergyPanel extends HTMLElement {
       summary = card.override ? "Ručně " + (card.override === "on" ? "zapnuto" : "vypnuto")
         : rules.length ? describeRule(rules[index], index, card.verbs) : "Bez pravidel";
     }
-    const text = [info, summary, battery ? values.battery_charge?.reason : values.reason,
-      shared.interventions_active === false && "Aktivní řízení HEM je vypnuté, volba se jen uloží"]
+    const text = [...new Set([info, summary, battery ? values.battery_charge?.reason : values.reason,
+      shared.interventions_active === false && "Aktivní řízení HEM je vypnuté, volba se jen uloží"])]
       .filter(Boolean).join(" · ");
     for (const [target, value] of [[card.state, text], [card.power, Number.isFinite(power) ? quantity(power, "W") : "—"]]) {
       if (target.textContent !== value) target.textContent = value;

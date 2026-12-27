@@ -196,11 +196,13 @@ def test_the_late_heating_comes_once_a_day(tank):
 
 
 def test_a_tank_of_its_own_is_heated_by_the_coil_only(tank):
-    tank.settings = {**tank.settings, "source": "none", "tank": {"enabled": True}}
+    # The hours are for the boiler, so they mean nothing here.
+    tank.settings = {**tank.settings, "source": "none", "tank": {"enabled": True, "program": MORNING}}
     tank.coil["temperature"] = 38
     tank.start()
     published = tank.published["tank"]
     assert (published["state"], published["ready"]["boiler"], tank.monitor.tank.coil()["goal"]) == ("low", False, 45)
+    assert published["next"] is None and published["until"] is None
     assert tank.sent == [] and tank.published["state"] == "idle" and "Kotel" not in published["text"]
     tank.run(3600)
     assert not any("neposílá" in text for text in tank.published["warnings"])
