@@ -579,7 +579,6 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <p class="hint">HEM podle počasí a teploty doma sám počítá, jak teplou vodu má kotel posílat. Do kotle zapisuje jen tuto teplotu.
             Funguje jen se zapnutým Řízením HEM. Termostat na zdi, který kotel také řídí, by se s HEM přetahoval.</p>
           <p class="hint heat-control-now"></p>
-          <div class="buttons"><button type="button" class="action heat-sat" hidden>Převzít nastavení ze SAT</button></div>
           <div class="entity-lines heat-control-fields"></div>
           <div class="form-grid">
             ${field("Teplota vody při −12 °C venku", '<input type="number" min="25" max="80" step="0.5" data-control="design">')}
@@ -649,10 +648,6 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       });
     });
     this.find(".heat-setup-back").addEventListener("click", () => { this.draft = {}; this.show(); });
-    this.find(".heat-sat").addEventListener("click", () => this.save((settings) => {
-      const { emitter, control } = this.state.sat;
-      Object.assign(settings, { emitter:settings.emitter === "both" ? "both" : emitter, control:{ ...control, enabled:settings.control.enabled } });
-    }));
     this.find(".heat-task-add").addEventListener("click", () => this.save((settings) => {
       settings.tasks.push({ label:"Roční prohlídka", due:todayIso().replace(/^\d+/, (year) => Number(year) + 1).replace("-02-29", "-02-28"), months:12 });
     }));
@@ -826,7 +821,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
   }
 
   showControl(typing) {
-    const { settings:{ control }, sat } = this.state;
+    const { control } = this.state.settings;
     const states = Object.values(this.hass.states);
     const name = (id) => this.hass.states[id]?.attributes.friendly_name ?? id;
     this.all("[data-control]").forEach((input) => {
@@ -865,10 +860,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         return button;
       }), add);
     }
-    this.find(".heat-sat").hidden = !sat || control.enabled;
     const now = this.hass.states["sensor.smart_energy_heating"]?.attributes.control;
-    this.find(".heat-control-now").textContent = control.enabled ? (now?.text ? "Teď: " + now.text : "")
-      : sat ? "Našel jsem SAT. Jeho nastavení můžeš převzít. HEM začne řídit, až SAT v Zařízení a službách zakážeš." : "";
+    this.find(".heat-control-now").textContent = control.enabled && now?.text ? "Teď: " + now.text : "";
   }
 
   showFields(typing) {

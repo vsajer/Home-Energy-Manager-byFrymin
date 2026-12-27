@@ -17,7 +17,7 @@ from .heating import (FIELDS, METERS, MODE_FIELDS, HeatingCounters, clean, error
                       imported, main_source_wins, mode, reading, service_plan, water_cold)
 from .notify_out import send_notice
 from .tank_rules import TankRules
-from .thermostat import HeatingThermostat, from_sat
+from .thermostat import HeatingThermostat
 
 _LOGGER = logging.getLogger(__name__)
 TICK_SECONDS = 30
@@ -406,11 +406,6 @@ class HeatingMonitor:
                 await send_notice(self.hass, target, "🔥 Topení", text, {"url": "/smart-energy", "clickAction": "/smart-energy"})
         except (HomeAssistantError, TimeoutError):
             self.controller.audit.record("automatic", "appliance_notification", None, error="Oznámení se nepodařilo odeslat.")
-
-    def sat(self):
-        """Settings of Smart Autotune Thermostat ready to be taken over, or None."""
-        entry = next((entry for entry in self.hass.config_entries.async_entries("sat") if entry.source != "ignore"), None)
-        return None if entry is None else from_sat(entry)
 
     async def suggestion(self):
         """Settings to start with: from the older integration, else from what Home Assistant already knows."""

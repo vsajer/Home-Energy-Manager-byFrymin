@@ -13,7 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .heating import PRESETS, clean_control, clean_thermostat, reading, wanted
+from .heating import PRESETS, clean_thermostat, reading, wanted
 from .heating_control import Regulation, ahead
 
 _LOGGER = logging.getLogger(__name__)
@@ -26,30 +26,6 @@ FORECAST_SECONDS, FORECAST_LASTS = 1800, 3 * 3600
 WIND = {"km/h": 1, "m/s": 3.6, "mph": 1.609, "kn": 1.852, "ft/s": 1.097}
 MILD = 0  # °C assumed outside once the weather has been unknown for hours
 CLIMATE = f"climate.{DOMAIN}_heating"
-
-
-def from_sat(entry):
-    """HEM's settings in the place of those of Smart Autotune Thermostat, or None when they make no sense here."""
-    stored = {**entry.data, **entry.options}
-
-    def first(value):
-        return (value[0] if value else "") if isinstance(value, list) else value or ""
-
-    emitter = "floor" if stored.get("heating_system") == "underfloor" else "radiator"
-    raw = {"room": first(stored.get("inside_sensor_entity_id")), "outside": first(stored.get("outside_sensor_entity_id")),
-           "rooms": stored.get("secondary_climates") or [], "windows": stored.get("window_sensors") or []}
-    numbers = {"max_flow": stored.get("maximum_setpoint"),
-               # Both curves meet at -12 °C outside and 20 °C inside.
-               "design": (20 if emitter == "floor" else 27.2) + 10.88 * float(stored.get("heating_curve_coefficient") or 2),
-               **{key: stored.get(f"{key}_temperature") for key in PRESETS}}
-    try:
-        limits = clean_control({}, emitter)
-        raw.update({key: round(float(value) * 2) / 2 for key, value in numbers.items() if value is not None})
-        raw["design"] = max(25, min(raw["design"], 45 if emitter == "floor" else 80))
-        raw["max_flow"] = max(25, min(raw.get("max_flow", limits["max_flow"]), 50 if emitter == "floor" else 80))
-        return {"emitter": emitter, "control": clean_control(raw, emitter)}
-    except (TypeError, ValueError):
-        return None
 
 
 class HeatingThermostat:

@@ -4,6 +4,7 @@
 
 - Termostat, režimy DOMA, NOC, PRYČ a OFF i časový program jsou přímo v okně **Topení**. Když je Regulace topení vypnutá, okno to řekne a jde v něm rovnou zapnout.
 - Plynoměr na schématu ukazuje jedno desetinné místo.
+- Nabídka převzít nastavení ze SAT je pryč, HEM řídí topení sám.
 
 ## 4.4.2
 

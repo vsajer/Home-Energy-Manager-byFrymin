@@ -344,18 +344,6 @@ def test_other_rooms_can_ask_for_heat(house):
     assert house.sent[-1] == 0
 
 
-def test_settings_of_sat_are_taken_over(house):
-    entry = SimpleNamespace(data={"inside_sensor_entity_id": "sensor.room", "outside_sensor_entity_id": ["weather.home"],
-                                  "heating_system": "radiators", "secondary_climates": ["climate.attic"]},
-                            options={"heating_curve_coefficient": 1.5, "maximum_setpoint": 55, "home_temperature": 20.5})
-    found = house.module.from_sat(entry)
-    assert found["emitter"] == "radiator"
-    assert found["control"] | {"room": "sensor.room", "outside": "weather.home", "rooms": ["climate.attic"], "design": 43.5,
-                               "max_flow": 55, "home": 20.5, "enabled": False} == found["control"]
-    entry.data["inside_sensor_entity_id"] = "input_number.room"
-    assert house.module.from_sat(entry) is None
-
-
 def test_gas_is_split_between_the_heating_and_the_water(house):
     house.settings["entities"] = {**ENTITIES, "hot_water": "binary_sensor.tap", "modulation": "sensor.power"}
     for entity, value in (("binary_sensor.tap", "off"), ("sensor.power", "20"), ("binary_sensor.burner", "on"),
