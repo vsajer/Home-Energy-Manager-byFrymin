@@ -1,6 +1,6 @@
 # Změny
 
-## Připravuje se
+## 4.3.0
 
 - Schéma v kartě Solární systém: baterie je nakreslená jako tužkový článek s dílky podle nabití. Plynoměr stojí nad kotlem a kotel pod ním ukazuje výkon hořáku a teplotu vody.
 - Bojler je ve schématu před Autem, hned vedle kotle.
