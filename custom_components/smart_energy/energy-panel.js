@@ -334,6 +334,9 @@ const layout = `
     .detail-dialog::backdrop { background:#060b14bd; }
     .detail-dialog > .card { border:0; border-radius:0; }
     .dialog-close { margin-inline-start:auto; }
+    /* The way out stays at hand however far down the window is scrolled. */
+    .detail-dialog .panel-heading { position:sticky; top:0; z-index:5; background:#1c2f33; margin:-4px -8px 8px; padding:8px; border-radius:12px; }
+    .detail-dialog .panel-heading h2 { margin:0; }
     /* Detail windows share the look of the overview cards. */
     .detail-dialog { border-color:#395c58; border-radius:18px; color:#eaf5ff; box-shadow:0 24px 60px #000c;
       background:radial-gradient(ellipse at 42% 0%,#223d3c,#172c31 45%,#112027); }
