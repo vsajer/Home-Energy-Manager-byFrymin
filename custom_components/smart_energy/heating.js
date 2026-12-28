@@ -368,24 +368,33 @@ export function weatherScene(kind, night) {
     <linearGradient id="${id}rain" x2="0" y2="1"><stop stop-color="#c3d2dd"/><stop offset="1" stop-color="#637c91"/></linearGradient></defs>${body}</svg>`;
 }
 
-// The news under the picture of the sun and of the heating: a long message alone, two short ones together, changing by fading out and in.
+// The news under the picture of the sun and of the heating: two side by side where they fit, changing by fading out and in.
 export const newsBox = '<div class="news" hidden><div class="news-text"><span></span></div></div>';
 export const newsStyles = `
-    /* What is coming; two lines are kept for it where it is narrow, so nothing moves. */
+    /* What is coming; two lines are kept for a long one where it is narrow, so nothing moves. */
     .news { container-type:inline-size; margin:8px 10px 7px; padding:3px 12px; border-radius:8px; background:#0b1b2bcc;
       border:1px solid #456581; font-size:12px; line-height:16px; color:#cfe6f7; text-align:center; }
     .news-text { display:grid; align-content:center; min-height:16px; transition:opacity .6s ease; }
     .news-text.fade { opacity:0; }
-    @container (max-width:520px) { .news-text { min-height:32px; } .news-line { display:block; } .news-gap { display:none; } }
+    @container (max-width:520px) { .news-text { min-height:32px; } }
     .news b { color:#fff; font-variant-numeric:tabular-nums; }
     @media (prefers-reduced-motion: reduce) { .news-text { transition:none; } }`;
 
-// Two neighbours short enough to share the box go together: one under the other where it is narrow, else side by side.
-function newsPages(lines) {
-  const short = (line) => line && ((line.time ? line.time + " " : "") + line.text).length <= 38;
+const NEWS_GAP = "\u2002•\u2002";
+
+// Two neighbours go together when one line of the box holds them both.
+function newsPages(lines, box) {
+  const style = getComputedStyle(box), ruler = document.createElement("canvas").getContext("2d");
+  const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 6;
+  const width = (text, weight = "normal") => {
+    ruler.font = `${weight} ${style.fontSize} ${style.fontFamily}`;
+    return ruler.measureText(text).width;
+  };
+  const length = (line) => width(line.time ?? "", "bold") + width((line.time ? " " : "") + line.text);
   const pages = [];
   for (let index = 0; index < lines.length; index += 1) {
-    pages.push(short(lines[index]) && short(lines[index + 1]) ? [lines[index], lines[++index]] : [lines[index]]);
+    const pair = index + 1 < lines.length && length(lines[index]) + width(NEWS_GAP) + length(lines[index + 1]) <= room;
+    pages.push(pair ? [lines[index], lines[++index]] : [lines[index]]);
   }
   return pages;
 }
@@ -397,7 +406,7 @@ function writeNews(box) {
     time.textContent = line.time ?? "";
     part.append(time, (line.time ? " " : "") + line.text);
     gap.className = "news-gap";
-    gap.textContent = "\u2003•\u2003";
+    gap.textContent = NEWS_GAP;
     return index ? [gap, part] : [part];
   });
   box.querySelector(".news-text > span").replaceChildren(...parts);
@@ -426,12 +435,12 @@ function turnNews(box) {
 }
 
 export function runNews(box, lines) {
-  const key = JSON.stringify(lines);
   box.hidden = !lines.length;
+  const key = JSON.stringify([lines, box.clientWidth]);
   if (key !== box.newsKey && lines.length) {
     // The message on show stays, also when its numbers change or others come and go.
     const same = (line) => (line?.text ?? "").replace(/\d+/g, "");
-    const shown = same(box.newsPages?.[box.newsAt]?.[0]), pages = newsPages(lines);
+    const shown = same(box.newsPages?.[box.newsAt]?.[0]), pages = newsPages(lines, box);
     const found = box.newsPages ? pages.findIndex((page) => page.some((line) => same(line) === shown)) : -1;
     box.newsAt = found >= 0 ? found : (box.newsAt ?? 0) % pages.length;
     if (found < 0) box.newsReplaced = true;
