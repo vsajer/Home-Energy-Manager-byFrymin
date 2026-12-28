@@ -97,7 +97,7 @@ export const skyStyles = calm || sky === "off" ? "" : `<style>
     right:var(--hem-sky-side,0); top:var(--hem-sky-top,0); background-image:var(--hem-sky-image,none);
     background-position:right top; background-repeat:var(--hem-sky-repeat,repeat); animation:var(--hem-sky-run,none); }
   @keyframes hem-fall { to { transform:translateY(320px); } }
-  @keyframes hem-glow { from { opacity:.45; } to { opacity:1; } }
+  @keyframes hem-glow { from { opacity:.65; } to { opacity:1; } }
   @keyframes hem-drift { from { transform:translateX(-18px); } to { transform:translateX(18px); } }
   @media (prefers-reduced-motion: reduce) { .card::after { content:none; } }
 </style>`;
@@ -107,23 +107,23 @@ const picture = (width, height, body) => `url("data:image/svg+xml,${encodeURICom
 // Places spread evenly yet without a visible order, kept clear of the edges so the tile repeats without a seam.
 const spread = (count, width, height, from = 1) => Array.from({ length:count }, (_, index) => [
   Math.round(10 + ((index + from) * .7548776662 % 1) * (width - 20)), Math.round(14 + ((index + from) * .5698402909 % 1) * (height - 28))]);
-const flakes = spread(17, 320, 320).map(([x, y], index) =>
+const flakes = spread(9, 320, 320).map(([x, y], index) =>
   `<path transform='translate(${x} ${y}) scale(${[1, .65, .9, .5][index % 4]}) rotate(${index * 23})' d='M0-5V5M-4.3-2.5 4.3 2.5M-4.3 2.5 4.3-2.5'/>`);
 const dots = (places, sizes) => places.map(([x, y], index) => `<circle cx='${x}' cy='${y}' r='${sizes[index % sizes.length]}'/>`).join("");
 const SKY_LOOKS = {
-  snow: { top:"-320px", run:"hem-fall 17s linear infinite", image:picture(320, 320,
-    `<g stroke='#fff' stroke-width='1.1' stroke-linecap='round' opacity='.55'>${flakes.join("")}</g>` +
-    `<g fill='#fff' opacity='.4'>${dots(spread(20, 320, 320, 40), [1.6, 1, 1.3])}</g>`) },
-  rain: { top:"-320px", run:"hem-fall 1.3s linear infinite", image:picture(320, 320,
-    `<g stroke='#7fd0ff' stroke-width='1.3' stroke-linecap='round' opacity='.42'>${spread(44, 320, 320, 7).map(([x, y]) => `<path d='M${x} ${y - 7}l-3 14'/>`).join("")}</g>`) },
-  sun: { top:"0", repeat:"no-repeat", run:"hem-glow 4s ease-in-out infinite alternate", image:picture(240, 180,
-    "<radialGradient id='g' cx='.5' cy='.5' r='.5'><stop stop-color='#ffe27a' stop-opacity='.65'/><stop offset='.35' stop-color='#ffb52e' stop-opacity='.28'/><stop offset='1' stop-color='#ffb52e' stop-opacity='0'/></radialGradient>" +
-    "<circle cx='205' cy='30' r='140' fill='url(#g)'/><g stroke='#ffd35c' stroke-width='3' stroke-linecap='round' opacity='.3'>" +
+  snow: { top:"-320px", run:"hem-fall 34s linear infinite", image:picture(320, 320,
+    `<g stroke='#fff' stroke-width='1' stroke-linecap='round' opacity='.38'>${flakes.join("")}</g>` +
+    `<g fill='#fff' opacity='.28'>${dots(spread(10, 320, 320, 40), [1.4, 1, 1.2])}</g>`) },
+  rain: { top:"-320px", run:"hem-fall 3.2s linear infinite", image:picture(320, 320,
+    `<g stroke='#7fd0ff' stroke-width='1' stroke-linecap='round' opacity='.24'>${spread(18, 320, 320, 7).map(([x, y]) => `<path d='M${x} ${y - 5}l-2 10'/>`).join("")}</g>`) },
+  sun: { top:"0", repeat:"no-repeat", run:"hem-glow 9s ease-in-out infinite alternate", image:picture(240, 180,
+    "<radialGradient id='g' cx='.5' cy='.5' r='.5'><stop stop-color='#ffe27a' stop-opacity='.45'/><stop offset='.35' stop-color='#ffb52e' stop-opacity='.18'/><stop offset='1' stop-color='#ffb52e' stop-opacity='0'/></radialGradient>" +
+    "<circle cx='205' cy='30' r='140' fill='url(#g)'/><g stroke='#ffd35c' stroke-width='2.5' stroke-linecap='round' opacity='.18'>" +
     "<path d='M168 46 120 66M178 64 144 108M196 72 186 128M160 26 108 26M214 70 232 108'/></g>") },
-  stars: { top:"0", run:"hem-glow 2.4s ease-in-out infinite alternate", image:picture(320, 320,
-    `<g fill='#fff' opacity='.7'>${dots(spread(26, 320, 320, 3), [1.4, .8, 1, .7])}</g>`) },
-  clouds: { top:"0", side:"-20px", run:"hem-drift 11s ease-in-out infinite alternate", image:picture(320, 220,
-    "<g fill='#bcd6ee' opacity='.09'><ellipse cx='74' cy='46' rx='62' ry='20'/><ellipse cx='104' cy='34' rx='36' ry='24'/>" +
+  stars: { top:"0", run:"hem-glow 6s ease-in-out infinite alternate", image:picture(320, 320,
+    `<g fill='#fff' opacity='.5'>${dots(spread(14, 320, 320, 3), [1.2, .7, .9])}</g>`) },
+  clouds: { top:"0", side:"-20px", run:"hem-drift 24s ease-in-out infinite alternate", image:picture(320, 220,
+    "<g fill='#bcd6ee' opacity='.06'><ellipse cx='74' cy='46' rx='62' ry='20'/><ellipse cx='104' cy='34' rx='36' ry='24'/>" +
     "<ellipse cx='238' cy='140' rx='68' ry='20'/><ellipse cx='216' cy='128' rx='34' ry='24'/></g>") },
 };
 const SKY_OF = { snowy:"snow", "snowy-rainy":"snow", hail:"snow", rainy:"rain", pouring:"rain", lightning:"rain",
@@ -1416,6 +1416,10 @@ class SmartEnergyVehicle extends HTMLElement {
       .card .step[hidden] { display:none; }
       .card .stats .climate-step button { font-size:14px; }
       .card .climate-step button[aria-pressed="true"] { background:#16794c; }
+      /* The other pictures of the car's figures are left out, this one says something. */
+      .card.vehicle-card .stats dt ha-icon.frost { display:inline-block; --mdc-icon-size:16px; width:16px; height:16px; margin:0 0 0 5px;
+        color:#9fdcff; filter:drop-shadow(0 0 4px #6cc8ff); }
+      .card.vehicle-card .stats dt ha-icon.frost[hidden] { display:none; }
       .card .stats .amps-tile { position:relative; }
       /* The tiles under the car share one layout: label, value, buttons at the bottom. */
       .card .stats > div { display:flex; flex-direction:column; gap:3px; }
@@ -1479,7 +1483,7 @@ class SmartEnergyVehicle extends HTMLElement {
             <div><dt><ha-icon icon="mdi:battery-charging-high"></ha-icon>Nabíjet do</dt><dd><span data-field="target"></span><span class="step">
               <button type="button" class="card-button" data-target="-5" aria-label="Snížit cílové nabití">−</button>
               <button type="button" class="card-button" data-target="5" aria-label="Zvýšit cílové nabití">+</button></span></dd></div>
-        <div><dt><ha-icon icon="mdi:fan"></ha-icon>Klimatizace</dt><dd><span data-field="climate"></span><span class="step climate-step" hidden>
+        <div><dt><ha-icon icon="mdi:fan"></ha-icon>Klimatizace<ha-icon class="frost" icon="mdi:snowflake" hidden></ha-icon></dt><dd><span data-field="climate"></span><span class="step climate-step" hidden>
           <button type="button" class="card-button" data-climate="power" aria-label="Zapnout nebo vypnout klimatizaci">⏻</button>
           <button type="button" class="card-button" data-climate="-1" aria-label="Snížit teplotu">−</button>
           <button type="button" class="card-button" data-climate="1" aria-label="Zvýšit teplotu">+</button></span></dd></div>
@@ -1519,7 +1523,7 @@ class SmartEnergyVehicle extends HTMLElement {
     }
   }
 
-  set readings({ ev, chargeProfiles, states = {}, powerEntities = {} }) {
+  set readings({ ev, heating, chargeProfiles, states = {}, powerEntities = {} }) {
     showSky(states);
     const data = ev ?? {};
     const root = this.shadowRoot;
@@ -1613,6 +1617,9 @@ class SmartEnergyVehicle extends HTMLElement {
         button.disabled = !Number.isFinite(temperature);
       }
     }
+    const frost = carFrost(states, heating), flake = root.querySelector(".frost");
+    flake.hidden = !frost;
+    flake.title = frost;
     updateFields(root, {
       "station-power": lastReading(data.ev_w, data.ev_w_last, power).replace("Naposledy ", "~"),
       status: charging ? "Nabíjí" : drawing ? "Odebírá energii" : connected ? "Kabel připojen" :
@@ -1634,6 +1641,21 @@ class SmartEnergyVehicle extends HTMLElement {
         Number.isFinite(temperature) ? display(temperature, "°C") : ""].filter(Boolean).join(" · "),
     });
   }
+}
+
+// Is the glass of a parked car likely iced over, so that warming it up first pays off? Glass cools below the air, so
+// ice comes in damp air a little above zero too; rain above zero leaves it only wet. The sensors of the house go
+// before the weather forecast.
+export function carFrost(states = {}, heating) {
+  const weather = Object.keys(states).filter((id) => id.startsWith("weather.")).sort().map((id) => states[id])[0];
+  const first = (...values) => values.find((value) => Number.isFinite(value));
+  const air = first(heating?.enabled ? heating.outdoor : null, weather?.attributes.temperature);
+  const damp = first(heating?.enabled ? heating.control?.outside_humidity : null, weather?.attributes.humidity);
+  const rain = ["rainy", "pouring", "lightning-rainy"].includes(weather?.state);
+  const snow = ["snowy", "snowy-rainy"].includes(weather?.state);
+  if (air === undefined || !(air <= 0 || (air <= 3 && !rain && (damp >= 80 || snow)))) return "";
+  return "Venku " + display(air, "°C") + (damp === undefined ? "" : ", vlhkost " + Math.round(damp) + " %")
+    + ": na autě může být námraza, hodí se ho předehřát.";
 }
 
 // The mode switches at once, the car confirms it minutes later.

@@ -39,6 +39,8 @@ Panely se překreslují nejvýš jednou za sekundu, krátce po dotyku častěji,
 
 Tamtéž se pro každé zařízení zvlášť vybírá vzhled karet (Původní, Neon modrý, Neon fialový, Neon smaragdový, Sklo) a počasí za jejich obsahem (podle počasí venku, vločky, déšť, slunce). V úsporném zobrazení se počasí neukazuje.
 
+U klimatizace auta se ukáže vločka, když na autě může být námraza: venku je nejvýš 0 °C, nebo nejvýš 3 °C a vlhko (alespoň 80 %) či sněží a neprší. Berou se čidla domu, jinak počasí z Home Assistanta.
+
 ## Topení
 
 - Karta ukazuje jen údaje, které kotel nebo čerpadlo posílá. Ohřev vody má přednost před topením: když běží obojí, karta ukáže ohřev.
