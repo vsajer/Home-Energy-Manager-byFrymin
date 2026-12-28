@@ -65,7 +65,12 @@ const skinStyles = skin === "classic" ? "" : `<style>
     box-shadow:0 0 ${glows ? `14px ${edge}55` : "1px #ffffff30"}, inset 0 1px 0 #ffffff66, inset 0 -3px 8px #000c,
       inset 0 0 24px ${edge}${glows ? "1f" : "10"}, 0 14px 28px #000b !important; }
   .garage, .diagram, .tank-view, .stats > div, .tile, .usage li, .day-tile, .news, .rules-panel,
-  .detail-dialog dl > div, .card-button:not([aria-pressed="true"]) {
+  .detail-dialog dl > div, .card-button:not([aria-pressed="true"]),
+  /* The boxes inside the windows: of the heating, of the rules and of the figures. */
+  .heat-box, .heat-part, .heat-readings button, .zone-card, .heat-preview, .heat-sky, .heat-plans-box, .heat-room-heat,
+  .heat-house-windows, .device-controls, .detail-rules, .detail-rules li, .rules-panel li, .mode-panel, .usage .system div,
+  .detail-dialog details.fold, .detail-dialog details.settings-group, .mode-button:not([aria-pressed="true"]),
+  dialog button:not([aria-pressed="true"]):not([role="switch"]):not(.plan-round):not(.combo-list button) {
     background:linear-gradient(150deg,#ffffff24,#ffffff0a 30%,#ffffff00 58%),${edge}12 !important;
     border-color:${second}${glows ? "80" : "4d"} !important;
     box-shadow:inset 0 1px 0 #ffffff40, inset 0 -3px 0 #00000066, 0 0 ${glows ? "9px" : "0"} ${second}38, 0 5px 11px #000a !important; }
