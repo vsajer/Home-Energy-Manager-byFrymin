@@ -40,8 +40,7 @@ export const calm = (() => {
 })();
 export const calmStyles = calm ? `<style>*, *::before, *::after { animation:none !important; transition:none !important;
   filter:none !important; backdrop-filter:none !important; }
-  .news { white-space:normal !important; } .news-track, .news-track > span { display:block !important; }
-  .news-track > span[aria-hidden] { display:none !important; } .sky .drop { opacity:1 !important; }</style>` : "";
+  .news-text { transition:opacity .6s ease !important; } .sky .drop { opacity:1 !important; }</style>` : "";
 
 let touched = -Infinity;
 for (const type of ["pointerdown", "keydown"]) {
@@ -827,7 +826,7 @@ class SmartEnergySolar extends HTMLElement {
     }).catch(() => {});
   }
 
-  // The line is only touched when its words change, so it keeps running through the updates.
+  // The message on show is only touched when its words change.
   drawNews() {
     if (!this.newsFacts) return;
     const [data, boiler, outlets, tank, around] = this.newsFacts;

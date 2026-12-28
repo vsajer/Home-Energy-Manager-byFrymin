@@ -10,7 +10,7 @@
 - Přepínač **Aktivní řízení HEM** je nahoře v Nastavení. Spotřebiče dříve vyňaté z řízení prioritou +3 se převedou do režimu **Jen sledovat**.
 - Klimatizaci auta lze přiřadit jako entitu `climate` nebo `binary_sensor`. HEM zobrazuje stav. Měřicí role v panelu filtrují odpovídající veličinu podle jednotky a dostupné třídy zařízení.
 - U staršího měření zásuvky Přehled zobrazuje poslední hodnotu a její stáří. Pro automatické rozhodování dál platí kontrola čerstvosti.
-- Pod schématem toků běží **řádek zpráv**. Nejdřív jsou varování, potom události s časem od nejbližší a nakonec současný stav. Po najetí myší se zastaví.
+- Pod schématem toků běží **řádek zpráv**. Nejdřív jsou varování, potom události s časem od nejbližší a nakonec současný stav. Zprávy se střídají po jedné s plynulým prolnutím; po najetí myší nebo dotyku zůstane ta zobrazená.
   - Události: kdy domácí baterie dojde nebo bude plná (z průměru posledních 10 minut a zadané kapacity), začátek nabíjení baterie ze sítě podle pravidel, začátek a konec nízkého tarifu, nabíjení auta, ohřev bojleru, spotřebiče spouštěné podle hodin a východ slunce s předpovědí na zítra.
   - Časy se znakem ≈ jsou odhady. Pravidla závislé na čidlech (okno, teplota, přebytek) se předem odhadnout nedají, a proto v řádku nejsou.
 - Kliknutím na **spotřebič** se nad grafem ukážou dlaždice s malou křivkou: **Dnes** (kWh a doba provozu), **Příkon** (poslední hodina a dnešní maximum), **Sepnutí dnes** a **7 dní**. Spotřebiči bez měření příkonu zůstanou jen ty, pro které HEM má údaje.

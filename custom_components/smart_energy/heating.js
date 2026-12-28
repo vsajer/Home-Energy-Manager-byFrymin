@@ -364,39 +364,61 @@ export function weatherScene(kind, night) {
     <linearGradient id="${id}rain" x2="0" y2="1"><stop stop-color="#c3d2dd"/><stop offset="1" stop-color="#637c91"/></linearGradient></defs>${body}</svg>`;
 }
 
-// The line of news under the picture of the sun and of the heating. It is only touched when its words change, so it keeps running.
-export const newsBox = '<div class="news" hidden><div class="news-track"><span></span><span aria-hidden="true"></span></div></div>';
+// The news under the picture of the sun and of the heating: one message at a time, changing by fading out and in.
+export const newsBox = '<div class="news" hidden><div class="news-text"><span></span></div></div>';
 export const newsStyles = `
-    /* One line telling what is coming, running round and round. */
-    .news { container-type:inline-size; overflow:hidden; white-space:nowrap; margin:8px 10px 7px; padding:3px 0;
-      border-radius:8px; background:#0b1b2bcc; border:1px solid #456581; font-size:12px; line-height:16px; color:#cfe6f7; }
-    .news-track { display:inline-flex; animation:news var(--news-time,30s) linear infinite; }
-    .news-track > span { min-width:100cqi; box-sizing:border-box; padding:0 14px; }
+    /* One message telling what is coming; two lines are kept for it where it is narrow, so nothing moves. */
+    .news { container-type:inline-size; margin:8px 10px 7px; padding:3px 12px; border-radius:8px; background:#0b1b2bcc;
+      border:1px solid #456581; font-size:12px; line-height:16px; color:#cfe6f7; text-align:center; }
+    .news-text { display:grid; align-content:center; min-height:16px; transition:opacity .6s ease; }
+    .news-text.fade { opacity:0; }
+    @container (max-width:420px) { .news-text { min-height:32px; } }
     .news b { color:#fff; font-variant-numeric:tabular-nums; }
-    .news:hover .news-track { animation-play-state:paused; }
-    @keyframes news { to { transform:translateX(-50%); } }
-    @media (prefers-reduced-motion: reduce) { .news { white-space:normal; } .news-track { animation:none; display:block; }
-      .news-track > span { display:block; } .news-track > span[aria-hidden] { display:none; } }`;
+    @media (prefers-reduced-motion: reduce) { .news-text { transition:none; } }`;
+
+function writeNews(box) {
+  const line = box.newsLines[box.newsAt], time = document.createElement("b");
+  time.textContent = line.time ?? "";
+  box.querySelector(".news-text > span").replaceChildren(time, (line.time ? " " : "") + line.text);
+}
+
+// The longer the message, the longer it stays; under the mouse or a finger it does not go away.
+function turnNews(box) {
+  const text = box.querySelector(".news-text");
+  box.newsTimer = setTimeout(() => {
+    box.newsTimer = null;
+    if (!box.isConnected || box.newsLines.length < 2) return;
+    if (box.matches(":hover")) {
+      turnNews(box);
+      return;
+    }
+    box.newsReplaced = false;
+    text.classList.add("fade");
+    box.newsTimer = setTimeout(() => {
+      // A message that left during the fade has already given its place to the next one.
+      if (!box.newsReplaced) box.newsAt = (box.newsAt + 1) % box.newsLines.length;
+      if (box.newsLines.length) writeNews(box);
+      text.classList.remove("fade");
+      turnNews(box);
+    }, 600);
+  }, Math.max(4000, text.textContent.length * 90));
+}
 
 export function runNews(box, lines) {
   const key = JSON.stringify(lines);
   box.hidden = !lines.length;
-  if (key === box.newsKey) return;
-  box.newsKey = key;
-  const track = box.querySelector(".news-track");
-  for (const copy of track.children) {
-    copy.replaceChildren(...lines.flatMap((line) => {
-      const time = document.createElement("b");
-      time.textContent = line.time ?? "";
-      return [line.time ? "• " : "• ", time, (line.time ? " " : "") + line.text + "    "];
-    }));
+  if (key !== box.newsKey && lines.length) {
+    // The message on show stays, also when its numbers change or others come and go.
+    const same = (line) => (line?.text ?? "").replace(/\d+/g, "");
+    const shown = same(box.newsLines?.[box.newsAt]);
+    const found = box.newsLines ? lines.findIndex((line) => same(line) === shown) : -1;
+    box.newsAt = found >= 0 ? found : (box.newsAt ?? 0) % lines.length;
+    if (found < 0) box.newsReplaced = true;
+    box.newsKey = key;
+    box.newsLines = lines;
+    writeNews(box);
   }
-  // The same speed for a short and a long message; small changes leave the run alone.
-  const seconds = Math.max(18, Math.round(track.firstElementChild.textContent.length * .16));
-  if (Math.abs(seconds - (box.newsSeconds ?? 0)) > 4) {
-    box.newsSeconds = seconds;
-    track.style.setProperty("--news-time", seconds + "s");
-  }
+  if (!box.newsTimer && lines.length > 1) turnNews(box);
 }
 
 const WET = { rainy:"déšť", pouring:"silný déšť", snowy:"sněžení", "snowy-rainy":"déšť se sněhem", hail:"kroupy", "lightning-rainy":"bouřka" };
