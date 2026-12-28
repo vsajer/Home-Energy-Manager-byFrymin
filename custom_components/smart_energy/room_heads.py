@@ -192,7 +192,7 @@ class RoomHeads:
         name = zone["name"] or zone["temperature"]
         if temperature is None:
             self.warnings.append(f"{name}: chybí teplota TH zóny, hlavice jedou nouzově")
-        shown = {**aim, "mode": self.mode(zone), "output": output, "on": on, "runs": runs, "temperature": temperature}
+        shown = {**aim, "mode": self.mode(zone), "output": output, "on": on, "runs": runs, "temperature": temperature, "window": opened}
         head.learn(now, error or 0, output, not runs or closed or error is None)
         calls = []
         if error is not None and not closed:

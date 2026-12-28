@@ -417,7 +417,7 @@ class HeatingThermostat:
                 "value": round(answer["request"]) if demand else 0})
         lead = self.hass.states.get(answer["lead"])
         self.published = {
-            **shown, "state": answer["state"], "text": self._text(answer, window, stored["on"]), "cycling": answer["cycling"],
+            **shown, "state": answer["state"], "text": self._text(answer, window, stored["on"]), "cycling": answer["cycling"], "window": window,
             "setpoint": self._sent, "pwm": pwm, "demand": round(heat * 100), "duty": None if answer["duty"] is None else round(answer["duty"] * 100),
             "lead": None if len(rooms) == 1 else "průměr doma" if answer["lead"] == main and self.zones("sensor")
                 else names.get(answer["lead"]) or (lead.attributes.get("friendly_name") if lead else None) or None,

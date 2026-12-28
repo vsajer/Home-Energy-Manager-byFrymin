@@ -485,10 +485,10 @@ def test_an_open_window_and_the_switch_stop_the_heating(house):
     regulated(house, windows=["binary_sensor.window"]).run(60)
     house.set("binary_sensor.window", "on")
     house.run(120)
-    assert house.sent[-1] == 0 and "okno" in control(house)["text"]
+    assert house.sent[-1] == 0 and "okno" in control(house)["text"] and control(house)["window"]
     house.set("binary_sensor.window", "off")
     house.run()
-    assert house.sent[-1] > 0
+    assert house.sent[-1] > 0 and control(house)["window"] is None
     house.options = {"heating_thermostat": {"on": False, "target": 21}}
     house.start()
     house.run(60)

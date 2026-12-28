@@ -47,16 +47,20 @@ export function thermostatButtons(control) {
   if (!control?.enabled) return { steps:[], modes:[] };
   const call = (service, data = {}) => ({ service, data:{ entity_id:control.entity, ...data } });
   const step = (change) => call("set_temperature", { temperature:Math.max(5, Math.min(28, Math.round((control.target + change) * 2) / 2)), hvac_mode:"heat" });
+  // While a window holds the heating, that is what goes on; the chosen mode comes back by itself.
+  const held = Boolean(control.window) && control.on;
+  const window = held ? [{ text:"OKNO", label:`Otevřené okno: ${control.window}. Po zavření se topí dál.`, pressed:true, window:true }] : [];
   return { steps:[{ text:"−", label:"Ubrat půl stupně", ...step(-.5) }, { text:"+", label:"Přidat půl stupně", ...step(.5) }], modes:[
-    ...Object.entries(control.presets).map(([key, value]) => ({ text:MODE_NAMES[key], pressed:control.mode === key,
+    ...Object.entries(control.presets).map(([key, value]) => ({ text:MODE_NAMES[key], pressed:!held && control.mode === key,
       label:key === "home" && control.program?.enabled ? "Topit podle časového programu" : `${number(value)} °C doma`, ...call("set_preset_mode", { preset_mode:key }) })),
+    ...window,
     { text:"OFF", label:"Netopit, hlídat jen mráz", pressed:control.mode === "off", ...call("set_hvac_mode", { hvac_mode:"off" }) },
   ] };
 }
 // The small text in the boiler of the picture.
 function aimText(control) {
   if (!control?.enabled) return null;
-  return MODE_NAMES[control.mode] + (control.on ? " " + number(control.target) + "°" : "");
+  return (control.window && control.on ? "OKNO" : MODE_NAMES[control.mode]) + (control.on ? " " + number(control.target) + "°" : "");
 }
 
 // How it is at home, for the corner of the picture.
@@ -76,7 +80,7 @@ export function roomFacts(data) {
   const { until, next } = control.program ?? {};
   const later = control.on && control.program?.enabled && until && known(next)
     ? "od " + new Date(until).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" }) + " " + number(next) + "°" : "";
-  return { off:!control.on, parts:[...air, ["mdi:target", "Zadaná", control.on ? number(control.target) + " °C" : "—"], [MODE_ICONS[control.mode], "Režim", MODE_NAMES[control.mode], ...later ? [later] : []]] };
+  return { off:!control.on, parts:[...air, ["mdi:target", "Zadaná", control.on ? number(control.target) + " °C" : "—"], [...control.window && control.on ? ["mdi:window-open-variant", "Režim", "OKNO"] : [MODE_ICONS[control.mode], "Režim", MODE_NAMES[control.mode]], ...later ? [later] : []]] };
 }
 
 const PUMP_LABELS = { burner:"Kompresor", modulation:"Výkon čerpadla", starts:"Starty kompresoru", runtime:"Kompresor celkem" };
@@ -1967,6 +1971,7 @@ class SmartEnergyHeatingProgram extends HeatingPart {
         .heat-aim button { width:46px; height:46px; border-radius:50%; font-size:22px; }
         .heat-aim-note { margin:0 0 12px; text-align:center; color:#b8cbdc; font-size:13px; }
         .heat-modes { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:6px; } .heat-modes button { padding-inline:4px; }
+        .heat-modes button.window[aria-pressed=true] { background:#8a5310; border-color:#ffc45e; font-weight:700; }
         .heat-part { margin-top:12px; padding:10px 12px; border-radius:14px; border:1px solid #456581; background:#0b1b2b80; } .heat-part h3 { margin:0 0 8px; }
         .heat-degrees { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; } .heat-degrees label { display:grid; gap:4px; font-size:12px; color:#b8cbdc; }
         .heat-degrees input { width:100%; box-sizing:border-box; min-width:0; }
@@ -2015,15 +2020,15 @@ class SmartEnergyHeatingProgram extends HeatingPart {
     this.find(".heat-on").hidden = !control?.enabled;
     if (!control?.enabled) return;
     this.livePlans();
-    const key = JSON.stringify([control.on, control.target, control.room, control.presets, control.program, control.text]);
+    const key = JSON.stringify([control.on, control.target, control.room, control.presets, control.program, control.text, control.window]);
     if (key === this.drawn) return;
     this.drawn = key;
     const { steps, modes } = thermostatButtons(control);
-    const press = ({ text, label, pressed, service, data }) => {
-      const button = make("button", { type:"button", className:"action", textContent:text, title:label });
+    const press = ({ text, label, pressed, service, data, window }) => {
+      const button = make("button", { type:"button", className:window ? "action window" : "action", textContent:text, title:label });
       if (pressed === undefined) button.setAttribute("aria-label", label);
       else button.setAttribute("aria-pressed", String(pressed));
-      button.addEventListener("click", async () => {
+      if (service) button.addEventListener("click", async () => {
         try { await this.hass.callService("climate", service, data); } catch (err) { this.report(err.message || "Povel se nepodařilo odeslat.", true); }
       });
       return button;
@@ -2070,7 +2075,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
         .zone-facts { display:flex; flex-wrap:wrap; gap:2px 12px; margin-top:4px; font-size:12px; color:#b8cbdc; } .zone-facts span { display:flex; align-items:center; gap:4px; }
         .zone-facts ha-icon { --mdc-icon-size:14px; color:#8fc3e8; } .zone-facts [data-open], .zone-facts [data-open] ha-icon { color:#ffc45e; }
         .zone-card .heat-aim { gap:10px; margin:8px 0; } .zone-card .heat-aim b { min-width:74px; font-size:20px; } .zone-card .heat-aim button { width:36px; height:36px; min-height:0; padding:0; font-size:18px; }
-        .zone-card .heat-modes button { min-height:34px; } .zone-card p { margin:8px 0 0; font-size:12px; color:#b8cbdc; }
+        .zone-card .heat-modes button { min-height:34px; } .zone-card .heat-modes button.window[aria-pressed=true] { background:#8a5310; border-color:#ffc45e; } .zone-card p { margin:8px 0 0; font-size:12px; color:#b8cbdc; }
       </style><div class="zone-cards"></div><p class="hint zone-none" hidden>Zatím tu není žádná TH zóna. Přidej ji tlačítkem níže.</p><p class="message heat-message" role="status"></p>`;
   }
 
@@ -2116,13 +2121,16 @@ class SmartEnergyHeatingZones extends HeatingPart {
       });
       return button;
     };
+    const open = make("button", { type:"button", className:"action window", textContent:"OKNO", title:"Okno je otevřené, hlavice jsou zavřené." });
+    open.setAttribute("aria-pressed", "true");
     const step = (text, label, change) => press(text, label, "set_temperature", { temperature:Math.max(5, Math.min(28, Math.round((heating.target + change) * 2) / 2)), hvac_mode:"heat" });
     const { mode, until, next, setpoints, share } = heating;
     const when = until && new Date(until).toLocaleString("cs-CZ", { weekday:"short", hour:"2-digit", minute:"2-digit" });
     const plan = mode === "away" ? "nikdo doma" : mode === "hand" ? "ručně" + (when ? ` do ${when}` : "") : mode === "home" && when ? `do ${when}, pak ${number(next)}\u00a0°C` : "";
     const told = setpoints?.length ? `Hlavicím posílá ${[...new Set(setpoints)].map((value) => number(value)).join(" a ")}\u00a0°C.` : known(share) ? `Výkon ${share} %.` : "";
     card.append(make("div", { className:"heat-aim" }, step("−", "Ubrat půl stupně", -.5), make("b", { textContent:heating.on ? number(heating.target) + " °C" : "OFF" }), step("+", "Přidat půl stupně", .5)),
-      make("div", { className:"heat-modes", role:"group" }, press("DOMA", "Topit podle programu zóny", "set_preset_mode", { preset_mode:"home" }, mode === "home"),
+      make("div", { className:"heat-modes", role:"group" }, press("DOMA", "Topit podle programu zóny", "set_preset_mode", { preset_mode:"home" }, mode === "home" && !heating.window),
+        ...heating.window && heating.on ? [open] : [],
         press("OFF", "Netopit, hlídat jen mráz", "set_hvac_mode", { hvac_mode:"off" }, mode === "off")),
       make("p", { textContent:[plan && plan[0].toUpperCase() + plan.slice(1) + ".", heating.text, told].filter(Boolean).join(" ") }));
     return card;
