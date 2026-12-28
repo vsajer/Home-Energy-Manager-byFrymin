@@ -32,6 +32,37 @@ function updateGauge(root, id, value, max) {
   arc.style.setProperty("--filled", ratio);
 }
 
+// An old tablet cannot keep pictures moving, so it shows them still. The choice is kept on the device itself.
+export const calm = (() => {
+  let chosen = null;
+  try { chosen = localStorage.getItem("hem-lite"); } catch { /* storage is not allowed */ }
+  return chosen ? chosen === "1" : Number(/Android (\d+)/.exec(navigator.userAgent)?.[1] ?? 99) < 10;
+})();
+export const calmStyles = calm ? `<style>*, *::before, *::after { animation:none !important; transition:none !important;
+  filter:none !important; backdrop-filter:none !important; }
+  .news { white-space:normal !important; } .news-track, .news-track > span { display:block !important; }
+  .news-track > span[aria-hidden] { display:none !important; } .sky .drop { opacity:1 !important; }</style>` : "";
+
+let touched = -Infinity;
+for (const type of ["pointerdown", "keydown"]) {
+  window.addEventListener(type, () => { touched = performance.now(); }, { capture:true, passive:true });
+}
+
+// A busy Home Assistant changes states many times a second. After a touch every change is drawn at once, otherwise
+// no more than once a second, and on a device where drawing takes long even less often.
+export function paceDraw(owner, draw) {
+  const run = () => {
+    clearTimeout(owner.paceTimer);
+    owner.paceTimer = null;
+    const from = performance.now();
+    draw();
+    owner.paceUntil = from + Math.min(5000, Math.max(calm ? 2000 : 1000, (performance.now() - from) * 20));
+  };
+  const wait = (owner.paceUntil ?? 0) - performance.now();
+  if (wait <= 0 || performance.now() - touched < 5000) run();
+  else if (!owner.paceTimer) owner.paceTimer = setTimeout(run, wait);
+}
+
 export const switchStyles = `
   button.hem-switch { position:relative; isolation:isolate; display:inline-block; box-sizing:border-box; flex:none;
     width:68px; height:32px; padding:0; border:1px solid #536173; border-bottom-color:#778597;
@@ -205,7 +236,7 @@ class SmartEnergySolar extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode:"open" });
-    root.innerHTML = `<style>
+    root.innerHTML = calmStyles + `<style>
       ${cardSurface}
       .stage { position:relative; height:clamp(290px,72cqi,320px); }
       .loads { position:relative; height:136px; margin:-18px 0 0; }
@@ -1206,7 +1237,7 @@ export function newsLines(data, boiler, outlets, tank = {}, around = {}, now = D
 class SmartEnergyVehicle extends HTMLElement {
   constructor() {
     super();
-    this.attachShadow({ mode:"open" }).innerHTML = `<style>
+    this.attachShadow({ mode:"open" }).innerHTML = calmStyles + `<style>
       ${cardSurface}
       .garage { margin-top:10px; border-radius:14px; padding:9px 10px 0;
         background:radial-gradient(ellipse at 60% 60%,#243f56, #121f30 76%);
@@ -1523,7 +1554,7 @@ export function boilerPressed(data) {
 class SmartEnergyBoiler extends HTMLElement {
   constructor() {
     super();
-    this.attachShadow({ mode:"open" }).innerHTML = `<style>
+    this.attachShadow({ mode:"open" }).innerHTML = calmStyles + `<style>
       ${cardSurface}
       .boiler-card { min-height:365px; }
       .stats { margin:11px 0 0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
@@ -1621,7 +1652,7 @@ class SmartEnergyBoiler extends HTMLElement {
 class SmartEnergyHeating extends HTMLElement {
   constructor() {
     super();
-    this.attachShadow({ mode:"open" }).innerHTML = `<style>
+    this.attachShadow({ mode:"open" }).innerHTML = calmStyles + `<style>
       ${cardSurface}
       ${sceneStyles}
       ${newsStyles}
@@ -1833,7 +1864,7 @@ function storedCardOrder() {
 class SmartEnergyCockpit extends HTMLElement {
   constructor() {
     super();
-    this.attachShadow({ mode:"open" }).innerHTML = `<style>
+    this.attachShadow({ mode:"open" }).innerHTML = calmStyles + `<style>
       :host { display:block; container-type:inline-size; }
       .layout > div { position:relative; min-width:0; }
       .layout > div:has(> [hidden]), .layout > .extra:not(.filled) { display:none; }
@@ -1935,7 +1966,7 @@ class SmartEnergyCard extends HTMLElement {
     super();
     const root = this.attachShadow({ mode: "open" });
     // With a height set in a sections view the content scrolls inside the card.
-    root.innerHTML = `<style>:host {display:block; height:100%} ha-card {height:100%; overflow:auto; background:transparent; border:none; box-shadow:none} h2 {margin:0 0 8px; font-size:18px; font-weight:600} h2[hidden] {display:none}</style><ha-card><h2 hidden></h2></ha-card>`;
+    root.innerHTML = calmStyles + `<style>:host {display:block; height:100%} ha-card {height:100%; overflow:auto; background:transparent; border:none; box-shadow:none} h2 {margin:0 0 8px; font-size:18px; font-weight:600} h2[hidden] {display:none}</style><ha-card><h2 hidden></h2></ha-card>`;
     this.heading = root.querySelector("h2");
     this.view = document.createElement(this.constructor.viewTag);
     root.querySelector("ha-card").append(this.view);
@@ -1972,7 +2003,7 @@ class SmartEnergyCard extends HTMLElement {
   set hass(value) {
     this.currentHass = value;
     if (this.detail) this.detail.hass = value;
-    this.update();
+    paceDraw(this, () => this.update());
   }
 
   get panel() {
@@ -2441,7 +2472,7 @@ class SmartEnergyAppliances extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = `
+    root.innerHTML = calmStyles + `
       <style>
         :host { display:block; min-width:0; color:#f1f7fd; font:inherit; }
         *, *::before, *::after { box-sizing:border-box; }

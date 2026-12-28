@@ -33,6 +33,10 @@
 - Pro nové zásuvky HEM navrhne jednoznačně nalezený senzor příkonu. Prahy ikon jsou ve W, dosvit v sekundách. Při prahu 0 W se bez aktuálního měření může použít stav zásuvky. Výchozí práh nových zásuvek je 10 W.
 - Denní hodnoty čerpají z přiřazených denních měřidel výroby FVE, wallboxu a bojleru. Spotřeba počítaná integrací z příkonu je označená **≈**. Odhady zahrnují období s dostupnými měřeními od aktivace nové verze. Pro chybějící údaje panel zobrazuje pomlčku.
 
+## Slabší zařízení
+
+Panely se překreslují nejvýš jednou za sekundu, po dotyku hned. Na Androidu 9 a starším se samy vypnou animace; na každém zařízení se to dá přepnout v Nastavení → Solární systém → Nastavení systému → Úsporné zobrazení.
+
 ## Topení
 
 - Karta ukazuje jen údaje, které kotel nebo čerpadlo posílá. Ohřev vody má přednost před topením: když běží obojí, karta ukáže ohřev.

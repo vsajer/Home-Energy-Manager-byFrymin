@@ -1,7 +1,7 @@
 import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=5.0.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading } from "./energy-cockpit.js?v=5.0.0";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, calmStyles, paceDraw } from "./energy-cockpit.js?v=5.0.0";
 import "./prices.js?v=5.0.0";
 import { entityMatches, heatsTank } from "./heating.js?v=5.0.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
@@ -600,6 +600,8 @@ const layout = `
           <summary>Nastavení systému</summary>
         <p class="hint">Které zařízení máš. Vypnuté zařízení zmizí ze záložek a HEM ho neřídí. Kotel a bojler vybereš v <a href="/smart-energy/nastaveni/topeni">Topení a bojler → Sestava</a>.</p>
         <div class="device-switches setting-switches"></div>
+        <span class="hem-switch-row"><span>Úsporné zobrazení na tomto zařízení (bez animací, pro starší tablety)</span>
+          <button type="button" class="hem-switch calm-switch" role="switch" aria-label="Úsporné zobrazení na tomto zařízení" aria-checked="false">${switchFace}</button></span>
         <div class="outlet-heading">
           <div>
             <p class="hint">Zapnuté řízení povolí povely podle nastavení zařízení a spotřebičů.</p>
@@ -1236,7 +1238,13 @@ class SmartEnergyPanel extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = layout;
+    root.innerHTML = calmStyles + layout;
+    const calmSwitch = root.querySelector(".calm-switch");
+    setSwitchState(calmSwitch, calm);
+    calmSwitch.addEventListener("click", () => {
+      try { localStorage.setItem("hem-lite", calm ? "0" : "1"); } catch { return; }
+      location.reload();
+    });
     this.fields = Object.fromEntries(
       Array.from(root.querySelectorAll("[data-field]"), (el) => [el.dataset.field, el])
     );
@@ -1455,8 +1463,12 @@ class SmartEnergyPanel extends HTMLElement {
   set hass(value) {
     const first = !this.currentHass;
     this.currentHass = value;
-    if (first) this.showPage();
-    this.queueUpdate();
+    if (first) {
+      this.showPage();
+      this.queueUpdate();
+    } else {
+      paceDraw(this, () => { if (this.isConnected) this.update(); });
+    }
   }
 
   set panel(value) {
