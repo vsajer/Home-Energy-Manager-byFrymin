@@ -2101,9 +2101,12 @@ function sparePanel(hass) {
     for (const dialog of dialogs) {
       dialog.addEventListener("close", () => { holder.hidden = !dialogs.some((other) => other.open); });
     }
-    // Another page has no use for a window of the last one.
+    // Another page has no use for a window of the last one. The history also moves when a window of Home Assistant
+    // closes over this one, so only a change of the address counts.
     for (const type of ["location-changed", "popstate"]) {
-      window.addEventListener(type, () => dialogs.forEach((dialog) => dialog.open && dialog.close()));
+      window.addEventListener(type, () => {
+        if (location.pathname !== made.path) dialogs.forEach((dialog) => dialog.open && dialog.close());
+      });
     }
     return panel;
   })().catch((error) => {
@@ -2183,6 +2186,7 @@ class SmartEnergyCard extends HTMLElement {
       const dialog = panel.shadowRoot.querySelector('.detail-dialog[data-detail="' + (name === "heating-program" ? "heating" : name) + '"]');
       if (!dialog) throw new Error("Neznámý detail: " + name);
       this.detail = panel;
+      spare.path = location.pathname;
       panel.parentElement.hidden = false;
       panel.hass = this.currentHass;
       panel.cockpit.dispatchEvent(new CustomEvent("hem-open-detail", { detail: name }));
