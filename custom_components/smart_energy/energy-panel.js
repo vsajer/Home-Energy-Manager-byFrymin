@@ -1,7 +1,7 @@
 import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=5.1.2";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, calmStyles, paceDraw } from "./energy-cockpit.js?v=5.1.2";
+import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=5.1.2";
 import "./prices.js?v=5.1.2";
 import { entityMatches, heatsTank } from "./heating.js?v=5.1.2";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
@@ -346,6 +346,7 @@ const layout = `
     .detail-dialog::backdrop { background:#060b14bd; }
     .detail-dialog > .card { border:0; border-radius:0; }
     .dialog-close { margin-inline-start:auto; }
+    label.hem-switch-row { margin-top:8px; }
     /* The way out stays at hand however far down the window is scrolled. */
     .detail-dialog .panel-heading { position:sticky; top:0; z-index:5; background:#1c2f33; margin:-4px -8px 8px; padding:8px; border-radius:12px; }
     .detail-dialog .panel-heading h2 { margin:0; }
@@ -617,6 +618,9 @@ const layout = `
         <div class="device-switches setting-switches"></div>
         <span class="hem-switch-row"><span>Úsporné zobrazení na tomto zařízení (bez animací, pro starší tablety)</span>
           <button type="button" class="hem-switch calm-switch" role="switch" aria-label="Úsporné zobrazení na tomto zařízení" aria-checked="false">${switchFace}</button></span>
+        <label class="hem-switch-row"><span>Vzhled karet na tomto zařízení</span><select class="skin-choice"></select></label>
+        <label class="hem-switch-row"><span>Počasí za obsahem karet</span><select class="sky-choice"></select></label>
+        <p class="hint sky-note" hidden>V úsporném zobrazení se počasí na kartách neukazuje.</p>
         <div class="outlet-heading">
           <div>
             <p class="hint">Zapnuté řízení povolí povely podle nastavení zařízení a spotřebičů.</p>
@@ -1253,13 +1257,23 @@ class SmartEnergyPanel extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = calmStyles + layout;
+    root.innerHTML = deviceStyles + layout + pageStyles;
     const calmSwitch = root.querySelector(".calm-switch");
     setSwitchState(calmSwitch, calm);
     calmSwitch.addEventListener("click", () => {
       try { localStorage.setItem("hem-lite", calm ? "0" : "1"); } catch { return; }
       location.reload();
     });
+    for (const [selector, key, choices, current] of [[".skin-choice", "hem-skin", SKINS, skin], [".sky-choice", "hem-sky", SKIES, sky]]) {
+      const select = root.querySelector(selector);
+      select.append(...Object.entries(choices).map(([value, label]) => new Option(label, value, false, value === current)));
+      select.addEventListener("change", () => {
+        try { localStorage.setItem(key, select.value); } catch { return; }
+        location.reload();
+      });
+    }
+    root.querySelector(".sky-choice").disabled = calm;
+    root.querySelector(".sky-note").hidden = !calm;
     this.fields = Object.fromEntries(
       Array.from(root.querySelectorAll("[data-field]"), (el) => [el.dataset.field, el])
     );

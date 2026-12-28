@@ -38,9 +38,114 @@ export const calm = (() => {
   try { chosen = localStorage.getItem("hem-lite"); } catch { /* storage is not allowed */ }
   return chosen ? chosen === "1" : Number(/Android (\d+)/.exec(navigator.userAgent)?.[1] ?? 99) < 10;
 })();
-export const calmStyles = calm ? `<style>*, *::before, *::after { animation:none !important; transition:none !important;
+// How the cards look on this device: a skin, and a little weather behind what they show. Both are chosen in the
+// settings of the system and kept on the device, so an old tablet can stay plain.
+export const SKINS = { classic:"Původní", neon:"Neon modrý", violet:"Neon fialový", emerald:"Neon smaragdový", glass:"Sklo" };
+export const SKIES = { off:"Vypnuté", auto:"Podle počasí venku", snow:"Vločky", rain:"Déšť", sun:"Slunce" };
+const chosenOf = (key, choices) => {
+  try {
+    const value = localStorage.getItem(key);
+    if (Object.hasOwn(choices, value)) return value;
+  } catch { /* storage is not allowed */ }
+  return Object.keys(choices)[0];
+};
+export const skin = chosenOf("hem-skin", SKINS);
+export const sky = chosenOf("hem-sky", SKIES);
+const [edge, second] = { neon:["#22d3ee", "#a855f7"], violet:["#b77bff", "#ff3ea5"], emerald:["#2df59b", "#22c3ee"],
+  glass:["#d6ecff", "#9db9d8"], classic:["", ""] }[skin];
+const glows = skin !== "glass";
+
+// Raised glass on a dark ground with a lit edge.
+const skinStyles = skin === "classic" ? "" : `<style>
+  .card, dialog, .detail-dialog { color:#eaf5ff;
+    background:linear-gradient(135deg,#ffffff26,#ffffff0a 22%,#ffffff00 40%),
+      radial-gradient(120% 80% at 0% 0%,${edge}30,${edge}00 62%), radial-gradient(120% 80% at 100% 100%,${second}30,${second}00 62%),
+      ${glows ? "#05070f" : "#0d1522"} !important;
+    border:1px solid ${edge}${glows ? "b3" : "55"} !important;
+    box-shadow:0 0 ${glows ? `14px ${edge}55` : "1px #ffffff30"}, inset 0 1px 0 #ffffff66, inset 0 -3px 8px #000c,
+      inset 0 0 24px ${edge}${glows ? "1f" : "10"}, 0 14px 28px #000b !important; }
+  .garage, .diagram, .tank-view, .stats > div, .tile, .node, .usage li, .day-tile, .news, .rules-panel,
+  .detail-dialog dl > div, .card-button:not([aria-pressed="true"]) {
+    background:linear-gradient(150deg,#ffffff24,#ffffff0a 30%,#ffffff00 58%),${edge}12 !important;
+    border-color:${second}${glows ? "80" : "4d"} !important;
+    box-shadow:inset 0 1px 0 #ffffff40, inset 0 -3px 0 #00000066, 0 0 ${glows ? "9px" : "0"} ${second}38, 0 5px 11px #000a !important; }
+  .tile[data-glow], .card-button[aria-pressed="true"] { border-color:${edge} !important;
+    box-shadow:inset 0 1px 0 #ffffff59, 0 0 14px ${edge}99 !important; }
+  .tile[data-rest] { border-color:#ffffff26 !important; box-shadow:inset 0 1px 0 #ffffff26, 0 5px 11px #000a !important; }
+  h2 { text-shadow:${glows ? `0 0 9px ${edge}b3` : "0 1px 2px #000d"}; }
+</style>`;
+
+// The whole page of the HEM panel goes dark with a skin, whatever the theme of Home Assistant is.
+export const pageStyles = skin === "classic" ? "" : `<style>
+  :host { color-scheme:dark; --primary-background-color:#02040a; --card-background-color:#0a101d; --primary-text-color:#eaf5ff;
+    --secondary-text-color:#a9bdd4; --divider-color:#ffffff24; --app-header-background-color:#070b15;
+    --app-header-text-color:#eaf5ff; --energy-surface:#0a101d; --energy-line:#ffffff24;
+    color:#eaf5ff; background:radial-gradient(ellipse at 50% 0%,${edge}17,${edge}00 60%),#02040a !important; }
+</style>`;
+
+export const deviceStyles = skinStyles + (calm ? `<style>*, *::before, *::after { animation:none !important; transition:none !important;
   filter:none !important; backdrop-filter:none !important; }
-  .news-text { transition:opacity .6s ease !important; } .sky .drop { opacity:1 !important; }</style>` : "";
+  .news-text { transition:opacity .6s ease !important; } .sky .drop { opacity:1 !important; }</style>` : "");
+
+// The weather behind the cards. Only a transform moves, which is light work, and in calm mode there is none.
+export const skyStyles = calm || sky === "off" ? "" : `<style>
+  .card { position:relative; isolation:isolate; overflow:hidden; }
+  .card::after { content:""; position:absolute; z-index:-1; pointer-events:none; bottom:0; left:var(--hem-sky-side,0);
+    right:var(--hem-sky-side,0); top:var(--hem-sky-top,0); background-image:var(--hem-sky-image,none);
+    background-position:right top; background-repeat:var(--hem-sky-repeat,repeat); animation:var(--hem-sky-run,none); }
+  @keyframes hem-fall { to { transform:translateY(320px); } }
+  @keyframes hem-glow { from { opacity:.45; } to { opacity:1; } }
+  @keyframes hem-drift { from { transform:translateX(-18px); } to { transform:translateX(18px); } }
+  @media (prefers-reduced-motion: reduce) { .card::after { content:none; } }
+</style>`;
+
+const picture = (width, height, body) => `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns='http://www.w3.org/2000/svg' width='${width}' height='${height}'>${body}</svg>`)}")`;
+// Places spread evenly yet without a visible order, kept clear of the edges so the tile repeats without a seam.
+const spread = (count, width, height, from = 1) => Array.from({ length:count }, (_, index) => [
+  Math.round(10 + ((index + from) * .7548776662 % 1) * (width - 20)), Math.round(14 + ((index + from) * .5698402909 % 1) * (height - 28))]);
+const flakes = spread(17, 320, 320).map(([x, y], index) =>
+  `<path transform='translate(${x} ${y}) scale(${[1, .65, .9, .5][index % 4]}) rotate(${index * 23})' d='M0-5V5M-4.3-2.5 4.3 2.5M-4.3 2.5 4.3-2.5'/>`);
+const dots = (places, sizes) => places.map(([x, y], index) => `<circle cx='${x}' cy='${y}' r='${sizes[index % sizes.length]}'/>`).join("");
+const SKY_LOOKS = {
+  snow: { top:"-320px", run:"hem-fall 17s linear infinite", image:picture(320, 320,
+    `<g stroke='#fff' stroke-width='1.1' stroke-linecap='round' opacity='.55'>${flakes.join("")}</g>` +
+    `<g fill='#fff' opacity='.4'>${dots(spread(20, 320, 320, 40), [1.6, 1, 1.3])}</g>`) },
+  rain: { top:"-320px", run:"hem-fall 1.3s linear infinite", image:picture(320, 320,
+    `<g stroke='#7fd0ff' stroke-width='1.3' stroke-linecap='round' opacity='.42'>${spread(44, 320, 320, 7).map(([x, y]) => `<path d='M${x} ${y - 7}l-3 14'/>`).join("")}</g>`) },
+  sun: { top:"0", repeat:"no-repeat", run:"hem-glow 4s ease-in-out infinite alternate", image:picture(240, 180,
+    "<radialGradient id='g' cx='.5' cy='.5' r='.5'><stop stop-color='#ffe27a' stop-opacity='.65'/><stop offset='.35' stop-color='#ffb52e' stop-opacity='.28'/><stop offset='1' stop-color='#ffb52e' stop-opacity='0'/></radialGradient>" +
+    "<circle cx='205' cy='30' r='140' fill='url(#g)'/><g stroke='#ffd35c' stroke-width='3' stroke-linecap='round' opacity='.3'>" +
+    "<path d='M168 46 120 66M178 64 144 108M196 72 186 128M160 26 108 26M214 70 232 108'/></g>") },
+  stars: { top:"0", run:"hem-glow 2.4s ease-in-out infinite alternate", image:picture(320, 320,
+    `<g fill='#fff' opacity='.7'>${dots(spread(26, 320, 320, 3), [1.4, .8, 1, .7])}</g>`) },
+  clouds: { top:"0", side:"-20px", run:"hem-drift 11s ease-in-out infinite alternate", image:picture(320, 220,
+    "<g fill='#bcd6ee' opacity='.09'><ellipse cx='74' cy='46' rx='62' ry='20'/><ellipse cx='104' cy='34' rx='36' ry='24'/>" +
+    "<ellipse cx='238' cy='140' rx='68' ry='20'/><ellipse cx='216' cy='128' rx='34' ry='24'/></g>") },
+};
+const SKY_OF = { snowy:"snow", "snowy-rainy":"snow", hail:"snow", rainy:"rain", pouring:"rain", lightning:"rain",
+  "lightning-rainy":"rain", sunny:"sun", partlycloudy:"sun", "clear-night":"stars", cloudy:"clouds", fog:"clouds",
+  windy:"clouds", "windy-variant":"clouds", exceptional:"clouds" };
+
+let shownSky = "";
+// The picture reaches every card as CSS variables of the document.
+export function showSky(states) {
+  if (!skyStyles) return;
+  let kind = sky;
+  if (kind === "auto") {
+    const facts = weatherFacts(states ?? {});
+    if (!facts) return;
+    kind = SKY_OF[facts.kind];
+    if (kind === "sun" && facts.night) kind = facts.kind === "sunny" ? "stars" : "clouds";
+  }
+  if (kind === shownSky) return;
+  shownSky = kind;
+  const look = SKY_LOOKS[kind] ?? {};
+  for (const name of ["image", "top", "side", "repeat", "run"]) {
+    if (look[name]) document.documentElement.style.setProperty("--hem-sky-" + name, look[name]);
+    else document.documentElement.style.removeProperty("--hem-sky-" + name);
+  }
+}
 
 let touched = -Infinity;
 for (const type of ["pointerdown", "keydown"]) {
@@ -235,7 +340,7 @@ class SmartEnergySolar extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode:"open" });
-    root.innerHTML = calmStyles + `<style>
+    root.innerHTML = deviceStyles + `<style>
       ${cardSurface}
       .stage { position:relative; height:clamp(290px,72cqi,320px); }
       .loads { position:relative; height:136px; margin:-18px 0 0; }
@@ -447,7 +552,7 @@ class SmartEnergySolar extends HTMLElement {
       .house .eps-detail:empty { display:none; }
       .card[data-warning] .house .eps-detail { color:#ffc084; }
       @media (prefers-reduced-motion: reduce) { g[data-direction] .pulse, .ats[data-flow] .blade-pulse { animation:none; } }
-      </style><section class="card" aria-label="Solár, měnič a ATS">
+      </style>${skyStyles}<section class="card" aria-label="Solár, měnič a ATS">
       <div class="diagram" data-detail="solar" tabindex="0" role="group" aria-label="Toky energie v domě, otevřít detail">
         <div class="stage">
         <svg class="circuit" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -567,6 +672,7 @@ class SmartEnergySolar extends HTMLElement {
   }
 
   set readings({ ev, boiler, outlets, heating, states = {}, powerEntities = {}, hass }) {
+    showSky(states);
     const data = ev ?? {};
     const root = this.shadowRoot;
     this.ha = hass;
@@ -1236,7 +1342,7 @@ export function newsLines(data, boiler, outlets, tank = {}, around = {}, now = D
 class SmartEnergyVehicle extends HTMLElement {
   constructor() {
     super();
-    this.attachShadow({ mode:"open" }).innerHTML = calmStyles + `<style>
+    this.attachShadow({ mode:"open" }).innerHTML = deviceStyles + `<style>
       ${cardSurface}
       .garage { margin-top:10px; border-radius:14px; padding:9px 10px 0;
         background:radial-gradient(ellipse at 60% 60%,#243f56, #121f30 76%);
@@ -1311,7 +1417,7 @@ class SmartEnergyVehicle extends HTMLElement {
       .card .car-art { max-height:148px; margin-top:6px; }
       .soc { padding-top:4px; }
       @media (prefers-reduced-motion: reduce) { .cable,.plug { transition:none; } .garage[data-drawing] .charge { animation:none; } }
-      </style><section class="card vehicle-card" aria-label="Auto a wallbox">
+      </style>${skyStyles}<section class="card vehicle-card" aria-label="Auto a wallbox">
       <div class="garage" data-detail="vehicle" tabindex="0" role="button" aria-label="Auto a wallbox, otevřít detail">
         <p class="car-updated" hidden></p>
         <svg class="car-art" viewBox="0 0 360 150" aria-hidden="true">
@@ -1402,6 +1508,7 @@ class SmartEnergyVehicle extends HTMLElement {
   }
 
   set readings({ ev, chargeProfiles, states = {}, powerEntities = {} }) {
+    showSky(states);
     const data = ev ?? {};
     const root = this.shadowRoot;
     const connected = data.vehicle_connected === true;
@@ -1553,7 +1660,7 @@ export function boilerPressed(data) {
 class SmartEnergyBoiler extends HTMLElement {
   constructor() {
     super();
-    this.attachShadow({ mode:"open" }).innerHTML = calmStyles + `<style>
+    this.attachShadow({ mode:"open" }).innerHTML = deviceStyles + `<style>
       ${cardSurface}
       .boiler-card { min-height:365px; }
       .stats { margin:11px 0 0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
@@ -1576,7 +1683,7 @@ class SmartEnergyBoiler extends HTMLElement {
       @keyframes rise { from { transform:translateY(10px); opacity:.1; } 30% { opacity:1; } to { transform:translateY(-21px); opacity:0; } }
       @keyframes steam { 50% { opacity:.45; } }
       @media (prefers-reduced-motion: reduce) { .tank-view[data-heat] .steam, .tank-view[data-heat] .bubbles { animation:none; } }
-      </style><section class="card boiler-card" aria-label="Přehled bojleru">
+      </style>${skyStyles}<section class="card boiler-card" aria-label="Přehled bojleru">
       <div class="tank-view" data-detail="boiler" tabindex="0" role="button" aria-label="Bojler, otevřít detail">
         <svg viewBox="0 0 170 150" aria-hidden="true">
           <defs>
@@ -1619,6 +1726,7 @@ class SmartEnergyBoiler extends HTMLElement {
   }
 
   set readings({ ev, boiler, chargeProfiles, states = {}, powerEntities = {} }) {
+    showSky(states);
     const data = boiler ?? {};
     for (const button of this.shadowRoot.querySelectorAll("[data-boiler]")) {
       button.disabled = !chargeProfiles?.available || Boolean(chargeProfiles.pending);
@@ -1651,7 +1759,7 @@ class SmartEnergyBoiler extends HTMLElement {
 class SmartEnergyHeating extends HTMLElement {
   constructor() {
     super();
-    this.attachShadow({ mode:"open" }).innerHTML = calmStyles + `<style>
+    this.attachShadow({ mode:"open" }).innerHTML = deviceStyles + `<style>
       ${cardSurface}
       ${sceneStyles}
       ${newsStyles}
@@ -1713,7 +1821,7 @@ class SmartEnergyHeating extends HTMLElement {
       .note:empty { display:none; }
       .card .stats > div { padding:7px 10px; }
       @media (prefers-reduced-motion: reduce) { .power-track > span { transition:none; } }
-      </style><section class="card heating-card" aria-label="Topení">
+      </style>${skyStyles}<section class="card heating-card" aria-label="Topení">
       <div class="garage" data-detail="heating" tabindex="0" role="button" aria-label="Topení, otevřít detail">
         <div class="home-now" data-detail="heating-program" tabindex="0" role="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11.5 12 4l8.5 7.5M6 10v9.5h12V10M10 19.5v-5h4v5"/></svg><b></b></div>
         <button type="button" class="weather" hidden><span class="weather-sky"></span><span><b data-field="weather-now"></b><small data-field="weather-name"></small></span></button>
@@ -1744,6 +1852,7 @@ class SmartEnergyHeating extends HTMLElement {
   }
 
   set readings({ ev, boiler, heating, states = {}, hass, powerEntities = {} }) {
+    showSky(states);
     const root = this.shadowRoot;
     const data = heating?.enabled ? heating : { source:"gas", water:"none", emitter:"radiator" };
     const shared = heatsTank(data, ev);
@@ -1863,7 +1972,7 @@ function storedCardOrder() {
 class SmartEnergyCockpit extends HTMLElement {
   constructor() {
     super();
-    this.attachShadow({ mode:"open" }).innerHTML = calmStyles + `<style>
+    this.attachShadow({ mode:"open" }).innerHTML = deviceStyles + `<style>
       :host { display:block; container-type:inline-size; }
       .layout > div { position:relative; min-width:0; }
       .layout > div:has(> [hidden]), .layout > .extra:not(.filled) { display:none; }
@@ -1965,7 +2074,7 @@ class SmartEnergyCard extends HTMLElement {
     super();
     const root = this.attachShadow({ mode: "open" });
     // With a height set in a sections view the content scrolls inside the card.
-    root.innerHTML = calmStyles + `<style>:host {display:block; height:100%} ha-card {height:100%; overflow:auto; background:transparent; border:none; box-shadow:none} h2 {margin:0 0 8px; font-size:18px; font-weight:600} h2[hidden] {display:none}</style><ha-card><h2 hidden></h2></ha-card>`;
+    root.innerHTML = deviceStyles + `<style>:host {display:block; height:100%} ha-card {height:100%; overflow:auto; background:transparent; border:none; box-shadow:none} h2 {margin:0 0 8px; font-size:18px; font-weight:600} h2[hidden] {display:none}</style><ha-card><h2 hidden></h2></ha-card>`;
     this.heading = root.querySelector("h2");
     this.view = document.createElement(this.constructor.viewTag);
     root.querySelector("ha-card").append(this.view);
@@ -2471,7 +2580,7 @@ class SmartEnergyAppliances extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = calmStyles + `
+    root.innerHTML = deviceStyles + `
       <style>
         :host { display:block; min-width:0; color:#f1f7fd; font:inherit; }
         *, *::before, *::after { box-sizing:border-box; }
@@ -2582,7 +2691,7 @@ class SmartEnergyAppliances extends HTMLElement {
         .day-tile svg { display:block; width:100%; height:24px; border-bottom:1px solid #6d94b544; }
         .day-tile .scale { display:flex; justify-content:space-between; margin-top:2px; font-size:10px; line-height:13px; color:#b8cbdc; } .day-tile .scale.top { margin-top:5px; }
         [hidden] { display:none !important; }
-      </style>
+      </style>${skyStyles}
       <section class="card" aria-label="Přehled spotřebičů">
         <header><h2>Spotřebiče</h2><span class="count"></span></header>
         <ul></ul>
@@ -2618,6 +2727,7 @@ class SmartEnergyAppliances extends HTMLElement {
   }
 
   set readings({ ev, boiler, outlets, states = {}, powerEntities = {}, outletDecision = "" }) {
+    showSky(states);
     this.outletDecision = outletDecision;
     this.outletAutomationPaused = ev?.interventions_active === false || ev?.modes?.control_outlets === false;
     const entries = [];

@@ -37,6 +37,8 @@
 
 Panely se překreslují nejvýš jednou za sekundu, po dotyku hned. Na Androidu 9 a starším se samy vypnou animace; na každém zařízení se to dá přepnout v Nastavení → Solární systém → Nastavení systému → Úsporné zobrazení.
 
+Tamtéž se pro každé zařízení zvlášť vybírá vzhled karet (Původní, Neon modrý, Neon fialový, Neon smaragdový, Sklo) a počasí za jejich obsahem (podle počasí venku, vločky, déšť, slunce). V úsporném zobrazení se počasí neukazuje.
+
 ## Topení
 
 - Karta ukazuje jen údaje, které kotel nebo čerpadlo posílá. Ohřev vody má přednost před topením: když běží obojí, karta ukáže ohřev.
