@@ -14,11 +14,13 @@ EXPONENT = {"radiator": 1.3, "both": 1.3, "floor": 1.1}
 # °C of water per °C of room for each °C the curve is above the room, seconds of the integral, of the slope and of its window.
 TUNING = {"radiator": (.6, 7200, 900, 1800), "both": (.5, 9000, 1200, 2400), "floor": (.35, 18000, 1800, 3600)}
 # Seconds: one cycle, the shortest run and the shortest rest.
-CYCLE = {"gas": (1200, 240, 300), "electric": (1200, 240, 300), "pump": (3600, 900, 900),
+CYCLE = {"gas": (1800, 360, 300), "electric": (1200, 240, 300), "pump": (3600, 900, 900),
          "solid": (3600, 900, 900), "district": (1200, 240, 300)}
 LONGEST_REST = 3600
 SETTLED = 180  # a burner needs this long before its water says anything
 OVERSHOOT, UNDERSHOOT = 3, 1
+WARM = .3  # °C over the target at which the heating stops until the room is back at it
+WARM_REST = 1800  # seconds it then stands at least, to spare the burner starts
 FROST, FROST_WATER = 6, 32
 STEP_LIMIT = 120  # seconds one look may count for
 
@@ -280,7 +282,8 @@ class Regulation:
         self.rooms = {key: Room(value) for key, value in (data.get("rooms") or {}).items()}
         self.cycling = Cycling(bool(data.get("cycling")) and data.get("floor") is not None, data.get("floor"))
         self.advice = Advice(data.get("days"))
-        self.wanted = self.frost = False
+        self.wanted = self.frost = self.warm = False
+        self.warmed = None  # when the room got too warm
         self.hot = self.cooling = None
 
     def snapshot(self):
@@ -297,10 +300,21 @@ class Regulation:
         top = settings["max_flow"]
         for key in [key for key in self.rooms if key not in rooms]:
             del self.rooms[key]
+        # Over the target nothing is heated, however cold it is outside; every room has to be that warm.
+        over = [None if temperature is None else round(temperature - target, 2) for temperature, target in rooms.values()]
+        least = None if None in over else min(over)
+        if least is None:
+            self.warm = False
+        elif not self.warm:
+            if least >= WARM:
+                self.warm, self.warmed = True, now
+        else:
+            # A short stop is waited out, unless a room got clearly colder than its target (the program raised it).
+            self.warm = least > 0 or least > -WARM and now - self.warmed < WARM_REST
         answers = {}
         for key, (temperature, target) in rooms.items():
             answers[key] = self.rooms.setdefault(key, Room()).update(
-                now, temperature, target, outside, settings, emitter, hold=not allowed or water)
+                now, temperature, target, outside, settings, emitter, hold=not allowed or water or self.warm)
         lead = max(answers, key=lambda key: answers[key]["request"] - rooms[key][1])
         answer, (temperature, target) = answers[lead], rooms[lead]
         measured = [value for value, _ in rooms.values() if value is not None]
@@ -308,7 +322,7 @@ class Regulation:
         self.frost = coldest is not None and coldest < FROST + (1 if self.frost else 0)
         request = answer["request"]
         # Water barely warmer than the room heats nothing.
-        self.wanted = allowed and request >= target + (3 if self.wanted else 6)
+        self.wanted = allowed and not self.warm and request >= target + (3 if self.wanted else 6)
         state = "heating" if self.wanted else "idle"
         if self.frost and not self.wanted:
             state, request = "frost", min(top, FROST_WATER)
@@ -326,6 +340,6 @@ class Regulation:
         main = next(iter(rooms))
         self.advice.add(now, day, dark, state == "heating" and lead == main and not water and answers[main]["error"] is not None
                         and abs(answers[main]["error"]) <= .2, request, target, outside, emitter)
-        return {"state": state, "setpoint": setpoint, "lead": lead, "request": None if asked is None else request,
+        return {"state": state, "setpoint": setpoint, "lead": lead, "warm": self.warm, "request": None if asked is None else request,
                 "cycling": self.cycling.active and asked is not None, "duty": self.cycling.duty,
                 **{key: answer[key] for key in ("curve", "error", "p", "i", "d")}}

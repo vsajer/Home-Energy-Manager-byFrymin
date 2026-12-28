@@ -434,7 +434,7 @@ class HeatingThermostat:
         if window:
             return f"Otevřené okno: {window}."
         if answer["state"] == "idle":
-            return "Teplo teď není potřeba."
+            return "Doma je tepleji než cíl, kotel stojí, dokud teplota neklesne." if answer["warm"] else "Teplo teď není potřeba."
         if answer["cycling"] and not answer["setpoint"]:
             return "Malá potřeba tepla, kotel mezi zátopy odpočívá."
         return "Malá potřeba tepla, kotel topí v delších zátopech." if answer["cycling"] else "Topí podle počasí a teploty doma."

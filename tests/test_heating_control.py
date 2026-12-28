@@ -65,7 +65,7 @@ def test_low_demand_runs_in_planned_cycles(outside):
     house = House(outside)
     house.run(12)
     house.run(24)
-    assert house.starts <= 24 * 3 + 1
+    assert house.starts <= 24 * 2 + 1
     assert 20.6 < min(house.rooms) and max(house.rooms) < 21.4
 
 
@@ -93,6 +93,30 @@ def test_a_night_setback_turns_the_heating_off_and_the_morning_does_not_overshoo
     house.target = 21
     house.run(12)
     assert max(house.rooms) < 21.6 and house.rooms[-1] > 20.7
+
+
+def test_over_the_target_nothing_is_heated_until_the_room_is_back_at_it():
+    regulation = Regulation()
+
+    def look(now, *temperatures, outside=0):
+        rooms = {index: (value, 20) for index, value in enumerate(temperatures)}
+        return regulation.step(now, SETTINGS, "gas", "radiator", rooms, outside, 30, False, False)
+
+    assert look(0, 20.2)["state"] == "heating"
+    stopped = look(30, 20.3)
+    assert stopped["state"] == "idle" and stopped["setpoint"] == 0 and stopped["warm"]
+    assert look(60, 20.1, outside=-12)["state"] == "idle"
+    # Back at the target it still waits out the half hour, so the burner is not started again at once.
+    assert look(90, 20.0)["state"] == "idle"
+    assert look(1800, 20.0)["state"] == "idle"
+    assert look(1830, 20.0)["state"] == "heating"
+    # A room clearly colder than asked for does not wait.
+    assert look(1860, 20.3)["state"] == "idle"
+    assert look(1890, 19.7)["state"] == "heating"
+    # One room at its target is enough to go on, and so is a room that says nothing.
+    assert look(1920, 20.0, 21.0)["state"] == "heating"
+    assert look(1950, None, 21.0)["state"] == "heating"
+    assert look(1980, 20.5, 21.0)["state"] == "idle"
 
 
 def test_without_the_room_the_curve_heats():
