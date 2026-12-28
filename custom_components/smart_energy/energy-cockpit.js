@@ -64,7 +64,7 @@ const skinStyles = skin === "classic" ? "" : `<style>
     border:1px solid ${edge}${glows ? "b3" : "55"} !important;
     box-shadow:0 0 ${glows ? `14px ${edge}55` : "1px #ffffff30"}, inset 0 1px 0 #ffffff66, inset 0 -3px 8px #000c,
       inset 0 0 24px ${edge}${glows ? "1f" : "10"}, 0 14px 28px #000b !important; }
-  .garage, .diagram, .tank-view, .stats > div, .tile, .node, .usage li, .day-tile, .news, .rules-panel,
+  .garage, .diagram, .tank-view, .stats > div, .tile, .usage li, .day-tile, .news, .rules-panel,
   .detail-dialog dl > div, .card-button:not([aria-pressed="true"]) {
     background:linear-gradient(150deg,#ffffff24,#ffffff0a 30%,#ffffff00 58%),${edge}12 !important;
     border-color:${second}${glows ? "80" : "4d"} !important;
@@ -72,6 +72,9 @@ const skinStyles = skin === "classic" ? "" : `<style>
   .tile[data-glow], .card-button[aria-pressed="true"] { border-color:${edge} !important;
     box-shadow:inset 0 1px 0 #ffffff59, 0 0 14px ${edge}99 !important; }
   .tile[data-rest] { border-color:#ffffff26 !important; box-shadow:inset 0 1px 0 #ffffff26, 0 5px 11px #000a !important; }
+  /* The symbols of the diagram stand free on its ground, without a box of their own. */
+  .diagram .node { background:none !important; border-color:transparent !important; box-shadow:none !important;
+    text-shadow:0 1px 3px #000, 0 0 6px #000; }
   h2 { text-shadow:${glows ? `0 0 9px ${edge}b3` : "0 1px 2px #000d"}; }
 </style>`;
 
