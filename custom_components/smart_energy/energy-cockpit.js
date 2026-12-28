@@ -2389,7 +2389,7 @@ function drawPower(canvas, points, start, end) {
   const ctx = canvas.getContext("2d");
   const width = canvas.width;
   const height = canvas.height;
-  const left = 64;
+  const left = 78;
   const bottom = height - 31;
   const right = width - 18;
   const maximum = points.reduce((max, [, watts]) => Math.max(max, watts ?? 0), 0);
@@ -2398,6 +2398,7 @@ function drawPower(canvas, points, start, end) {
   const step = ([1, 2, 2.5, 5].find((factor) => factor * magnitude >= targetStep) ?? 10) * magnitude;
   const tickCount = Math.ceil(maximum / step) || 4;
   const ceiling = tickCount * step;
+  const unit = ceiling >= 1000 ? 1000 : 1;
   const axisFormat = new Intl.NumberFormat("cs-CZ", { maximumSignificantDigits: 4 });
   const x = (time) => left + Math.max(0, Math.min(1, (time - start) / (end - start))) * (right - left);
   const y = (watts) => bottom - watts / ceiling * (bottom - 19);
@@ -2412,7 +2413,7 @@ function drawPower(canvas, points, start, end) {
     ctx.moveTo(left, row);
     ctx.lineTo(right, row);
     ctx.stroke();
-    ctx.fillText(axisFormat.format(watts), 3, row + 4, left - 11);
+    ctx.fillText(axisFormat.format(watts / unit) + (unit === 1 ? " W" : " kW"), 3, row + 5, left - 11);
   }
   const clock = new Intl.DateTimeFormat("cs-CZ", { hour: "2-digit", minute: "2-digit" });
   for (const ratio of [0, .25, .5, .75, 1]) {
@@ -2546,7 +2547,8 @@ class SmartEnergyAppliances extends HTMLElement {
         .day-tile strong { display:block; margin-top:3px; font-size:21px; white-space:nowrap; }
         .day-tile strong small { margin-left:3px; font-size:12px; font-weight:400; color:#b8cbdc; }
         .day-tile .sub { min-height:14px; font-size:11px; color:#b8cbdc; }
-        .day-tile svg { display:block; width:100%; height:24px; margin-top:6px; }
+        .day-tile svg { display:block; width:100%; height:24px; border-bottom:1px solid #6d94b544; }
+        .day-tile .scale { display:flex; justify-content:space-between; margin-top:2px; font-size:10px; line-height:13px; color:#b8cbdc; } .day-tile .scale.top { margin-top:5px; }
         [hidden] { display:none !important; }
       </style>
       <section class="card" aria-label="Přehled spotřebičů">
@@ -2824,6 +2826,7 @@ class SmartEnergyAppliances extends HTMLElement {
     const number = (value, digits) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
     const kwh = (value) => number(value, value < 10 ? 2 : 1);
     const clock = (time) => new Date(time).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" });
+    const watts = (values) => number(Math.max(...values, 0), 0) + " W";
     // The plug's own energy meter is better than HEM's estimate from the power.
     const metered = week && !estimated && week[6] !== null;
     const used = metered ? { kwh:week[6], estimated:false }
@@ -2835,29 +2838,35 @@ class SmartEnergyAppliances extends HTMLElement {
       tiles.push({ label:"Dnes", value:(used.estimated ? "≈ " : "") + kwh(used.kwh), unit:"kWh",
         sub:[priced("", entry.cost, entry.saved), Number.isFinite(ran) ? "v provozu " + duration(Math.round(ran)) : ""]
           .filter(Boolean).join(" · "),
-        graph:curve && spark(curve) });
+        graph:curve && spark(curve), scale:curve && [watts(curve), "0:00", "teď"] });
     }
     if (Number.isFinite(entry.watts)) {
       tiles.push({ label:"Příkon", value:number(entry.watts, 0), unit:"W",
         sub:runs?.peak > 0 ? "nejvíc " + number(runs.peak, 0) + " W v " + clock(runs.peakAt) : "",
-        graph:hour && spark(hour) });
+        graph:hour && spark(hour), scale:hour && [watts(hour), "před hodinou", "teď"] });
     }
     if (runs) {
       tiles.push({ label:"Sepnutí dnes", value:number(runs.starts, 0), unit:"×",
-        sub:runs.last ? "naposledy v " + clock(runs.last) : "dnes se nespustil", graph:spark(on) });
+        sub:runs.last ? "naposledy v " + clock(runs.last) : "dnes se nespustil", graph:spark(on), scale:["zapnuto", "0:00", "teď"] });
     }
     if (week) {
       const total = week.reduce((sum, value) => sum + (value ?? 0), 0);
       tiles.push({ label:"7 dní", value:(estimated ? "≈ " : "") + kwh(total), unit:"kWh",
         sub:[priced("", known_sum(costs ?? []), known_sum(savings ?? [])),
           week[5] === null ? "" : priced("včera " + kwh(week[5]) + " kWh", costs?.[5], savings?.[5])].filter(Boolean).join(" · "),
-        graph:spark(week.map((value) => value ?? 0), true) });
+        graph:spark(week.map((value) => value ?? 0), true),
+        scale:[kwh(Math.max(...week.map((value) => value ?? 0))) + " kWh", new Date(Date.now() - 6 * 86400000).toLocaleDateString("cs-CZ", { weekday:"short" }), "dnes"] });
     }
     this.dialog.querySelector(".day-tiles").replaceChildren(...tiles.map((tile) => {
       const box = document.createElement("div");
       box.className = "day-tile";
       box.innerHTML = '<span class="lbl"><i></i><span></span></span><strong><span></span><small></small></strong><div class="sub"></div>'
-        + (tile.graph || "");
+        + (tile.graph ? '<div class="scale top"></div>' + tile.graph + '<div class="scale"><span></span><span></span></div>' : "");
+      // What the top of the small chart means and what time it covers.
+      if (tile.graph) {
+        box.querySelector(".scale.top").textContent = "↑ " + tile.scale[0];
+        box.querySelectorAll(".scale span").forEach((mark, index) => { mark.textContent = tile.scale[index + 1]; });
+      }
       box.querySelector(".lbl span").textContent = tile.label;
       box.querySelector("strong span").textContent = tile.value;
       box.querySelector("strong small").textContent = tile.unit;

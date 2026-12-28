@@ -1569,7 +1569,9 @@ class SmartEnergyGasPrices extends HeatingPart {
 const RANGES = [[6, "6 h"], [24, "24 h"], [72, "3 dny"]];
 
 const chartBox = `<div class="heat-box"><h3 class="heat-chart-title"></h3><div class="buttons heat-ranges"></div>
-        <svg class="heat-chart" viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="Průběh hodnoty"><polyline/></svg>
+        <div class="heat-plot"><div class="heat-ticks" aria-hidden="true"></div>
+          <svg class="heat-chart" viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="Průběh hodnoty"><path/><polyline/></svg>
+          <div class="heat-times" aria-hidden="true"></div></div>
         <p class="hint heat-chart-note"></p></div>`;
 
 // What a kWh costs from each source of the heat.
@@ -1577,6 +1579,25 @@ function priceText({ settings, prices }, main = true) {
   return [main && known(prices.heat_vt) && settings.source === "gas" ? "plynový kotel " + money(prices.heat_vt) : "",
     main && takesPower(settings.source) && known(prices.heat_vt) ? (settings.source === "pump" ? "čerpadlo" : "elektrokotel") + ` ${money(prices.heat_vt)} ve VT a ${money(prices.heat_nt)} v NT` : "",
     settings.coil && known(prices.nt) ? `elektrická spirála ${money(prices.vt)} ve VT, ${money(prices.nt)} v NT a zdarma ze slunce` : ""].filter(Boolean).join(" · ");
+}
+
+// Round values from below the lowest to above the highest, for the lines across a chart.
+function chartTicks(low, high) {
+  const rough = (high - low || Math.max(Math.abs(high) * .1, 1)) / 4, size = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].find((factor) => factor * size >= rough) * size;
+  const first = Math.floor(low / step), last = Math.max(Math.ceil(high / step), first + 1);
+  return Array.from({ length:last - first + 1 }, (_item, index) => Number(((first + index) * step).toPrecision(12)));
+}
+
+// Whole hours in the time shown, or midnights when it is several days.
+function chartTimes(start, end, hours) {
+  const step = hours <= 6 ? 1 : hours <= 24 ? 4 : 24, found = [], at = new Date(start);
+  at.setMinutes(0, 0, 0);
+  for (at.setHours(at.getHours() + 1); at < end; at.setHours(at.getHours() + 1)) {
+    if (at.getHours() % step === 0) found.push({ at:at.getTime(), text:step === 24 ? at.toLocaleDateString("cs-CZ", { weekday:"short", day:"numeric", month:"numeric" })
+      : at.toLocaleTimeString("cs-CZ", { hour:"numeric", minute:"2-digit" }) });
+  }
+  return found;
 }
 
 // Readings of which the chosen one is drawn as a line.
@@ -1619,7 +1640,11 @@ class ChartPart extends HeatingPart {
     const asked = this.asked = {};
     this.find(".heat-chart-title").textContent = title;
     for (const button of this.find(".heat-ranges").children) button.setAttribute("aria-pressed", String(Number(button.dataset.hours) === this.hours));
+    const grid = this.find(".heat-plot path"), scale = this.find(".heat-ticks"), times = this.find(".heat-times");
     line.removeAttribute("points");
+    grid.removeAttribute("d");
+    scale.replaceChildren();
+    times.replaceChildren();
     if (!entity) {
       note.textContent = "Pro tento údaj není entita.";
       return;
@@ -1638,12 +1663,26 @@ class ChartPart extends HeatingPart {
       const values = rows.map((row) => row.value);
       const low = values.reduce((a, b) => Math.min(a, b)), high = values.reduce((a, b) => Math.max(a, b));
       const x = (at) => ((at - start) / (end - start) * 600).toFixed(1);
-      const y = (value) => (high === low ? 75 : 140 - (value - low) / (high - low) * 130).toFixed(1);
+      const ticks = boolean ? [0, 1] : chartTicks(low, high), bottom = ticks[0], top = ticks.at(-1);
+      const y = (value) => (140 - (value - bottom) / (top - bottom) * 130).toFixed(1);
+      const hours = chartTimes(start, end, this.hours);
+      grid.setAttribute("d", ticks.map((value) => `M0 ${y(value)}H600`).concat(hours.map(({ at }) => `M${x(at)} 10V140`)).join(""));
+      // Two marks that read the same after rounding would only confuse.
+      const words = ticks.map((value) => boolean ? value ? "zapnuto" : "vypnuto" : text(value));
+      scale.append(...ticks.map((value, index) => {
+        const mark = make("span", { textContent:words[index] === words[index - 1] ? "" : words[index] });
+        mark.style.top = y(value) + "px";
+        return mark;
+      }));
+      times.append(...hours.filter(({ at }) => x(at) > 18 && x(at) < 582).map(({ at, text:textContent }) => {
+        const mark = make("span", { textContent });
+        mark.style.left = x(at) / 6 + "%";
+        return mark;
+      }));
       // A value holds until the next one, so the line goes in steps.
       line.setAttribute("points", rows.map((row, index) => (index ? `${x(row.at)},${y(rows[index - 1].value)} ` : "") + `${x(row.at)},${y(row.value)}`)
         .concat(`600,${y(values.at(-1))}`).join(" "));
-      note.textContent = boolean ? "Nahoře zapnuto, dole vypnuto."
-        : `Nejméně ${text(low)}, nejvíc ${text(high)}.`;
+      note.textContent = boolean ? "" : `Nejméně ${text(low)}, nejvíc ${text(high)}.`;
     } catch {
       if (this.asked === asked) note.textContent = "Historii se nepodařilo načíst.";
     }
@@ -1668,6 +1707,10 @@ class SmartEnergyHeatingDetail extends ChartPart {
         .heat-warning { margin:10px 0 0; color:#ffc45e; font-weight:650; }
         .heat-box { margin-top:12px; padding:10px 12px; border-radius:14px; border:1px solid #456581; background:#0b1b2b80; }
         .heat-box h3 { margin:0 0 6px; } .heat-box .buttons { margin:0 0 6px; }
+        .heat-plot { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:8px; margin-top:8px; font-size:11px; color:#b8cbdc; font-variant-numeric:tabular-nums; }
+        .heat-ticks { display:grid; height:0; } .heat-ticks span { grid-area:1/1; position:relative; justify-self:end; translate:0 -50%; white-space:nowrap; }
+        .heat-times { grid-column:2; position:relative; height:16px; } .heat-times span { position:absolute; translate:-50% 0; white-space:nowrap; }
+        .heat-plot path { fill:none; stroke:#45658170; stroke-width:1; vector-effect:non-scaling-stroke; }
         .heat-chart { display:block; width:100%; height:150px; } .heat-chart polyline { fill:none; stroke:#ff9d55; stroke-width:2; vector-effect:non-scaling-stroke; }
         .heat-scroll { overflow-x:auto; } .heat-scroll table { font-size:13px; font-variant-numeric:tabular-nums; }
         .heat-scroll :is(th,td) { padding:4px 12px 4px 0; white-space:nowrap; text-align:start; }

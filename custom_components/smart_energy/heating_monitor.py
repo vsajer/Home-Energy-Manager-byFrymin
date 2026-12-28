@@ -23,7 +23,7 @@ _LOGGER = logging.getLogger(__name__)
 TICK_SECONDS = 30
 # A gateway that restarts is not worth a notice, nor a change of what heats the water.
 STEADY_SECONDS = 600
-KEPT_MESSAGES = 100
+KEPT_MESSAGES = 200
 # The meters catch up after a crash by themselves, so the disk is spared.
 SAVE_SECONDS = 600
 PULSE_SAVE_SECONDS = 60  # a lost pulse is lost for good
@@ -33,6 +33,11 @@ SHOWN = ("burner", "modulation", "heating", "hot_water", "pump", "supply", "targ
          "water_temperature", "water_target", "water_flow", "water_energy", "water_starts", "water_runtime", "water_recharging", "water_valve",
          "water_circulation", "water_disinfecting", "exhaust", "starts", "runtime", "service_code",
          "service_number", "last_error", "power")
+
+
+def _lasting(seconds):
+    minutes = max(1, round(seconds / 60))
+    return f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60} min"
 
 
 class HeatingMonitor:
@@ -354,9 +359,16 @@ class HeatingMonitor:
         """Record what has changed and return what is wrong just now."""
         warnings = []
         previous, self._previous = self._previous, {"mode": found}
-        if found != previous.get("mode") and previous.get("mode") is not None:
+        # What runs and since when, kept over a restart and a short silence so that the end can tell how long it took.
+        began, stamp = self.memory.get("began"), now.timestamp()
+        if found is not None and found != (began[0] if began else None):
+            known = previous.get("mode") is not None
+            if began and known:
+                self.record(began[0] + "_end", {"heating": "Topení skončilo", "water": "Ohřev teplé vody skončil"}[began[0]]
+                            + (f" po {_lasting(stamp - began[1])}." if began[1] else "."))
             text = {"heating": "Začalo topení.", "water": "Začal ohřev teplé vody."}.get(found)
-            if text:
+            self.memory["began"] = [found, stamp if known else None] if text else None
+            if text and known:
                 self.record(found, text)
         if self._usable is False:
             warnings.append("Topení neposílá údaje")

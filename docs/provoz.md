@@ -54,6 +54,7 @@
 - **Termostat na zdi**, který kotel také řídí, povel HEM přepíše. HEM na to po pár minutách upozorní.
 - Porucha se oznámí při novém kódu. Kód bez označení na displeji (například `--(2964)`) je jen informace a zapíše se do událostí. Výpadek údajů se oznámí po 10 minutách.
 - Senzory: `sensor.smart_energy_heating` (stav), `sensor.smart_energy_heat_price` (Kč za kWh tepla) a `sensor.smart_energy_heating_cost` (Kč za palivo od zapnutí).
+- V Událostech topení je začátek i konec topení a ohřevu vody, u konce i jak dlouho běžely.
 - Události posílá HEM na sběrnici jako `smart_energy_heating_message` s poli `kind` a `text`. Dokud není načtená stará integrace, posílá je i pod jejím názvem `ems_esp_boiler_monitor_message`, takže tvoje automatizace fungují dál.
 
 ## Nabíjení a příprava auta

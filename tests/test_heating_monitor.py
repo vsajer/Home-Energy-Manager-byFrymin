@@ -166,6 +166,24 @@ def test_gas_time_and_money_are_counted(house):
     assert house.kinds == ["heating"]
 
 
+def test_the_end_of_the_heating_tells_how_long_it_took(house):
+    def texts():
+        return [message["text"] for message in reversed(house.monitor.messages)]
+    house.start()
+    house.run()
+    house.set("binary_sensor.heating", "on")
+    house.run(1380)
+    # A short silence of the boiler is not an end.
+    house.silence()
+    house.run(60)
+    house.set("binary_sensor.heating", "on")
+    house.run(3900)
+    house.set("binary_sensor.heating", "off")
+    house.run()
+    assert house.kinds == ["heating", "heating_end"]
+    assert texts()[0] == "Začalo topení." and texts()[1].startswith("Topení skončilo po 1 h 2")
+
+
 def test_a_task_is_told_once(house):
     house.settings["tasks"] = [{"label": "Revize", "due": "2026-12-28"}]
     house.start()
