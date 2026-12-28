@@ -1,5 +1,9 @@
 # Změny
 
+## 5.1.1
+
+- **Režim OKNO:** dokud topení drží otevřené okno, svítí místo vybraného režimu OKNO – v okně Topení, v pruhu na kartě, v kotli v obrázku i u termostatu zóny s hlavicemi. Po zavření okna se vrátí předchozí režim.
+
 ## 5.1.0
 
 - **Starší tablety:** panely se překreslují nejvýš jednou za sekundu (po dotyku hned), ne při každé změně v Home Assistantu. Na Androidu 9 a starším se samy vypnou animace a stíny; přepneš to v Nastavení → Solární systém → Nastavení systému → Úsporné zobrazení na tomto zařízení.
