@@ -368,22 +368,39 @@ export function weatherScene(kind, night) {
     <linearGradient id="${id}rain" x2="0" y2="1"><stop stop-color="#c3d2dd"/><stop offset="1" stop-color="#637c91"/></linearGradient></defs>${body}</svg>`;
 }
 
-// The news under the picture of the sun and of the heating: one message at a time, changing by fading out and in.
+// The news under the picture of the sun and of the heating: a long message alone, two short ones together, changing by fading out and in.
 export const newsBox = '<div class="news" hidden><div class="news-text"><span></span></div></div>';
 export const newsStyles = `
-    /* One message telling what is coming; two lines are kept for it where it is narrow, so nothing moves. */
+    /* What is coming; two lines are kept for it where it is narrow, so nothing moves. */
     .news { container-type:inline-size; margin:8px 10px 7px; padding:3px 12px; border-radius:8px; background:#0b1b2bcc;
       border:1px solid #456581; font-size:12px; line-height:16px; color:#cfe6f7; text-align:center; }
     .news-text { display:grid; align-content:center; min-height:16px; transition:opacity .6s ease; }
     .news-text.fade { opacity:0; }
-    @container (max-width:420px) { .news-text { min-height:32px; } }
+    @container (max-width:520px) { .news-text { min-height:32px; } .news-line { display:block; } .news-gap { display:none; } }
     .news b { color:#fff; font-variant-numeric:tabular-nums; }
     @media (prefers-reduced-motion: reduce) { .news-text { transition:none; } }`;
 
+// Two neighbours short enough to share the box go together: one under the other where it is narrow, else side by side.
+function newsPages(lines) {
+  const short = (line) => line && ((line.time ? line.time + " " : "") + line.text).length <= 38;
+  const pages = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    pages.push(short(lines[index]) && short(lines[index + 1]) ? [lines[index], lines[++index]] : [lines[index]]);
+  }
+  return pages;
+}
+
 function writeNews(box) {
-  const line = box.newsLines[box.newsAt], time = document.createElement("b");
-  time.textContent = line.time ?? "";
-  box.querySelector(".news-text > span").replaceChildren(time, (line.time ? " " : "") + line.text);
+  const parts = box.newsPages[box.newsAt].flatMap((line, index) => {
+    const part = document.createElement("span"), time = document.createElement("b"), gap = document.createElement("span");
+    part.className = "news-line";
+    time.textContent = line.time ?? "";
+    part.append(time, (line.time ? " " : "") + line.text);
+    gap.className = "news-gap";
+    gap.textContent = "\u2003•\u2003";
+    return index ? [gap, part] : [part];
+  });
+  box.querySelector(".news-text > span").replaceChildren(...parts);
 }
 
 // The longer the message, the longer it stays; under the mouse or a finger it does not go away.
@@ -391,7 +408,7 @@ function turnNews(box) {
   const text = box.querySelector(".news-text");
   box.newsTimer = setTimeout(() => {
     box.newsTimer = null;
-    if (!box.isConnected || box.newsLines.length < 2) return;
+    if (!box.isConnected || box.newsPages.length < 2) return;
     if (box.matches(":hover")) {
       turnNews(box);
       return;
@@ -400,8 +417,8 @@ function turnNews(box) {
     text.classList.add("fade");
     box.newsTimer = setTimeout(() => {
       // A message that left during the fade has already given its place to the next one.
-      if (!box.newsReplaced) box.newsAt = (box.newsAt + 1) % box.newsLines.length;
-      if (box.newsLines.length) writeNews(box);
+      if (!box.newsReplaced) box.newsAt = (box.newsAt + 1) % box.newsPages.length;
+      if (box.newsPages.length) writeNews(box);
       text.classList.remove("fade");
       turnNews(box);
     }, 600);
@@ -414,15 +431,15 @@ export function runNews(box, lines) {
   if (key !== box.newsKey && lines.length) {
     // The message on show stays, also when its numbers change or others come and go.
     const same = (line) => (line?.text ?? "").replace(/\d+/g, "");
-    const shown = same(box.newsLines?.[box.newsAt]);
-    const found = box.newsLines ? lines.findIndex((line) => same(line) === shown) : -1;
-    box.newsAt = found >= 0 ? found : (box.newsAt ?? 0) % lines.length;
+    const shown = same(box.newsPages?.[box.newsAt]?.[0]), pages = newsPages(lines);
+    const found = box.newsPages ? pages.findIndex((page) => page.some((line) => same(line) === shown)) : -1;
+    box.newsAt = found >= 0 ? found : (box.newsAt ?? 0) % pages.length;
     if (found < 0) box.newsReplaced = true;
     box.newsKey = key;
-    box.newsLines = lines;
+    box.newsPages = pages;
     writeNews(box);
   }
-  if (!box.newsTimer && lines.length > 1) turnNews(box);
+  if (!box.newsTimer && box.newsPages?.length > 1) turnNews(box);
 }
 
 const WET = { rainy:"déšť", pouring:"silný déšť", snowy:"sněžení", "snowy-rainy":"déšť se sněhem", hail:"kroupy", "lightning-rainy":"bouřka" };
