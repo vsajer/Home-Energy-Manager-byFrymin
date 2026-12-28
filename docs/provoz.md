@@ -35,7 +35,7 @@
 
 ## Slabší zařízení
 
-Panely se překreslují nejvýš jednou za sekundu, po dotyku hned. Na Androidu 9 a starším se samy vypnou animace; na každém zařízení se to dá přepnout v Nastavení → Solární systém → Nastavení systému → Úsporné zobrazení.
+Panely se překreslují nejvýš jednou za sekundu, krátce po dotyku častěji, nikdy však bez mezery. Okna karet na dashboardu se připraví dopředu, když je stránka v klidu, a zůstávají v paměti. Protokol ukáže 100 nejnovějších záznamů, starší na tlačítko. Na Androidu 9 a starším se samy vypnou animace; na každém zařízení se to dá přepnout v Nastavení → Solární systém → Nastavení systému → Úsporné zobrazení.
 
 Tamtéž se pro každé zařízení zvlášť vybírá vzhled karet (Původní, Neon modrý, Neon fialový, Neon smaragdový, Sklo) a počasí za jejich obsahem (podle počasí venku, vločky, déšť, slunce). V úsporném zobrazení se počasí neukazuje.
 

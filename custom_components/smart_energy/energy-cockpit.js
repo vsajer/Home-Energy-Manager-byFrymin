@@ -152,19 +152,28 @@ for (const type of ["pointerdown", "keydown"]) {
   window.addEventListener(type, () => { touched = performance.now(); }, { capture:true, passive:true });
 }
 
-// A busy Home Assistant changes states many times a second. After a touch every change is drawn at once, otherwise
-// no more than once a second, and on a device where drawing takes long even less often.
+// A busy Home Assistant changes states many times a second, and drawing each of them would leave an old tablet no
+// time to answer a touch. Changes are drawn at most once a second; right after a touch sooner, so that what was
+// pressed answers, but still with a gap between two drawings. Where drawing takes long, the gaps grow.
 export function paceDraw(owner, draw) {
   const run = () => {
     clearTimeout(owner.paceTimer);
     owner.paceTimer = null;
     const from = performance.now();
     draw();
-    owner.paceUntil = from + Math.min(5000, Math.max(calm ? 2000 : 1000, (performance.now() - from) * 20));
+    const took = performance.now() - from;
+    owner.paceDrawn = from;
+    owner.paceRest = Math.min(5000, Math.max(calm ? 2000 : 1000, took * 20));
+    owner.paceSoon = Math.min(2000, Math.max(calm ? 500 : 200, took * 5));
   };
-  const wait = (owner.paceUntil ?? 0) - performance.now();
-  if (wait <= 0 || performance.now() - touched < 5000) run();
-  else if (!owner.paceTimer) owner.paceTimer = setTimeout(run, wait);
+  const now = performance.now();
+  const due = owner.paceDrawn === undefined ? now : owner.paceDrawn + (now - touched < 5000 ? owner.paceSoon : owner.paceRest);
+  if (due <= now) run();
+  else if (!owner.paceTimer || due < owner.paceDue) {
+    clearTimeout(owner.paceTimer);
+    owner.paceDue = due;
+    owner.paceTimer = setTimeout(run, due - now);
+  }
 }
 
 export const switchStyles = `
@@ -2068,6 +2077,52 @@ function diagnosticsReadings(hass, config) {
   };
 }
 
+// One panel built out of sight serves the windows of all cards on dashboards. It is built while the page is quiet
+// and then kept, so a window opens at once; while none is open it is not drawn and hears no news.
+let spare = null;
+function sparePanel(hass) {
+  if (spare?.holder && !spare.holder.isConnected) spare = null;
+  if (spare) return spare.ready;
+  const made = spare = {};
+  made.ready = (async () => {
+    await import("./energy-panel.js?v=5.1.2");
+    const panel = document.createElement("smart-energy-panel");
+    panel.route = { path: "/" };
+    panel.narrow = window.matchMedia("(max-width: 870px)").matches;
+    panel.panel = hass.panels["smart-energy"];
+    panel.hass = hass;
+    const holder = made.holder = document.createElement("div");
+    holder.style.cssText = "position:fixed; width:0; height:0; overflow:hidden";
+    holder.hidden = true;
+    holder.append(panel);
+    // Inside home-assistant, so that its own windows (more info) open from here.
+    (document.querySelector("home-assistant")?.shadowRoot ?? document.body).append(holder);
+    const dialogs = [...panel.shadowRoot.querySelectorAll(".detail-dialog")];
+    for (const dialog of dialogs) {
+      dialog.addEventListener("close", () => { holder.hidden = !dialogs.some((other) => other.open); });
+    }
+    // Another page has no use for a window of the last one.
+    for (const type of ["location-changed", "popstate"]) {
+      window.addEventListener(type, () => dialogs.forEach((dialog) => dialog.open && dialog.close()));
+    }
+    return panel;
+  })().catch((error) => {
+    if (spare === made) spare = null;
+    throw error;
+  });
+  return made.ready;
+}
+
+function buildWhenQuiet(card) {
+  if (spare || card.spareTimer) return;
+  card.spareTimer = setTimeout(() => {
+    card.spareTimer = null;
+    if (spare || !card.isConnected || !card.panel) return;
+    if (performance.now() - touched < 4000) buildWhenQuiet(card);
+    else sparePanel(card.currentHass).catch((error) => console.error(error));
+  }, 5000);
+}
+
 // A card on a dashboard does for itself what the HEM panel does for the same views.
 class SmartEnergyCard extends HTMLElement {
   constructor() {
@@ -2110,7 +2165,8 @@ class SmartEnergyCard extends HTMLElement {
 
   set hass(value) {
     this.currentHass = value;
-    if (this.detail) this.detail.hass = value;
+    if (this.detail && !this.detail.parentElement.hidden) this.detail.hass = value;
+    if (this.constructor.viewTag !== "smart-energy-appliances") buildWhenQuiet(this);
     paceDraw(this, () => this.update());
   }
 
@@ -2118,39 +2174,24 @@ class SmartEnergyCard extends HTMLElement {
     return this.currentHass?.panels?.["smart-energy"]?.config;
   }
 
-  // The very dialogs of the HEM panel: a panel is built out of sight and lives as long as one is open.
+  // The very dialogs of the HEM panel.
   async openDetail(name) {
-    if (this.detail?.shadowRoot && !this.detail.shadowRoot.querySelector("dialog[open]")) {
-      this.detail.parentElement.remove();
-      this.detail = null;
-    }
-    if (this.detail || !this.panel) return;
-    const holder = document.createElement("div");
-    holder.style.cssText = "position:fixed; width:0; height:0; overflow:hidden";
-    this.detail = holder;
+    if (this.opening || !this.panel) return;
+    this.opening = true;
     try {
-      await import("./energy-panel.js?v=5.1.2");
-      const panel = document.createElement("smart-energy-panel");
-      panel.route = { path: "/" };
-      panel.narrow = window.matchMedia("(max-width: 870px)").matches;
-      panel.panel = this.currentHass.panels["smart-energy"];
-      panel.hass = this.currentHass;
-      holder.append(panel);
-      this.shadowRoot.append(holder);
-      this.detail = panel;
+      const panel = await sparePanel(this.currentHass);
       const dialog = panel.shadowRoot.querySelector('.detail-dialog[data-detail="' + (name === "heating-program" ? "heating" : name) + '"]');
       if (!dialog) throw new Error("Neznámý detail: " + name);
-      dialog.addEventListener("close", () => {
-        holder.remove();
-        if (this.detail === panel) this.detail = null;
-      });
+      this.detail = panel;
+      panel.parentElement.hidden = false;
+      panel.hass = this.currentHass;
       panel.cockpit.dispatchEvent(new CustomEvent("hem-open-detail", { detail: name }));
     } catch (error) {
       console.error(error);
-      holder.remove();
-      this.detail = null;
       history.pushState(null, "", "/smart-energy");
       window.dispatchEvent(new CustomEvent("location-changed"));
+    } finally {
+      this.opening = false;
     }
   }
 

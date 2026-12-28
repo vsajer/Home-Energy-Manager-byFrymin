@@ -778,6 +778,7 @@ const layout = `
       <div class="table-wrap log-table" hidden>
         <table><thead><tr><th>Čas</th><th>Zdroj</th><th>Akce</th><th>Entita</th><th>Výsledek a údaje</th></tr></thead><tbody class="log-rows"></tbody></table>
       </div>
+        <button type="button" class="action log-more" hidden>Zobrazit starší</button>
     </section>
   </main>`;
 
@@ -1360,6 +1361,11 @@ class SmartEnergyPanel extends HTMLElement {
     this.removeEntity = root.querySelector(".remove-entity");
     this.logRows = root.querySelector(".log-rows");
     this.logTable = root.querySelector(".log-table");
+    this.logMore = root.querySelector(".log-more");
+    this.logMore.addEventListener("click", () => {
+      this.logShown += 200;
+      this.updateAudit({});
+    });
     this.logMessage = root.querySelector(".log-message");
     this.logFilter = "all";
     for (const button of root.querySelectorAll(".log-filter button")) {
@@ -3089,7 +3095,10 @@ class SmartEnergyPanel extends HTMLElement {
       this.logFilter === "all" || (this.logFilter === "heating" ? this.aboutHeating(item) : (this.logFilter === "settings") === (item.origin === "settings")));
     this.logTable.hidden = !rows.length;
     this.report(this.logMessage, rows.length ? "" : "Zatím žádné záznamy.");
-    this.logRows.replaceChildren(...rows.map((item) => {
+    // Hundreds of rows at once would hold an old tablet up, the newest come first.
+    this.logShown ??= 100;
+    this.logMore.hidden = rows.length <= this.logShown;
+    this.logRows.replaceChildren(...rows.slice(0, this.logShown).map((item) => {
       const row = document.createElement("tr");
       row.insertCell().textContent = dateFormat.format(new Date(item.time));
       row.cells[0].className = "log-time";
