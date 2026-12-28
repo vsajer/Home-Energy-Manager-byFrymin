@@ -1,5 +1,11 @@
 # Změny
 
+## 5.1.2
+
+- **Zprávy:** dvě krátké se ukazují najednou, na úzké kartě pod sebou, jinde vedle sebe.
+- **Otevřená okna:** zprávy na kartě Topení je hned za varováními vypíšou.
+- **Zavřít:** nadpis okna s tlačítkem Zavřít zůstává nahoře i po posunutí dolů.
+
 ## 5.1.1
 
 - **Režim OKNO:** dokud topení drží otevřené okno, svítí místo vybraného režimu OKNO – v okně Topení, v pruhu na kartě, v kotli v obrázku i u termostatu zóny s hlavicemi. Po zavření okna se vrátí předchozí režim.
