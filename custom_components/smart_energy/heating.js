@@ -476,7 +476,9 @@ export function heatingNews(data, facts, ev, weather, forecast, now = Date.now()
   for (const [name, value] of facts.stats) if (value !== "—") state.push(name + " " + value);
   const service = data.service_plan?.due && Date.parse(data.service_plan.due + "T12:00:00");
   if (service && service - now < 30 * 86400000) state.push("Servis podle kotle " + czechDate(data.service_plan.due));
-  return [...(data.warnings ?? []).map((text) => ({ text:"⚠ " + text })), ...events.sort((a, b) => a.at - b.at).map(({ time, text }) => ({ time, text })),
+  const open = data.windows?.open ?? [];
+  const windows = open.length ? [{ text:(open.length > 1 ? "Otevřená okna: " : "Otevřené okno: ") + open.join(", ") }] : [];
+  return [...(data.warnings ?? []).map((text) => ({ text:"⚠ " + text })), ...windows, ...events.sort((a, b) => a.at - b.at).map(({ time, text }) => ({ time, text })),
     ...state.filter(Boolean).map((text) => ({ text }))];
 }
 
