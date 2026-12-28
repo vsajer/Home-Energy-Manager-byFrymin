@@ -177,6 +177,18 @@ const layout = `
     button.appliance-summary[aria-expanded=true] { background:var(--energy-tint); }
     button.appliance-summary[aria-expanded=true]::before { content:"▼"; color:var(--primary-text-color); }
     .appliance-card:has(button.appliance-summary[aria-expanded=true]) { border:2px solid var(--energy-accent); }
+    /* On a phone the name gets the width: the figures go under it and the buttons under the whole card. */
+    @container (max-width:520px) {
+      .appliance-card { grid-template-columns:minmax(0,1fr); }
+      button.appliance-summary { grid-template-columns:12px auto minmax(0,1fr); gap:4px 10px; padding:10px; }
+      button.appliance-summary::before, .appliance-side { grid-row:1 / span 2; }
+      .appliance-side { min-width:44px; }
+      .appliance-meter { grid-column:3; text-align:start; white-space:normal; font-size:13px; }
+      .appliance-meter > * { display:inline; margin-right:10px; }
+      .appliance-state { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+      .appliance-switch { margin:0 10px 10px; }
+      .appliance-switch button { flex:1; padding:10px; }
+    }
     .appliance-inline:not(:empty) { padding:0 12px 12px; }
     .appliance-inline .outlet-form { margin-top:0; }
     .appliance-inline .form-title { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
