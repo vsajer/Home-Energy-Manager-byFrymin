@@ -1,7 +1,9 @@
+import types
 from datetime import datetime, timedelta, timezone
 
 from hem.agenda import appliance_event, battery_charge
 from hem.policy import battery_empty
+from test_preheat import House, module  # noqa: F401 - module is a fixture
 
 ZONE = timezone(timedelta(hours=1))
 
@@ -49,3 +51,17 @@ def test_time_until_the_battery_is_empty():
     assert battery_empty(20, 400, 10) is None
     assert battery_empty(20, -950, 0) is None
     assert battery_empty(0, -950, 10) is None
+
+
+def test_nothing_is_promised_for_an_appliance_switched_by_hand(module):  # noqa: F811
+    house = House(module)
+    house.entry.options["control_outlets"] = True
+    house.controller.config["control_outlets"] = True
+
+    def pump(**settings):
+        return types.SimpleNamespace(entity="switch.pump", enabled=True, priority=1, on=False,
+                                     automation={"mode": "rules", "sentences": PUMP, **settings})
+
+    assert [item["kind"] for item in house.controller._agenda([pump()], None)] == ["appliance_on"]
+    assert house.controller._agenda([pump(override="off")], None) == []
+    assert house.controller._agenda([pump(override="on")], None) == []

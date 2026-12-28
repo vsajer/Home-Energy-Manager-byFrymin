@@ -1201,7 +1201,8 @@ class EnergyController:
         if self.config["control_outlets"]:
             for item in outlets:
                 settings = item.automation or {}
-                if not item.enabled or item.priority == 3 or settings.get("mode") != "rules":
+                # Switched ON or OFF by hand, its rules do not run and nothing is to be promised.
+                if not item.enabled or item.priority == 3 or settings.get("mode") != "rules" or settings.get("override"):
                     continue
                 event = appliance_event(settings.get("sentences", []), item.on, facts, local)
                 if event:
