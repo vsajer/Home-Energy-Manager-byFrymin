@@ -221,7 +221,7 @@ export function heatingScene(setup, live = {}) {
   const edge = pump ? 106 : 94, bottom = pump ? 112 : 107;
   const pipes = !heats ? "" : middle
     ? (setup.water === "electric" ? "" : pipe(`M${edge} 78H${setup.water === "tank" ? 150 : 160}`, live.water))
-      + (setup.water === "tank" && live.water && known(live.supply) ? `<text class="supply" x="${(edge + 150) / 2}" y="70" text-anchor="middle">ÚT ${degrees(live.supply)}</text>` : "")
+      + (setup.water === "tank" && live.water && known(live.supply) ? `<text class="supply" x="${(edge + 150) / 2}" y="70" text-anchor="middle">${degrees(live.supply)}</text>` : "")
       + pipe(`M54 ${bottom}V128q0 9 9 9H${radiators ? 299 : 297}q9 0 9-9V${radiators ? 116 : 122}`, live.heating)
     : pipe(radiators ? `M${edge} 84H222` : `M${edge - 4} 96H226`, live.heating);
   return `<svg class="heat-scene" viewBox="0 0 360 146" ${live.aim || live.coilAim || live.zones ? 'role="group" aria-label="Topení"' : 'aria-hidden="true"'}><defs>
