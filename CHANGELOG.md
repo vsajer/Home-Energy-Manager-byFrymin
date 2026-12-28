@@ -1,5 +1,12 @@
 # Změny
 
+## 5.2.0
+
+- **Zrychlení na starším tabletu:** po dotyku se panel nezahltí překreslováním, okna karet na dashboardu se připraví dopředu a zůstávají v paměti, Protokol ukáže 100 nejnovějších záznamů a starší na tlačítko.
+- **Vzhledy karet:** Neon modrý, Neon fialový, Neon smaragdový a Sklo, k tomu počasí za obsahem karet. Vybírá se v Nastavení systému pro každé zařízení zvlášť.
+- **Spotřebiče:** na dlaždici jde stav, příkon a spotřeba přes celou šířku a ikona je níž; v nastavení jsou spotřebiče čitelné i na mobilu.
+- **Zprávy:** dvě, které se vejdou na jeden řádek, se ukazují vedle sebe.
+
 ## 5.1.2
 
 - **Zprávy:** dvě krátké se ukazují najednou, na úzké kartě pod sebou, jinde vedle sebe.
