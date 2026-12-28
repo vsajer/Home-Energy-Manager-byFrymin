@@ -1,5 +1,11 @@
 # Změny
 
+## 5.2.2
+
+- **Kotel nad cílem netopí:** když jsou všechny řídicí teploty o 0,3 °C nad cílem, stojí, dokud některá neklesne zpět na cíl, nejméně 30 minut. Když teplota spadne o 0,3 °C pod cíl, nečeká.
+- **Méně startů hořáku:** zátopy u plynu trvají 30 minut místo 20, hořák startuje nejvýš dvakrát za hodinu.
+- **Schéma topení:** u trubky na bojler zůstala jen teplota, bez „ÚT“.
+
 ## 5.2.1
 
 - **Zprávy:** u spotřebiče přepnutého ručně na ON nebo OFF se už neohlašuje, že se zapne nebo vypne.
