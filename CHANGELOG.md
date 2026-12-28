@@ -1,5 +1,12 @@
 # Změny
 
+## 5.1.0
+
+- **Starší tablety:** panely se překreslují nejvýš jednou za sekundu (po dotyku hned), ne při každé změně v Home Assistantu. Na Androidu 9 a starším se samy vypnou animace a stíny; přepneš to v Nastavení → Solární systém → Nastavení systému → Úsporné zobrazení na tomto zařízení.
+- **Zprávy pod obrázky** se už neposouvají. Ukazuje se jedna po druhé s plynulým zhasnutím a rozsvícením.
+- **Grafy** mají po straně hodnoty s jednotkami a dole čas, i u spotřebičů.
+- **Události topení** ukazují i konec topení a ohřevu vody a jak dlouho trvaly.
+
 ## 5.0.0
 
 - **Teplota a vlhkost doma:** HEM je počítá vždy sám z TH zón, samostatná pole v Regulaci topení zmizela. Kdo měl vyplněnou jen Teplotu doma, dostane z ní při aktualizaci zónu „Doma“.
