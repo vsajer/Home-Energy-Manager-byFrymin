@@ -1,5 +1,12 @@
 # Změny
 
+## 5.2.1
+
+- **Zprávy:** u spotřebiče přepnutého ručně na ON nebo OFF se už neohlašuje, že se zapne nebo vypne.
+- **Vzhledy:** rámečky a tlačítka v oknech mají barvy zvoleného vzhledu a symboly ve schématu stojí bez rámečků.
+- **Počasí za kartami:** jemnější a pomalejší.
+- **Auto:** u klimatizace se ukáže vločka, když může být auto namrzlé a vyplatí se ho předehřát.
+
 ## 5.2.0
 
 - **Zrychlení na starším tabletu:** po dotyku se panel nezahltí překreslováním, okna karet na dashboardu se připraví dopředu a zůstávají v paměti, Protokol ukáže 100 nejnovějších záznamů a starší na tlačítko.
