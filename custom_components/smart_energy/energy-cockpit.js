@@ -2509,11 +2509,13 @@ class SmartEnergyAppliances extends HTMLElement {
         .tile[data-fading] { border-color:#527f77; }
         .emblem { position:relative; isolation:isolate; display:grid; place-items:center; width:38px; height:38px; border-radius:11px;
           color:var(--glyph); background:linear-gradient(145deg,#435973,#1a293e 60%,#0f1b2d);
-          border:1px solid #91adc24d; box-shadow:inset 0 1px 0 #edfbff24,0 3px 6px #03091091; grid-column:1; grid-row:1 / span 3; }
-        .reading { grid-column:1; grid-row:4; justify-self:center; font-size:9px; white-space:nowrap; color:#c6d9eb; }
+          border:1px solid #91adc24d; box-shadow:inset 0 1px 0 #edfbff24,0 3px 6px #03091091; grid-column:1; grid-row:4 / span 2; }
+        .reading { grid-column:1 / -1; grid-row:6; justify-self:center; font-size:9px; white-space:nowrap; color:#c6d9eb; }
         .reading:empty { display:none; }
-        li > .tile { height:96px; min-height:96px; grid-template-rows:15px 14px 14px 14px 14px; row-gap:1px; }
-        .phase, .demand, .used, .cost, .run { grid-column:2; }
+        li > .tile { height:114px; min-height:114px; grid-template-rows:15px 14px 14px 19px 19px; row-gap:1px; }
+        /* What it does and what it takes go across the whole tile; the emblem sits under them. */
+        .phase, .demand, .used { grid-column:1 / -1; justify-self:stretch; text-align:center; }
+        .cost, .run { grid-column:2; }
         ha-icon { --mdc-icon-size:24px; filter:drop-shadow(0 2px 2px #03070cb0); }
         .tile[data-glow] ha-icon { filter:drop-shadow(0 0 6px var(--glyph)); }
         .phase, .used, .cost, .run { font-size:10px; color:#c6d9eb; min-height:12px; min-width:0; overflow:hidden; text-overflow:ellipsis;
