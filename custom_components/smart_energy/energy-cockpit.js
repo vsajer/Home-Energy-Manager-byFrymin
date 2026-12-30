@@ -1,5 +1,5 @@
 import { ART, artStyles, showArt } from "./appliance-art.js?v=5.2.2";
-import { describeRule, guessType } from "./appliance-editor.js?v=5.2.2";
+import { applianceTypes, describeRule, guessType } from "./appliance-editor.js?v=5.2.2";
 import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts, homeFacts } from "./heating.js?v=5.2.2";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
@@ -65,7 +65,7 @@ const skinStyles = skin === "classic" ? "" : `<style>
     border:1px solid ${edge}${glows ? "b3" : "55"} !important;
     box-shadow:0 0 ${glows ? `14px ${edge}55` : "1px #ffffff30"}, inset 0 1px 0 #ffffff66, inset 0 -3px 8px #000c,
       inset 0 0 24px ${edge}${glows ? "1f" : "10"}, 0 14px 28px #000b !important; }
-  .garage, .diagram, .tank-view, .stats > div, .tile, .usage li, .day-tile, .news, .rules-panel,
+  .garage, .diagram, .tank-view, .stats > div, .tile, .usage li, .day-tile, .hero, .facts, .last-run > div, .news, .rules-panel,
   .detail-dialog dl > div, .card-button:not([aria-pressed="true"]),
   /* The boxes inside the windows: of the heating, of the rules and of the figures. */
   .heat-box, .heat-part, .heat-readings button, .zone-card, .heat-preview, .heat-sky, .heat-plans-box, .heat-room-heat,
@@ -2459,10 +2459,15 @@ const ART_OF_ICON = { "mdi:washing-machine":"washer", "mdi:air-humidifier":"dehu
   "mdi:tumble-dryer":"tumbler", "mdi:fridge-outline":"fridge", "mdi:stove":"oven", "mdi:satellite-variant":"satellite", "mdi:toaster":"toaster",
   "mdi:pump":"pump" };
 
-// Which of HEM's drawings stands for an appliance; null where someone chose another icon, which then stays.
+// Which of HEM's drawings stands for an appliance; null where someone chose an icon of their own, which then stays.
 export function applianceArt(config, name, attributes) {
-  if (config.icon) return null;
-  if (config.kind !== "other" && Object.hasOwn(ART, config.kind)) return config.kind;
+  const kind = config.kind !== "other" && Object.hasOwn(ART, config.kind) ? config.kind : null;
+  // The editor stores the icon of the chosen type, so such an icon stands for the drawing of that type.
+  if (config.icon && config.icon !== "mdi:power-socket-eu") {
+    if (applianceTypes[kind]?.icon === config.icon) return kind;
+    return Object.keys(applianceTypes).find((key) => applianceTypes[key].icon === config.icon) ?? ART_OF_ICON[config.icon] ?? null;
+  }
+  if (kind) return kind;
   const guessed = guessType(name);
   if (guessed !== "other") return guessed;
   const [icon] = applianceLook(name, attributes);
@@ -2555,23 +2560,6 @@ function appliancePhase(entry) {
   return ["Odběr", "charge"];
 }
 
-// Time-weighted averages of a stepped power curve, for the small curve of a tile.
-export function powerBuckets(points, from, to, count = 48) {
-  const sums = Array(count).fill(0), spans = Array(count).fill(0), size = (to - from) / count;
-  points.forEach(([time, watts], index) => {
-    const end = Math.min(to, points[index + 1]?.[0] ?? to);
-    let at = Math.max(from, time);
-    while (watts !== null && at < end) {
-      const bucket = Math.min(count - 1, Math.floor((at - from) / size));
-      const edge = Math.min(end, from + (bucket + 1) * size);
-      sums[bucket] += watts * (edge - at);
-      spans[bucket] += edge - at;
-      at = edge > at ? edge : end;
-    }
-  });
-  return sums.map((sum, index) => spans[index] ? sum / spans[index] : 0);
-}
-
 // Since the given moment: how often the appliance started, when last, how long it ran and its highest power.
 export function powerRuns(points, from, to, threshold = 5) {
   let on = false, starts = 0, last = null, peak = null, peakAt = null, ran = 0;
@@ -2586,23 +2574,6 @@ export function powerRuns(points, from, to, threshold = 5) {
     on = now;
   }
   return { starts, last, peak, peakAt, seconds:ran / 1000 };
-}
-
-// A curve with a shaded area, or bars; only numbers go into the markup.
-function spark(values, bars = false) {
-  const top = Math.max(...values, 0) || 1;
-  const y = (value) => (22 - value / top * 19).toFixed(1);
-  if (bars) {
-    const step = 120 / values.length;
-    return '<svg viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true">' + values.map((value, index) =>
-      '<rect x="' + (index * step + 1).toFixed(1) + '" y="' + y(value) + '" width="' + (step - 2).toFixed(1) + '" height="'
-      + Math.max(1, 23 - y(value)).toFixed(1) + '" rx="1.5" fill="var(--glyph,#85deff)" opacity="'
-      + (index === values.length - 1 ? 1 : .5) + '"/>').join("") + "</svg>";
-  }
-  const line = values.map((value, index) => (index ? "L" : "M") + (index * 120 / (values.length - 1)).toFixed(1) + " " + y(value)).join(" ");
-  return '<svg viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true"><path d="' + line
-    + ' L120 24 L0 24 Z" fill="var(--glyph,#85deff)" opacity=".18"/><path d="' + line
-    + '" fill="none" stroke="var(--glyph,#85deff)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>';
 }
 
 function historyWatts(states, fallbackUnit) {
@@ -2673,26 +2644,48 @@ export function jobLeft(job) {
   return job.remaining_s < 60 ? "≈ končí" : "≈ zbývá " + duration(Math.round(job.remaining_s / 60) * 60);
 }
 
-// What the window of an appliance with a meter says: the run going on and the figures of the last one.
+// How full the ring round an appliance is: the share of a programme, all of it while it just draws.
+function ringOf(job, drawing) {
+  if (job?.running_s != null && job.remaining_s != null) {
+    return Math.round(job.running_s / Math.max(1, job.running_s + job.remaining_s) * 100);
+  }
+  return drawing ? 100 : 0;
+}
+
+// What the window of an appliance with a meter says: one figure about the run going on or the last one, and that last run.
 export function jobView(job, now = new Date()) {
   const running = job.running_s != null;
-  const left = jobLeft(job);
-  const note = running ? "Běží " + duration(Math.floor(job.running_s / 60) * 60)
-      + (left ? " · " + left.replace("≈ ", job.remaining_s < 60 ? "" : "asi ")
-        : job.programme ? " · kolik zbývá, ukáže po prvním doběhnutém cyklu" : "")
-    : job.last ? "" : "Ukáže se po prvním doběhnutém " + (job.programme ? "cyklu." : "běhu.");
   const last = job.last;
   const time = (at) => new Date(at * 1000).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" });
   const day = (at) => {
     const ago = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at * 1000).setHours(0, 0, 0, 0)) / 86400000);
     return ago === 0 ? "dnes" : ago === 1 ? "včera" : new Date(at * 1000).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric" });
   };
+  let big = "", small = "", note = "";
+  if (running) {
+    const ran = job.running_s < 60 ? "< 1 min" : duration(Math.floor(job.running_s / 60) * 60);
+    if (job.remaining_s != null) {
+      const ending = job.remaining_s < 60;
+      big = ending ? "končí" : jobLeft(job).replace("zbývá ", "");
+      small = ending ? "" : "zbývá";
+      note = "Běží " + ran + (ending ? "" : " · hotovo kolem " + time(now.getTime() / 1000 + job.remaining_s));
+    } else {
+      big = ran;
+      small = "běží";
+      note = job.programme ? "Kolik zbývá, ukáže po prvním doběhnutém cyklu." : "";
+    }
+  } else if (last) {
+    const ago = Math.max(0, now.getTime() / 1000 - last.end);
+    big = duration(last.seconds);
+    small = "trval poslední " + (job.programme ? "cyklus" : "běh");
+    note = "Skončil " + (ago < 60 ? "právě teď" : ago < 3600 ? "před " + Math.floor(ago / 60) + " min"
+      : ago < 86400 ? "před " + Math.floor(ago / 3600) + " h" : day(last.end));
+  } else note = "Ukáže se po prvním doběhnutém " + (job.programme ? "cyklu." : "běhu.");
   return {
-    title: job.programme ? "Cyklus" : "Provoz", lastTitle: job.programme ? "Poslední cyklus" : "Poslední běh",
-    note, share: running && job.remaining_s != null ? job.running_s / Math.max(1, job.running_s + job.remaining_s) : null,
-    tiles: !last ? [] : [["Kdy", time(last.start) + "–" + time(last.end), day(last.end)], ["Trvalo", duration(last.seconds)],
-      ...(last.kwh == null ? [] : [["Spotřeba", energy(last.kwh)]]),
-      ...(last.kc == null ? [] : [["Cena", crowns(last.kc, last.kc < 10 ? 1 : 0)]])],
+    big, small, note, lastTitle: job.programme ? "Poslední cyklus" : "Poslední běh",
+    share: running && job.remaining_s != null ? job.running_s / Math.max(1, job.running_s + job.remaining_s) : null,
+    last: !last ? [] : [day(last.end) + " " + time(last.start) + "–" + time(last.end), duration(last.seconds),
+      ...(last.kwh == null ? [] : [energy(last.kwh)]), ...(last.kc == null ? [] : [crowns(last.kc, last.kc < 10 ? 1 : 0)])],
   };
 }
 
@@ -2714,7 +2707,7 @@ class SmartEnergyAppliances extends HTMLElement {
         :host([slot]) .card { height:100%; padding:10px; border-top-right-radius:0; }
         :host([slot]) .card > header { display:none; }
         :host([slot]) .tile { min-height:62px; padding:5px 4px; column-gap:5px; }
-        :host([slot]) .emblem { width:32px; }
+        :host([slot]) .emblem { width:42px; height:42px; }
         :host([slot]) ul { gap:6px; }
         /* The other cards give the height; more appliances than fit are scrolled, the drawing ones first. */
         :host([slot]) .card { position:relative; min-height:300px; }
@@ -2727,34 +2720,45 @@ class SmartEnergyAppliances extends HTMLElement {
     .tile[data-drawing] ha-icon { animation:drawing 1.2s ease-in-out infinite !important; }
     @keyframes drawing { 50% { opacity:.25; } }
     @media (prefers-reduced-motion:reduce) { .tile[data-drawing] ha-icon { animation:none !important; } }
-        .tile { appearance:none; color:inherit; font:inherit; display:grid; grid-template-columns:auto minmax(0,1fr);
-          align-items:center; align-content:center; text-align:left; gap:1px 7px; width:100%; min-height:68px; border:1px solid #425974; border-radius:12px; cursor:pointer;
-          padding:7px 4px; background:linear-gradient(151deg,#2c4157,#162638 53%,#122033);
-          box-shadow:inset 0 1px 0 #e1f3ff22,inset 0 -3px 0 #0b1425,0 4px 8px #080f1c69; }
-        .tile:hover { border-color:#83b0d1; background:linear-gradient(151deg,#364f65,#192e43); }
+        .tile { appearance:none; color:inherit; font:inherit; display:flex; flex-wrap:wrap; justify-content:center; align-content:center;
+          align-items:center; column-gap:3px; row-gap:1px; text-align:center; width:100%; min-height:68px; border:1px solid #33506b;
+          border-radius:16px; cursor:pointer; padding:6px 4px; background:linear-gradient(165deg,#1b2c41,#101b2b 70%);
+          box-shadow:inset 0 1px 0 #e1f3ff1f,0 4px 10px #080f1c80; }
+        .tile:hover { border-color:#83b0d1; }
         .tile:focus-visible, .close:focus-visible { outline:2px solid #93dfff; outline-offset:2px; }
-        .tile[data-glow] { border-color:#77b7a3; background:linear-gradient(150deg,#2c514a,#122f32);
-          box-shadow:inset 0 1px 0 #c6ffe22b,inset 0 -3px 0 #0d2428,0 0 12px #79ecd02e; }
+        .tile[data-glow] { border-color:#4f8fa0; box-shadow:inset 0 1px 0 #c6ffe22b,0 0 12px #79ecd02e; }
         .tile[data-fading] { border-color:#527f77; }
-        .emblem { position:relative; isolation:isolate; display:grid; place-items:center; width:38px; height:38px; border-radius:11px;
-          color:var(--glyph); background:linear-gradient(145deg,#435973,#1a293e 60%,#0f1b2d);
-          border:1px solid #91adc24d; box-shadow:inset 0 1px 0 #edfbff24,0 3px 6px #03091091; grid-column:1; grid-row:4 / span 2; }
-        .reading { grid-column:1 / -1; grid-row:6; justify-self:center; font-size:9px; white-space:nowrap; color:#c6d9eb; }
-        .reading:empty { display:none; }
-        li > .tile { height:114px; min-height:114px; grid-template-rows:15px 14px 14px 19px 19px; row-gap:1px; }
-        /* What it does and what it takes go across the whole tile; the emblem sits under them. */
-        .phase, .demand, .used { grid-column:1 / -1; justify-self:stretch; text-align:center; }
-        .cost, .run { grid-column:2; }
+        @supports (background:color-mix(in srgb, red 20%, blue)) {
+          .tile[data-glow] { border-color:color-mix(in srgb,var(--glyph) 55%,#2b3f55);
+            background:radial-gradient(ellipse at 50% 0%,color-mix(in srgb,var(--glyph) 24%,transparent),transparent 68%),
+              linear-gradient(165deg,#1b2c41,#101b2b 70%); }
+        }
+        .emblem { position:relative; isolation:isolate; box-sizing:border-box; display:grid; place-items:center; flex:none;
+          width:46px; height:46px; border-radius:50%; color:var(--glyph); background:#17273a; border:3px solid #ffffff1c; }
+        .tile[data-drawing] .emblem { border-color:var(--glyph); }
+        @supports (background:conic-gradient(red, blue)) {
+          .emblem { border:0; background:radial-gradient(circle closest-side,#17273a 0 85%,transparent 87%),
+            conic-gradient(var(--glyph) calc(var(--ring,0) * 1%),#ffffff1c 0); }
+        }
+        li > .tile { height:124px; min-height:124px; }
         ha-icon { --mdc-icon-size:24px; filter:drop-shadow(0 2px 2px #03070cb0); }
         .tile[data-glow] ha-icon { filter:drop-shadow(0 0 6px var(--glyph)); }
-        .phase, .used, .cost, .run { font-size:10px; color:#c6d9eb; min-height:12px; min-width:0; overflow:hidden; text-overflow:ellipsis;
-          white-space:nowrap; font-variant-numeric:tabular-nums; }
-        .phase { font-size:11px; font-weight:800; color:#ffdd33; text-shadow:0 1px 2px #000d; }
+        /* The drawing sits in its ring on top, the figures go across the whole tile under it. */
+        .phase, .demand, .used, .reading { flex:0 0 100%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .used, .cost, .run, .reading { font-size:10px; line-height:13px; color:#93aac1; white-space:nowrap; font-variant-numeric:tabular-nums; }
+        .phase { font-size:11px; line-height:14px; font-weight:700; color:#dcebf8; }
+        .phase::before { content:""; display:inline-block; width:6px; height:6px; margin-right:4px; border-radius:50%;
+          background:var(--glyph); vertical-align:1px; }
+        .reading { font-weight:700; color:var(--glyph); }
+        .reading:empty, .run:empty, .cost:empty { display:none; }
+        .tile[data-reading] .cost, .tile[data-reading] .run { display:none; }
+        .cost:not(:empty) + .run::before { content:"· "; }
         :host([hide-header]) .card > header { display:none; }
-        .tile[data-rest] { border-color:#3b4550; background:linear-gradient(151deg,#2a3038,#1a1f26 60%); }
+        .tile[data-rest] { border-color:#3b4550; background:linear-gradient(165deg,#252c35,#171c23 70%); }
+        .tile[data-rest] .phase::before { background:#8d96a2; }
         .tile[data-rest] .phase { color:#a3acb8; }
         .tile[data-rest] .demand, .tile[data-rest] .used, .tile[data-rest] .cost, .tile[data-rest] .run { color:#8d96a2; }
-        .tile[data-rest] .emblem { color:#8d96a2; }
+        .tile[data-rest] .emblem { color:#8d96a2; --glyph:#8d96a2; }
         .emblem::after { content:""; position:absolute; pointer-events:none; opacity:0; }
         ${artStyles}
         .emblem { --art-size:32px; }
@@ -2765,6 +2769,7 @@ class SmartEnergyAppliances extends HTMLElement {
         .emblem .warning { display:none; position:absolute; top:-7px; right:-7px; --mdc-icon-size:18px; color:#ffb020; }
         .tile[data-alert] .emblem .warning { display:block; }
         .tile[data-alert] .phase { color:#ffb020; }
+        .tile[data-alert] .phase::before { background:#ffb020; }
         [data-motion="spin"] .emblem::after, [data-motion="wash"] .emblem::after {
           opacity:.95; border:1.5px dashed var(--glyph); inset:3px; border-radius:50%;
           animation:drum 1s linear infinite; }
@@ -2772,33 +2777,39 @@ class SmartEnergyAppliances extends HTMLElement {
         [data-motion="heat"] .emblem::after { opacity:1; inset:3px 4px; background:radial-gradient(ellipse at 50% 90%,#ffb0756b,transparent 71%);
           animation:warm 1.5s ease-in-out infinite alternate; }
         [data-motion="cool"] .emblem::after, [data-motion="charge"] .emblem::after {
-          opacity:1; inset:4px; border:1px solid var(--glyph); border-radius:11px; animation:pulse 1.8s ease-out infinite; }
+          opacity:1; inset:4px; border:1px solid var(--glyph); border-radius:50%; animation:pulse 1.8s ease-out infinite; }
         @keyframes drum { to { transform:rotate(360deg); } }
         @keyframes warm { to { transform:translateY(-3px); opacity:.45; } }
         @keyframes pulse { from { transform:scale(.75); opacity:1; } to { transform:scale(1.35); opacity:.15; } }
         @media (prefers-reduced-motion: reduce) { .emblem::after { animation:none !important; } }
-        .mode-panel h4, .history-title { margin:0 0 8px; font-size:13px; }
-        .mode-panel { margin:0 0 14px; padding:9px 10px; border:1px solid #405873; border-radius:10px; }
-        .buttons { display:flex; flex-wrap:wrap; gap:5px; }
-        .mode-button { padding:6px 9px; border:1px solid #567995; border-radius:7px; color:inherit; background:#1b344c; cursor:pointer; font:inherit; }
-        .mode-button[aria-pressed="true"] { background:#16794c; font-weight:650; }
-        .mode-button:disabled { cursor:wait; }
-        .mode-note { margin:5px 0 0; font-size:12px; color:#c1d9e8; }
+        .mode-panel { margin:0 0 14px; padding:5px 6px; border-radius:16px; }
+        .buttons { display:flex; gap:4px; padding:4px; border-radius:12px; background:#0a1422c0; }
+        .mode-button { flex:1; padding:8px; border:0; border-radius:9px; color:#b8cbdc; background:none; cursor:pointer;
+          font:inherit; font-weight:700; }
+        .mode-button[aria-pressed="true"] { background:#16794c; color:#fff; }
+        .mode-button:disabled { cursor:default; opacity:.6; }
+        .mode-note { margin:6px 0 0; font-size:11px; text-align:center; color:#93aac1; }
         .mode-note:empty, .history-note:empty { display:none; }
-        .demand { font-size:11px; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap; }
+        .demand { font-size:16px; line-height:19px; font-weight:700; font-variant-numeric:tabular-nums; }
         .demand[data-stale] { color:#b9cadb; }
-        dialog { width:min(calc(100vw - 28px),620px); max-height:calc(100dvh - 28px); overflow:auto;
-          padding:19px; color:#f1f7fd; border:1px solid #395c58; border-radius:18px; box-shadow:0 24px 60px #000c;
-          background:radial-gradient(ellipse at 42% 0%,#223d3c,#172c31 45%,#112027); }
-        .job-panel { margin:0 0 14px; }
-        .job-panel h4 { margin:0 0 6px; font-size:13px; }
-        .job-panel h5 { margin:10px 0 6px; font-size:12px; font-weight:400; color:#b8cbdc; }
-        .job-note { margin:0 0 6px; font-size:13px; }
-        .job-note:empty { display:none; }
-        .job-bar { height:8px; border-radius:4px; overflow:hidden; background:#ffffff1f; }
-        .job-bar i { display:block; height:100%; border-radius:4px; background:var(--glyph,#85deff); }
-        .job-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(112px,1fr)); gap:8px; }
-        .job-tiles .day-tile strong { font-size:17px; }
+        dialog { width:min(calc(100vw - 28px),480px); max-height:calc(100dvh - 28px); overflow:auto; box-sizing:border-box;
+          padding:18px; color:#f1f7fd; border:1px solid #2b3f55; border-radius:22px; box-shadow:0 24px 60px #000c;
+          background:linear-gradient(165deg,#1b2c41,#101b2b 70%); }
+        @supports (background:color-mix(in srgb, red 20%, blue)) {
+          dialog { border-color:color-mix(in srgb,var(--glyph) 35%,#2b3f55);
+            background:radial-gradient(ellipse at 20% 0%,color-mix(in srgb,var(--glyph) 20%,transparent),transparent 55%),
+              linear-gradient(165deg,#1b2c41,#101b2b 70%); }
+        }
+        .top { display:flex; align-items:center; gap:14px; margin:0 0 14px; }
+        .top > div { flex:1; min-width:0; }
+        .badge { flex:none; box-sizing:border-box; display:grid; place-items:center; width:84px; height:84px; border-radius:50%;
+          color:var(--glyph); background:#17273a; border:5px solid #ffffff1c; --art-size:54px; }
+        .badge[data-drawing] { border-color:var(--glyph); }
+        .badge ha-icon { --mdc-icon-size:42px; }
+        @supports (background:conic-gradient(red, blue)) {
+          .badge { border:0; background:radial-gradient(circle closest-side,#17273a 0 84%,transparent 86%),
+            conic-gradient(var(--glyph) calc(var(--ring,0) * 1%),#ffffff1c 0); }
+        }
         .rules-panel { margin:0 0 14px; padding:10px 12px; border-radius:14px; border:1px solid #456581; background:#0b1b2b99;
           box-shadow:inset 0 2px 6px #02070d88; }
         .rules-panel h4 { margin:0 0 8px; font-size:13px; }
@@ -2808,23 +2819,38 @@ class SmartEnergyAppliances extends HTMLElement {
         .rules-panel li[data-active] { border-color:#3fbf7f; box-shadow:inset 3px 0 0 #3fbf7f,0 3px 8px #02070d99; }
         dialog::backdrop { background:#060b14bd; }
         dialog h3 { margin:0; font-size:19px; overflow-wrap:anywhere; }
-        .close { background:#263b50; color:inherit; border:1px solid #557490; border-radius:8px;
-          cursor:pointer; padding:6px 10px; font:inherit; }
-        .appliance-summary { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin:0 0 13px;
-          color:#c1d9e8; font-size:13px; }
+        .close { flex:none; align-self:flex-start; width:32px; height:32px; padding:0; border-radius:50%; background:#16263a;
+          color:inherit; border:1px solid #46617c; cursor:pointer; font:inherit; }
+        .appliance-summary { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; margin:5px 0 0; color:#c9dbeb; font-size:13px; }
+        .appliance-summary::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--glyph); }
         .live-power { color:#f1f7fd; font-weight:650; }
+        .live-power:not(:empty)::before { content:"· "; }
         .decision { color:#ffd69b; }
         canvas { display:block; width:100%; height:auto; }
-        .day-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(128px,1fr)); gap:8px; margin:0 0 14px; }
-        .day-tile { min-width:0; padding:8px 12px; border-radius:10px; border:1px solid #6d94b544;
-          background:linear-gradient(150deg,#22405a,#122437 70%); }
-        .day-tile .lbl { display:flex; align-items:center; gap:6px; font-size:12px; color:#b8cbdc; }
-        .day-tile i { flex:none; width:9px; height:9px; border-radius:2px; background:var(--glyph,#85deff); }
-        .day-tile strong { display:block; margin-top:3px; font-size:21px; white-space:nowrap; }
-        .day-tile strong small { margin-left:3px; font-size:12px; font-weight:400; color:#b8cbdc; }
-        .day-tile .sub { min-height:14px; font-size:11px; color:#b8cbdc; }
-        .day-tile svg { display:block; width:100%; height:24px; border-bottom:1px solid #6d94b544; }
-        .day-tile .scale { display:flex; justify-content:space-between; margin-top:2px; font-size:10px; line-height:13px; color:#b8cbdc; } .day-tile .scale.top { margin-top:5px; }
+        .hero, .facts, .last-run > div { border-radius:14px; border:1px solid #ffffff14; background:#0a142299; }
+        .hero { margin:0 0 12px; padding:11px 14px; }
+        .hero p { margin:0; }
+        .hero strong { font-size:32px; margin-right:8px; font-variant-numeric:tabular-nums; }
+        .hero-top span { color:#93aac1; font-size:13px; }
+        .job-bar { height:8px; margin:6px 0 0; border-radius:4px; overflow:hidden; background:#ffffff1f; }
+        .job-bar i { display:block; height:100%; border-radius:4px; background:var(--glyph,#85deff); }
+        .hero .job-note { margin:6px 0 0; font-size:12px; color:#b8cbdc; }
+        .job-note:empty, .week-note:empty { display:none; }
+        .facts { display:flex; margin:0 0 14px; }
+        .facts div { flex:1; min-width:0; padding:8px 3px; text-align:center; border-left:1px solid #ffffff14; }
+        .facts div:first-child { border-left:0; }
+        .facts span { display:block; font-size:10px; color:#93aac1; }
+        .facts b { font-size:15px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+        .last-run, .plot, .week-panel { margin:0 0 14px; }
+        dialog h4 { display:flex; justify-content:space-between; gap:8px; margin:0 0 6px; font-size:11px; letter-spacing:.08em;
+          text-transform:uppercase; color:#93aac1; }
+        dialog h4 em { font-style:normal; font-weight:400; letter-spacing:0; text-transform:none; color:#f1f7fd; }
+        .last-run > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 10px; padding:9px 12px;
+          font-size:13px; font-variant-numeric:tabular-nums; }
+        .week { display:grid; grid-template-columns:repeat(7,1fr); gap:8px; align-items:end; text-align:center; font-size:10px; color:#93aac1; }
+        .week i { display:block; margin:2px 0 3px; border-radius:4px; background:#ffffff2b; }
+        .week div:last-child i { background:var(--glyph,#85deff); }
+        .week-note { margin:6px 0 0; font-size:12px; color:#b8cbdc; }
         [hidden] { display:none !important; }
       </style>${skyStyles}
       <section class="card" aria-label="Přehled spotřebičů">
@@ -2832,18 +2858,25 @@ class SmartEnergyAppliances extends HTMLElement {
         <ul></ul>
       </section>
       <dialog aria-labelledby="appliance-title">
-        <header><h3 id="appliance-title"></h3><button class="close" type="button">Zavřít</button></header>
-        <p class="appliance-summary"><strong class="live-power"></strong><span class="live-phase"></span></p>
-        <section class="job-panel" hidden>
-          <h4>Cyklus</h4>
-          <p class="job-note"></p>
+        <header class="top">
+          <span class="badge"><ha-icon aria-hidden="true"></ha-icon><span class="art" hidden></span></span>
+          <div><h3 id="appliance-title"></h3><p class="appliance-summary"><span class="live-phase"></span><strong class="live-power"></strong></p></div>
+          <button class="close" type="button" aria-label="Zavřít">✕</button>
+        </header>
+        <section class="hero" hidden>
+          <p class="hero-top"><strong></strong><span></span></p>
           <div class="job-bar" hidden><i></i></div>
-          <h5 hidden>Poslední cyklus</h5>
-          <div class="job-tiles"></div>
+          <p class="job-note"></p>
         </section>
-        <div class="day-tiles"></div>
+        <div class="facts" hidden></div>
+        <section class="last-run" hidden><h4></h4><div></div></section>
+        <section class="plot">
+          <h4><span>Příkon za 24 hodin</span><em></em></h4>
+          <p class="note history-note" role="status"></p>
+          <canvas width="720" height="250" role="img" aria-label="Historie příkonu ve wattech" hidden></canvas>
+        </section>
+        <section class="week-panel" hidden><h4><span>Posledních 7 dní</span><em></em></h4><div class="week"></div><p class="week-note"></p></section>
         <section class="mode-panel" aria-label="Řízení zásuvky" hidden>
-          <h4>Ovládání</h4>
           <div class="buttons" role="group" aria-label="Ovládání spotřebiče">
             ${[["on", "ON"], ["rules", "RULES"], ["off", "OFF"]].map(([value, label]) =>
               `<button class="mode-button" type="button" data-mode="${value}">${label}</button>`).join("")}
@@ -2851,9 +2884,6 @@ class SmartEnergyAppliances extends HTMLElement {
           <p class="mode-note current-mode"></p><p class="mode-note decision"></p><p class="mode-note save-status" role="status"></p>
         </section>
         <section class="rules-panel" hidden><h4>Pravidla</h4><ol></ol></section>
-        <h4 class="history-title">Příkon za posledních 24 hodin</h4>
-        <p class="note history-note" role="status"></p>
-        <canvas width="720" height="250" role="img" aria-label="Historie příkonu ve wattech" hidden></canvas>
       </dialog>`;
     this.list = root.querySelector("ul");
     this.count = root.querySelector(".count");
@@ -2949,7 +2979,8 @@ class SmartEnergyAppliances extends HTMLElement {
       today.textContent = used;
       cost.textContent = priced("", entry.cost, entry.saved);
       const running = Number.isFinite(entry.stats?.today_s) ? duration(entry.stats.today_s) : "";
-      run.textContent = running || "—";
+      run.textContent = running;
+      button.toggleAttribute("data-reading", Boolean(reading.textContent));
       button.title = [entry.name, status, ...(entry.reading ? [entry.reading] : []), (stale ? "Naposledy " : "") + watts,
         ...(used === "—" ? [] : ["dnes " + priced(used, entry.cost, entry.saved)]), ...(running ? ["v provozu " + running] : [])].join(" · ");
       button.setAttribute("aria-label", button.title + " · zobrazit detail");
@@ -2965,6 +2996,7 @@ class SmartEnergyAppliances extends HTMLElement {
       drawn.parentElement.toggleAttribute("data-art", Boolean(entry.art));
       demand.toggleAttribute("data-stale", stale);
       button.toggleAttribute("data-drawing", !stale && entry.watts > 5);
+      button.style.setProperty("--ring", ringOf(entry.device?.job, !stale && entry.watts > 5));
       demand.textContent = (stale && Number.isFinite(entry.watts) ? "~ " : entry.device?.estimated ? "≈ " : "") + watts;
     }
     if (this.dialog.open) this.updateDetailState(this.entries.get(this.openId));
@@ -3009,11 +3041,20 @@ class SmartEnergyAppliances extends HTMLElement {
     const [phase] = entry ? appliancePhase(entry) : ["Spotřebič už není dostupný"];
     const watts = entry?.watts;
     const last = ["stale", "waiting"].includes(entry?.meterStatus);
-    const powerLabel = Number.isFinite(watts) ? (last ? "Naposledy " : "Příkon ") + display(watts, "W") : "";
+    const powerLabel = Number.isFinite(watts) ? (last ? "Naposledy " : "") + display(watts, "W") : "";
     const power = this.dialog.querySelector(".live-power");
     power.textContent = powerLabel;
     power.title = last && Number.isFinite(entry?.age) ? "Stáří měření " + duration(entry.age) : "";
     this.dialog.querySelector(".live-phase").textContent = phase;
+    if (entry) {
+      const badge = this.dialog.querySelector(".badge");
+      const icon = badge.querySelector("ha-icon");
+      icon.setAttribute("icon", entry.look[0]);
+      icon.hidden = Boolean(entry.art);
+      showArt(badge.querySelector(".art"), entry.art);
+      badge.toggleAttribute("data-drawing", !last && watts > 5);
+      badge.style.setProperty("--ring", ringOf(entry.device?.job, !last && watts > 5));
+    }
     this.drawJob(entry?.device?.job);
     this.drawDay(entry);
 
@@ -3043,6 +3084,7 @@ class SmartEnergyAppliances extends HTMLElement {
       (blocked ? "Po odstavení čeká na ruční zapnutí." :
         device.enabled ? device.rule_reason || device.decision || this.outletDecision ||
           (this.outletAutomationPaused ? "Automatické řízení je teď vypnuté." : "") : "");
+    this.dialog.querySelector(".buttons").hidden = !canChange;
     this.modeButtons.forEach((button) => {
       button.hidden = !canChange;
       button.disabled = locked || this.savingMode === true;
@@ -3051,24 +3093,22 @@ class SmartEnergyAppliances extends HTMLElement {
   }
 
   drawJob(job) {
-    const panel = this.dialog.querySelector(".job-panel");
-    panel.hidden = !job;
-    if (!job) return;
-    const view = jobView(job);
-    panel.querySelector("h4").textContent = view.title;
-    panel.querySelector("h5").textContent = view.lastTitle;
-    panel.querySelector(".job-note").textContent = view.note;
-    const bar = panel.querySelector(".job-bar");
+    const hero = this.dialog.querySelector(".hero");
+    const last = this.dialog.querySelector(".last-run");
+    const view = job ? jobView(job) : null;
+    hero.hidden = !view;
+    last.hidden = !view?.last.length;
+    if (!view) return;
+    hero.querySelector(".hero-top").hidden = !view.big;
+    hero.querySelector("strong").textContent = view.big;
+    hero.querySelector(".hero-top span").textContent = view.small;
+    hero.querySelector(".job-note").textContent = view.note;
+    const bar = hero.querySelector(".job-bar");
     bar.hidden = view.share === null;
     bar.firstElementChild.style.width = Math.round((view.share ?? 0) * 100) + "%";
-    panel.querySelector("h5").hidden = !view.tiles.length;
-    panel.querySelector(".job-tiles").replaceChildren(...view.tiles.map(([label, value, sub]) => {
-      const tile = Object.assign(document.createElement("div"), { className:"day-tile" });
-      tile.append(Object.assign(document.createElement("span"), { className:"lbl", textContent:label }),
-        Object.assign(document.createElement("strong"), { textContent:value }),
-        Object.assign(document.createElement("div"), { className:"sub", textContent:sub ?? "" }));
-      return tile;
-    }));
+    last.querySelector("h4").textContent = view.lastTitle;
+    last.querySelector("div").replaceChildren(...view.last.map((text) =>
+      Object.assign(document.createElement("span"), { textContent:text })));
   }
 
   async saveMode(mode) {
@@ -3136,57 +3176,50 @@ class SmartEnergyAppliances extends HTMLElement {
 
   drawDay(entry) {
     if (!entry) return;
-    const { curve, hour, runs, on, week, costs, savings, estimated } = this.day ?? {};
+    const { runs, week, costs, savings, estimated } = this.day ?? {};
     const number = (value, digits) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
     const kwh = (value) => number(value, value < 10 ? 2 : 1);
     const clock = (time) => new Date(time).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" });
-    const watts = (values) => number(Math.max(...values, 0), 0) + " W";
+    const make = (tag, textContent) => Object.assign(document.createElement(tag), { textContent });
     // The plug's own energy meter is better than HEM's estimate from the power.
     const metered = week && !estimated && week[6] !== null;
     const used = metered ? { kwh:week[6], estimated:false }
       : entry.device ? usedToday(entry.device, this.states)
         : { kwh:entry.stats?.today_kwh, estimated:entry.stats?.estimated };
     const ran = runs ? runs.seconds : entry.stats?.today_s;
-    const tiles = [];
-    if (Number.isFinite(used.kwh)) {
-      tiles.push({ label:"Dnes", value:(used.estimated ? "≈ " : "") + kwh(used.kwh), unit:"kWh",
-        sub:[priced("", entry.cost, entry.saved), Number.isFinite(ran) ? "v provozu " + duration(Math.round(ran)) : ""]
-          .filter(Boolean).join(" · "),
-        graph:curve && spark(curve), scale:curve && [watts(curve), "0:00", "teď"] });
-    }
-    if (Number.isFinite(entry.watts)) {
-      tiles.push({ label:"Příkon", value:number(entry.watts, 0), unit:"W",
-        sub:runs?.peak > 0 ? "nejvíc " + number(runs.peak, 0) + " W v " + clock(runs.peakAt) : "",
-        graph:hour && spark(hour), scale:hour && [watts(hour), "před hodinou", "teď"] });
-    }
-    if (runs) {
-      tiles.push({ label:"Sepnutí dnes", value:number(runs.starts, 0), unit:"×",
-        sub:runs.last ? "naposledy v " + clock(runs.last) : "dnes se nespustil", graph:spark(on), scale:["zapnuto", "0:00", "teď"] });
-    }
-    if (week) {
-      const total = week.reduce((sum, value) => sum + (value ?? 0), 0);
-      tiles.push({ label:"7 dní", value:(estimated ? "≈ " : "") + kwh(total), unit:"kWh",
-        sub:[priced("", known_sum(costs ?? []), known_sum(savings ?? [])),
-          week[5] === null ? "" : priced("včera " + kwh(week[5]) + " kWh", costs?.[5], savings?.[5])].filter(Boolean).join(" · "),
-        graph:spark(week.map((value) => value ?? 0), true),
-        scale:[kwh(Math.max(...week.map((value) => value ?? 0))) + " kWh", new Date(Date.now() - 6 * 86400000).toLocaleDateString("cs-CZ", { weekday:"short" }), "dnes"] });
-    }
-    this.dialog.querySelector(".day-tiles").replaceChildren(...tiles.map((tile) => {
+    const money = priced("", entry.cost, entry.saved);
+    const facts = [
+      ...(Number.isFinite(used.kwh) ? [["Dnes", (used.estimated ? "≈ " : "") + kwh(used.kwh) + " kWh"]] : []),
+      ...(money ? [["Cena dnes", money]] : []),
+      ...(Number.isFinite(ran) && ran > 0 ? [["V provozu", duration(Math.round(ran))]] : []),
+      ...(runs ? [["Sepnutí", number(runs.starts, 0) + " ×"]] : []),
+    ];
+    const strip = this.dialog.querySelector(".facts");
+    strip.hidden = !facts.length;
+    strip.replaceChildren(...facts.map(([label, value]) => {
       const box = document.createElement("div");
-      box.className = "day-tile";
-      box.innerHTML = '<span class="lbl"><i></i><span></span></span><strong><span></span><small></small></strong><div class="sub"></div>'
-        + (tile.graph ? '<div class="scale top"></div>' + tile.graph + '<div class="scale"><span></span><span></span></div>' : "");
-      // What the top of the small chart means and what time it covers.
-      if (tile.graph) {
-        box.querySelector(".scale.top").textContent = "↑ " + tile.scale[0];
-        box.querySelectorAll(".scale span").forEach((mark, index) => { mark.textContent = tile.scale[index + 1]; });
-      }
-      box.querySelector(".lbl span").textContent = tile.label;
-      box.querySelector("strong span").textContent = tile.value;
-      box.querySelector("strong small").textContent = tile.unit;
-      box.querySelector(".sub").textContent = tile.sub;
+      box.append(make("span", label), make("b", value));
       return box;
     }));
+    this.dialog.querySelector(".plot em").textContent = runs?.peak > 0
+      ? "nejvíc " + number(runs.peak, 0) + " W v " + clock(runs.peakAt) : "";
+    const panel = this.dialog.querySelector(".week-panel");
+    panel.hidden = !week;
+    if (!week) return;
+    const total = week.reduce((sum, value) => sum + (value ?? 0), 0);
+    const high = Math.max(...week.map((value) => value ?? 0));
+    panel.querySelector("em").textContent = (estimated ? "≈ " : "") + kwh(total) + " kWh";
+    panel.querySelector(".week").replaceChildren(...week.map((value, index) => {
+      const column = document.createElement("div");
+      const bar = document.createElement("i");
+      bar.style.height = Math.max(3, high > 0 ? (value ?? 0) / high * 40 : 0) + "px";
+      column.append(make("span", value === null ? "—" : kwh(value)), bar, make("div", index === 6 ? "dnes"
+        : new Date(Date.now() - (6 - index) * 86400000).toLocaleDateString("cs-CZ", { weekday:"short" })));
+      return column;
+    }));
+    const spent = priced("", known_sum(costs ?? []), known_sum(savings ?? []));
+    panel.querySelector(".week-note").textContent = [spent && "Za týden " + spent,
+      week[5] === null ? "" : priced("včera " + kwh(week[5]) + " kWh", costs?.[5], savings?.[5])].filter(Boolean).join(" · ");
   }
 
   async openDetails(entry) {
@@ -3222,10 +3255,7 @@ class SmartEnergyAppliances extends HTMLElement {
         return;
       }
       const midnight = new Date(end).setHours(0, 0, 0, 0);
-      this.day.curve = powerBuckets(points, midnight, end);
-      this.day.hour = powerBuckets(points, end - 3600000, end);
       this.day.runs = powerRuns(points, midnight, end);
-      this.day.on = this.day.curve.map((watts) => watts > 5 ? 1 : 0);
       this.drawDay(this.entries.get(this.openId) ?? entry);
       drawPower(this.canvas, points, start, end);
       this.canvas.hidden = false;
