@@ -906,7 +906,12 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <p class="hint">Stav počítá HEM sám z oken všech TH zón. V Home Assistantu ho najdeš jako <b>binary_sensor.smart_energy_windows</b>.</p>
           <div class="form-grid">${field("Otevřené okno počítat až po (min)", '<input type="number" min="0" max="120" step="0.5" data-control="window_open">')}
             ${field("Zavřené okno počítat až po (min)", '<input type="number" min="0" max="120" step="0.5" data-control="window_closed">')}</div>
-          <p class="hint">Prodlevy platí pro topení i pro spotřebiče. Teplotu, vlhkost a okno zóny použiješ v pravidlech spotřebiče: + podmínka → TH zóna.</p></div>
+          <p class="hint">Prodlevy platí pro topení i pro spotřebiče. Teplotu, vlhkost a okno zóny použiješ v pravidlech spotřebiče: + podmínka → TH zóna.</p>
+          <div class="heat-house-windows heat-house-motion" role="status"><ha-icon></ha-icon><b>Pohyb v domě</b><span></span></div>
+          <div class="entity-lines heat-house-sensor"></div>
+          <div class="form-grid">${field("Dům je prázdný po době bez pohybu (min)", '<input type="number" min="5" max="720" step="5" data-control="house_motion_delay">')}
+            ${field("Prázdný dům přepnout na PRYČ", '<input type="checkbox" data-control="house_motion_away">')}</div>
+          <p class="hint">Bez vlastního čidla bere HEM dům jako prázdný, až když se nehýbe nic v žádné TH zóně. V noci (základní teplota) se pohyb nepočítá.</p></div>
         <details class="fold heat-meter"><summary>Plynoměr</summary>
           <p class="hint">Máš-li v Home Assistantu stav plynoměru, vyber ho. Když ho nemáš, stačí jazýčkový kontakt na plynoměru: HEM počítá jeho sepnutí sám
             a vytvoří čidlo <b>HEM Gas Meter</b>, které jde použít i v panelu Energie.</p>
@@ -965,7 +970,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     this.find(".heat-setup-back").addEventListener("click", () => { this.draft = {}; this.show(); });
     this.find(".heat-room-add").addEventListener("click", () => {
       this.openRooms.add(this.state.settings.control.zones.length);
-      this.save(({ control }) => { control.zones.push({ id:Date.now().toString(36), name:"", drives:false, temperature:"", humidity:"", window:"", motion:"", motion_delay:30, window_heads:true, window_boiler:false, output:"", heads:[], target:21, period:20, program:{ rows:[] } }); });
+      this.save(({ control }) => { control.zones.push({ id:Date.now().toString(36), name:"", drives:false, temperature:"", humidity:"", window:"", motion:"", motion_delay:30, motion_boiler:true, window_heads:true, window_boiler:false, output:"", heads:[], target:21, period:20, program:{ rows:[] } }); });
     });
     this.find(".heat-task-add").addEventListener("click", () => this.save((settings) => {
       settings.tasks.push({ label:"Roční prohlídka", due:todayIso().replace(/^\d+/, (year) => Number(year) + 1).replace("-02-29", "-02-28"), months:12 });
@@ -1249,6 +1254,22 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     return box;
   }
 
+  showMotion() {
+    const box = this.find(".heat-house-motion"), house = this.hass.states["sensor.smart_energy_heating"]?.attributes.control?.house;
+    const empty = house === "empty";
+    box.querySelector("ha-icon").setAttribute("icon", empty ? "mdi:motion-sensor-off" : "mdi:motion-sensor");
+    const text = !house ? "žádné čidlo pohybu neodpovídá" : empty ? "nikde se nehýbe" : "někdo doma";
+    if (box.querySelector("span").textContent !== text) box.querySelector("span").textContent = text;
+    const { control } = this.state.settings, id = control.house_motion, state = this.hass.states[id];
+    const key = JSON.stringify([id, state?.state]), holder = this.find(".heat-house-sensor");
+    if (key === this.houseSensor) return;
+    this.houseSensor = key;
+    holder.replaceChildren(this.entityRow({ label:"Čidlo pohybu celého domu", id, clear:id && "Brát ze zón",
+      fits:(found) => this.hass.entities?.[found.entity_id]?.platform !== "smart_energy" && found.entity_id.startsWith("binary_sensor.")
+        && ["motion", "occupancy", "presence", "moving"].includes(found.attributes.device_class),
+      choose:(entity) => this.save((settings) => { settings.control.house_motion = entity ?? ""; }) }));
+  }
+
   showWindows() {
     const found = this.hass.states["sensor.smart_energy_heating"]?.attributes.windows, box = this.find(".heat-house-windows");
     const open = found?.open ?? [], blocking = found?.blocking ?? [];
@@ -1312,9 +1333,9 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     this.liveRooms = () => {
       this.livePlans();
       this.all(".heat-room-now").forEach((line) => { line.textContent = this.roomNow(line.dataset.zone); });
-      this.showWindows();
+      this.showWindows(); this.showMotion();
     };
-    this.showWindows();
+    this.showWindows(); this.showMotion();
     if (host.contains(typing) && typing.matches("input:not([type=checkbox])")) {
       zones.forEach((zone, index) => { const small = host.children[index]?.querySelector("summary small"); if (small) small.textContent = facts(zone); });
     } else {
@@ -1350,7 +1371,11 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           make("div", { className:"entity-lines" }, row("temperature", "Teplota"), row("humidity", "Vlhkost")),
           tick("drives", "TH řídí kotel"),
           make("div", { className:"entity-lines" }, row("motion", "Pohyb v místnosti")),
-          ...zone.motion ? [make("div", { className:"form-grid" }, make("label", { className:"form-row" }, make("span", { textContent:"PRYČ po době bez pohybu (min)" }), amount("motion_delay", 1, 240, 1)))] : [],
+          ...zone.motion ? [make("div", { className:"form-grid" }, make("label", { className:"form-row" }, make("span", { textContent:"PRYČ po době bez pohybu (min)" }), amount("motion_delay", 1, 240, 1))), tick("motion_boiler", "Pohyb ovlivní i kotel"),
+            make("p", { className:"hint", textContent:zone.motion_boiler === false
+              ? zone.output ? "Bez pohybu se ztlumí jen hlavice v této zóně, kotel topí dál na plnou teplotu." : "Zóna nemá hlavice, takže pohyb teď nic neovlivní."
+              : "Bez pohybu se ztlumí hlavice v této zóně a svým dílem i kotel." }),
+            make("p", { className:"hint", textContent:"V noci, když program drží základní teplotu, se pohyb nepočítá." })] : [],
           make("div", { className:"entity-lines" }, row("window", "Okno")),
           ...zone.window ? [...zone.output ? [tick("window_heads", "Okno zavře hlavice v této zóně")] : [], tick("window_boiler", "Okno blokuje kotel")] : [],
           this.roomHeat(zone, index),

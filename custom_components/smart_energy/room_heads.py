@@ -118,11 +118,17 @@ class RoomHeads:
         found = wanted(stored, {"program": {"enabled": bool(rows), "rows": rows}, "sleep": zone["target"]}, now)
         vacation = holiday(control, now) if control["enabled"] else None
         if vacation:
-            return {**found, "target": min(found["target"], vacation[0]), "vacation": True, "away": False}
+            return {**found, "target": min(found["target"], vacation[0]), "vacation": True, "away": False, "full": None}
         # A step down while everybody is away, or while nothing moves in the room and nobody has turned it by hand.
         hand_turned = not found["following"] and found["target"] != zone["target"]
-        away = self.house_away() or not hand_turned and self.thermostat.absent(zone)
-        return {**found, "target": lowered(found["target"], control) if away else found["target"], "away": away}
+        everybody = self.house_away() or not hand_turned and self.thermostat.house_lowered()
+        # At night, on the basic temperature, a still room is not taken for an empty one.
+        asleep = found["target"] <= zone["target"] if rows else self.thermostat.night()
+        moved = not everybody and not hand_turned and not asleep and self.thermostat.absent(zone)
+        away = everybody or moved
+        # Where motion is for the room alone, the boiler still heats to the full target.
+        return {**found, "target": lowered(found["target"], control) if away else found["target"], "away": away,
+                "full": found["target"] if moved and not zone["motion_boiler"] else None}
 
     def house_away(self):
         return self.thermostat.control["enabled"] and self.thermostat.stored["hold"]
@@ -153,14 +159,14 @@ class RoomHeads:
         for zone in self.zones():
             temperature = self.thermostat.held(zone["temperature"], now)
             if zone["drives"] and self.turned_on(zone) and temperature is not None:
-                result["room:" + zone["id"]] = (temperature, self.target(zone), zone["name"])
+                result["room:" + zone["id"]] = (temperature, self.target(zone, boiler=True), zone["name"])
         return result
 
-    def target(self, zone):
+    def target(self, zone, boiler=False):
         """What the room is heated to now: an open window brings it down to the temperature for it."""
         aim = self.aim(zone)
         early = None if aim["away"] else self.thermostat.ahead(aim)
-        target = early["target"] if early else aim["target"]
+        target = early["target"] if early else aim["full"] if boiler and aim["full"] else aim["target"]
         return min(target, self.thermostat.control["window_target"]) if self.closed(zone) else target
 
     # Regulation

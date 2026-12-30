@@ -232,6 +232,8 @@ def clean_zones(raw):
         zone["period"] = _number(item.get("period", 20), 10, 60, "délka cyklu PWM")
         zone["motion_delay"] = _number(item.get("motion_delay", 30), 1, 240, "prodleva pohybu")
         zone["program"] = {"rows": clean_program(item.get("program"))["rows"]}
+        # Motion lowers the boiler's target too, or only the room with its heads.
+        zone["motion_boiler"] = item.get("motion_boiler", True) is not False
         result.append({**zone, **{key: _entity(item[key], domains) if item.get(key) else "" for key, domains in ZONE.items()}})
     return result
 
@@ -279,6 +281,10 @@ def clean_control(raw, emitter):
     # Minutes before an opened window counts as open and a closed one as closed.
     for key, default in (("window_open", 1), ("window_closed", 0)):
         result[key] = _number(raw.get(key, default), 0, 120, "prodleva okna")
+    # Nobody anywhere: by a sensor of the whole house, or else by all sensors of the zones.
+    result["house_motion"] = _entity(raw["house_motion"], ("binary_sensor",)) if raw.get("house_motion") else ""
+    result["house_motion_delay"] = _number(raw.get("house_motion_delay", 60), 5, 720, "prodleva pohybu v domě")
+    result["house_motion_away"] = raw.get("house_motion_away", False) is True
     # Too warm water would harm a floor, so its limits are lower.
     result["design"] = min(_number(raw.get("design", 35 if floor else 50), 25, 80, "teplota vody při mrazu"), 45 if floor else 80)
     result["max_flow"] = min(_number(raw.get("max_flow", 40 if floor else 60), 25, 80, "nejvyšší teplota vody"), 50 if floor else 80)

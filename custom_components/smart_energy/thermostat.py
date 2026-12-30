@@ -13,7 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .heating import CONDITIONS, Pace, clean_thermostat, early_start, holiday, lowered, reading, wanted
+from .heating import CONDITIONS, Pace, clean_thermostat, early_start, holiday, lowered, program_at, reading, wanted
 from .heating_control import Pulse, Regulation, ahead, share
 from .room_heads import RoomHeads
 
@@ -273,6 +273,26 @@ class HeatingThermostat:
         return state is not None and state.state == "off" and (
             dt_util.utcnow() - state.last_changed).total_seconds() >= zone["motion_delay"] * 60
 
+    def house_empty(self):
+        """True when nothing moves anywhere, False when something does, None without a sensor that answers."""
+        control = self.control
+        sensors = [control["house_motion"]] if control["house_motion"] else [zone["motion"] for zone in control["zones"] if zone["motion"]]
+        known = [entity for entity in sensors
+                 if (state := self.hass.states.get(entity)) is not None and state.state in ("on", "off")]
+        if not known:
+            return None
+        return all(self.absent({"motion": entity, "motion_delay": control["house_motion_delay"]}) for entity in known)
+
+    def night(self):
+        """Whether the program of the house asks for the basic temperature now. Sleeping people do not move."""
+        control = self.control
+        program = control["program"]
+        return bool(program["enabled"] and program["rows"]) and program_at(program, control["sleep"], dt_util.now())[0] <= control["sleep"]
+
+    def house_lowered(self):
+        return (self.control["enabled"] and self.control["house_motion_away"] and self.house_empty() is True
+                and not self.night())
+
     def aired(self, entity):
         return self._open(entity) is not None
 
@@ -400,7 +420,14 @@ class HeatingThermostat:
         main = control["room"] or "home"
         # Empty rooms of the common average pull it down by their share; a temperature turned by hand stays as it is.
         shared = self.zones("sensor")
-        empty = sum(map(self.absent, shared)) / len(shared) if shared and shown["mode"] == "home" else 0
+        empty, anybody = 0, self.house_empty()
+        shown["house"] = None if anybody is None else "empty" if anybody else "here"
+        if shown["mode"] == "home":
+            # An empty house goes down whole; else only by the share of the empty rooms that count for the boiler.
+            if self.house_lowered():
+                empty = 1
+            elif shared and not self.night():
+                empty = sum(zone["motion_boiler"] and self.absent(zone) for zone in shared) / len(shared)
         shown["motion"] = round(control["away_offset"] * empty, 2)
         # Ahead of a change of the program the house is steered towards it, so it is there about on time.
         early = self.ahead(aim) if shown["mode"] == "home" else None

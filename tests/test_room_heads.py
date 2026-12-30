@@ -243,3 +243,32 @@ def test_settings():
     with pytest.raises(ValueError):
         zones(VALVE, {**VALVE, "id": "n"})
     assert timedelta(minutes=plain["period"]) == timedelta(minutes=20)
+
+
+def test_motion_may_be_for_the_room_alone(flat):
+    flat.start({**VALVE, "drives": True, "motion": "binary_sensor.kitchen_motion", "motion_delay": 10, "motion_boiler": False},
+               away_offset=-.5)
+    flat.house.set("binary_sensor.kitchen_motion", "off")
+    flat.house.run(900)
+    heads = flat.house.monitor.thermostat.heads
+    zone = flat.house.monitor.thermostat.control["zones"][0]
+    assert flat.shown["target"] == 22.5 and heads.target(zone, boiler=True) == 23
+
+
+def test_an_empty_house_goes_down_when_asked(flat):
+    flat.start({**VALVE, "motion": "binary_sensor.kitchen_motion", "motion_delay": 240}, away_offset=-.5,
+               house_motion="binary_sensor.house_motion", house_motion_delay=10, house_motion_away=True)
+    flat.house.set("binary_sensor.house_motion", "off")
+    flat.house.run(300)
+    assert flat.shown["target"] == 23 and flat.house.published["control"]["house"] == "here"
+    flat.house.run(600)
+    assert flat.shown["target"] == 22.5 and flat.house.published["control"]["house"] == "empty"
+
+
+def test_a_still_room_at_night_keeps_its_temperature(flat):
+    night = {"enabled": True, "rows": [{"days": list(range(7)), "from": "05:00", "to": "05:01", "target": 22}]}
+    flat.start({**VALVE, "motion": "binary_sensor.kitchen_motion", "motion_delay": 10}, away_offset=-.5, program=night,
+               preheat=False, house_motion="binary_sensor.kitchen_motion", house_motion_delay=10, house_motion_away=True)
+    flat.house.set("binary_sensor.kitchen_motion", "off")
+    flat.house.run(900)
+    assert flat.shown["target"] == 23 and flat.shown["mode"] == "home"
