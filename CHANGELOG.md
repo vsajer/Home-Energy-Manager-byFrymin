@@ -1,5 +1,12 @@
 # Změny
 
+## 5.4.1
+
+- **Pohyb v domě:** na kartě TH zóny lze vybrat čidlo celého domu (jinak se bere ze všech zón), dobu bez pohybu a zapnout přepnutí prázdného domu na PRYČ.
+- **Pohyb ovlivní i kotel:** u zóny lze vypnout, pak se ztlumí jen její hlavice.
+- **V noci se pohyb nepočítá:** když program drží základní teplotu, teplota neklesne ještě níž.
+- **Časový program** má se skinem zase správné okraje.
+
 ## 5.4.0
 
 - **Režimy topení:** DOMA, PRYČ, OKNO a OFF. Při více otevřených oknech se ukáže OKNA a jejich počet.
