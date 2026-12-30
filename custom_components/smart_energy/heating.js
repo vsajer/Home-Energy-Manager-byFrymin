@@ -1624,7 +1624,8 @@ const RANGES = [[6, "6 h"], [24, "24 h"], [72, "3 dny"]];
 
 const chartBox = `<div class="heat-box"><h3 class="heat-chart-title"></h3><div class="buttons heat-ranges"></div>
         <div class="heat-plot"><div class="heat-ticks" aria-hidden="true"></div>
-          <svg class="heat-chart" viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="Průběh hodnoty"><path/><polyline/></svg>
+          <svg class="heat-chart" viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="Průběh hodnoty"><path/><polyline/><polyline class="second"/></svg>
+          <div class="heat-ticks second" aria-hidden="true" hidden></div>
           <div class="heat-times" aria-hidden="true"></div></div>
         <p class="hint heat-chart-note"></p></div>`;
 
@@ -1689,13 +1690,18 @@ class ChartPart extends HeatingPart {
   }
 
   // read takes the value out of a row with attributes; without it the state is the value.
-  async plot({ title, entity, read, text, boolean = false }) {
+  // second: a share in percent drawn over the same time, with its own marks on the right.
+  async plot({ title, entity, read, text, boolean = false, second }) {
     const line = this.find("polyline"), note = this.find(".heat-chart-note");
     const asked = this.asked = {};
     this.find(".heat-chart-title").textContent = title;
     for (const button of this.find(".heat-ranges").children) button.setAttribute("aria-pressed", String(Number(button.dataset.hours) === this.hours));
     const grid = this.find(".heat-plot path"), scale = this.find(".heat-ticks"), times = this.find(".heat-times");
+    const over = this.find("polyline.second"), share = this.find(".heat-ticks.second");
     line.removeAttribute("points");
+    over.removeAttribute("points");
+    share.replaceChildren();
+    share.hidden = true;
     grid.removeAttribute("d");
     scale.replaceChildren();
     times.replaceChildren();
@@ -1707,7 +1713,7 @@ class ChartPart extends HeatingPart {
     const end = Date.now(), start = end - this.hours * 3600000;
     const plain = (row) => row.s === "on" ? 1 : row.s === "off" ? 0 : row.s === "" ? NaN : Number(row.s);
     try {
-      const found = await this.past(entity, start, end, Boolean(read));
+      const [found, other] = await Promise.all([this.past(entity, start, end, Boolean(read)), second ? this.past(second, start, end) : []]);
       if (this.asked !== asked) return;
       const rows = found.map((row) => ({ at:row.at, value:(read ?? plain)(row) })).filter((row) => known(row.value));
       if (!rows.length) {
@@ -1734,9 +1740,21 @@ class ChartPart extends HeatingPart {
         return mark;
       }));
       // A value holds until the next one, so the line goes in steps.
-      line.setAttribute("points", rows.map((row, index) => (index ? `${x(row.at)},${y(rows[index - 1].value)} ` : "") + `${x(row.at)},${y(row.value)}`)
-        .concat(`600,${y(values.at(-1))}`).join(" "));
+      const steps = (list, height) => list.map((row, index) => (index ? `${x(row.at)},${height(list[index - 1].value)} ` : "") + `${x(row.at)},${height(row.value)}`)
+        .concat(`600,${height(list.at(-1).value)}`).join(" ");
+      line.setAttribute("points", steps(rows, y));
       note.textContent = boolean ? "" : `Nejméně ${text(low)}, nejvíc ${text(high)}.`;
+      const shares = other.map((row) => ({ at:row.at, value:plain(row) })).filter((row) => known(row.value));
+      if (!shares.length) return;
+      const percent = (value) => (140 - Math.max(0, Math.min(100, value)) * 1.3).toFixed(1);
+      over.setAttribute("points", steps(shares, percent));
+      share.hidden = false;
+      share.append(...[0, 50, 100].map((value) => {
+        const mark = make("span", { textContent:value + " %" });
+        mark.style.top = percent(value) + "px";
+        return mark;
+      }));
+      note.textContent = `Oranžově teplota ${text(low)} až ${text(high)}, modře výkon hořáku nejvíc ${number(shares.reduce((top, row) => Math.max(top, row.value), 0), 0)} %.`;
     } catch {
       if (this.asked === asked) note.textContent = "Historii se nepodařilo načíst.";
     }
@@ -1766,6 +1784,9 @@ class SmartEnergyHeatingDetail extends ChartPart {
         .heat-times { grid-column:2; position:relative; height:16px; } .heat-times span { position:absolute; translate:-50% 0; white-space:nowrap; }
         .heat-plot path { fill:none; stroke:#45658170; stroke-width:1; vector-effect:non-scaling-stroke; }
         .heat-chart { display:block; width:100%; height:150px; } .heat-chart polyline { fill:none; stroke:#ff9d55; stroke-width:2; vector-effect:non-scaling-stroke; }
+        .heat-chart polyline.second { stroke:#62c6ff; stroke-width:1.5; }
+        .heat-ticks.second { grid-column:3; grid-row:1; } .heat-ticks.second span { justify-self:start; }
+        .heat-ticks[hidden] { display:none; }
         .heat-scroll { overflow-x:auto; } .heat-scroll table { font-size:13px; font-variant-numeric:tabular-nums; }
         .heat-scroll :is(th,td) { padding:4px 12px 4px 0; white-space:nowrap; text-align:start; }
         .heat-log { margin:0; padding:0; list-style:none; max-height:220px; overflow:auto; font-size:13px; } .heat-log li { padding:4px 0; }
@@ -1885,6 +1906,12 @@ class SmartEnergyHeatingDetail extends ChartPart {
 
   chart() {
     const data = this.data ?? {}, boolean = typeof data[this.field] === "boolean";
+    const { supply, modulation } = data.entities ?? {};
+    // How hard the burner works and how warm the water for the radiators is belong in one picture. The recharging of
+    // the tank is a flat line most days, so it shows this one too.
+    if (supply && modulation && ["supply", "modulation", "water_recharging"].includes(this.field)) {
+      return this.plot({ title:"Výkon hořáku a teplota ÚT", entity:supply, second:modulation, text:(value) => shown("supply", value) });
+    }
     return this.plot({ title:labelOf(this.field, data.source), entity:data.entities?.[this.field], text:(value) => shown(this.field, value), boolean });
   }
 }
