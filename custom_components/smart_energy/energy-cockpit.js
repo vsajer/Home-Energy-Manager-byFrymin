@@ -65,7 +65,7 @@ const skinStyles = skin === "classic" ? "" : `<style>
     border:1px solid ${edge}${glows ? "b3" : "55"} !important;
     box-shadow:0 0 ${glows ? `14px ${edge}55` : "1px #ffffff30"}, inset 0 1px 0 #ffffff66, inset 0 -3px 8px #000c,
       inset 0 0 24px ${edge}${glows ? "1f" : "10"}, 0 14px 28px #000b !important; }
-  .garage, .diagram, .tank-view, .stats > div, .tile, .usage li, .day-tile, .hero, .facts, .last-run > div, .news, .rules-panel,
+  .garage, .diagram, .tank-view, .stats > div, .usage li, .day-tile, .news, .rules-panel,
   .detail-dialog dl > div, .card-button:not([aria-pressed="true"]),
   /* The boxes inside the windows: of the heating, of the rules and of the figures. */
   .heat-box, .heat-part, .heat-readings button, .zone-card, .heat-preview, .heat-sky, .heat-plans-box, .heat-room-heat,
@@ -75,9 +75,8 @@ const skinStyles = skin === "classic" ? "" : `<style>
     background:linear-gradient(150deg,#ffffff24,#ffffff0a 30%,#ffffff00 58%),${edge}12 !important;
     border-color:${second}${glows ? "80" : "4d"} !important;
     box-shadow:inset 0 1px 0 #ffffff40, inset 0 -3px 0 #00000066, 0 0 ${glows ? "9px" : "0"} ${second}38, 0 5px 11px #000a !important; }
-  .tile[data-glow], .card-button[aria-pressed="true"] { border-color:${edge} !important;
+  .card-button[aria-pressed="true"] { border-color:${edge} !important;
     box-shadow:inset 0 1px 0 #ffffff59, 0 0 14px ${edge}99 !important; }
-  .tile[data-rest] { border-color:#ffffff26 !important; box-shadow:inset 0 1px 0 #ffffff26, 0 5px 11px #000a !important; }
   /* The symbols of the diagram stand free on its ground, without a box of their own. */
   .diagram .node { background:none !important; border-color:transparent !important; box-shadow:none !important;
     text-shadow:0 1px 3px #000, 0 0 6px #000; }
@@ -2189,7 +2188,7 @@ class SmartEnergyCard extends HTMLElement {
     this.view.toggleAttribute("hide-stats", config.stats === false);
     this.view.toggleAttribute("hide-tiles", config.tiles === false);
     this.view.toggleAttribute("hide-header", config.header === false);
-    this.view.style.setProperty("--tile-min", (Number(config.tile_width) || 118) + "px");
+    this.view.style.setProperty("--tile-min", Math.max(260, Number(config.tile_width) || 300) + "px");
     this.view.filter = { entities: config.entities ?? [], hide: config.hide ?? [], activeOnly: config.active_only === true, sort: config.sort };
     const columns = Math.round(Number(config.columns) || 0);
     if (columns > 0) this.view.style.setProperty("--tile-columns", "repeat(" + columns + ",minmax(0,1fr))");
@@ -2327,7 +2326,7 @@ const editorFields = {
     { value: "chosen", label: "V pořadí výběru" }] } } },
   columns: { label: "Sloupců vedle sebe (0 = podle šířky)", initial: 0,
     selector: { number: { min: 0, max: 8, step: 1, mode: "slider" } } },
-  tile_width: { label: "Nejmenší šířka dlaždice (když sloupce nejsou dané)", selector: { number: { min: 90, max: 260, step: 2, mode: "slider", unit_of_measurement: "px" } }, initial: 118 },
+  tile_width: { label: "Nejmenší šířka řádku (když sloupce nejsou dané)", selector: { number: { min: 260, max: 600, step: 10, mode: "slider", unit_of_measurement: "px" } }, initial: 300 },
 };
 const cardFields = {
   "smart-energy-solar-card": ["title"],
@@ -2652,39 +2651,30 @@ function ringOf(job, drawing) {
   return drawing ? 100 : 0;
 }
 
-// What the window of an appliance with a meter says: one figure about the run going on or the last one, and that last run.
+// What the window of an appliance with a meter says: how long the run going on still takes and how the last one went.
 export function jobView(job, now = new Date()) {
-  const running = job.running_s != null;
   const last = job.last;
   const time = (at) => new Date(at * 1000).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" });
   const day = (at) => {
     const ago = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at * 1000).setHours(0, 0, 0, 0)) / 86400000);
     return ago === 0 ? "dnes" : ago === 1 ? "včera" : new Date(at * 1000).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric" });
   };
-  let big = "", small = "", note = "";
-  if (running) {
-    const ran = job.running_s < 60 ? "< 1 min" : duration(Math.floor(job.running_s / 60) * 60);
+  let left = null, note = "";
+  if (job.running_s != null) {
+    note = "Běží " + (job.running_s < 60 ? "< 1 min" : duration(Math.floor(job.running_s / 60) * 60));
     if (job.remaining_s != null) {
-      const ending = job.remaining_s < 60;
-      big = ending ? "končí" : jobLeft(job).replace("zbývá ", "");
-      small = ending ? "" : "zbývá";
-      note = "Běží " + ran + (ending ? "" : " · hotovo kolem " + time(now.getTime() / 1000 + job.remaining_s));
-    } else {
-      big = ran;
-      small = "běží";
-      note = job.programme ? "Kolik zbývá, ukáže po prvním doběhnutém cyklu." : "";
-    }
-  } else if (last) {
-    const ago = Math.max(0, now.getTime() / 1000 - last.end);
-    big = duration(last.seconds);
-    small = "trval poslední " + (job.programme ? "cyklus" : "běh");
-    note = "Skončil " + (ago < 60 ? "právě teď" : ago < 3600 ? "před " + Math.floor(ago / 60) + " min"
-      : ago < 86400 ? "před " + Math.floor(ago / 3600) + " h" : day(last.end));
-  } else note = "Ukáže se po prvním doběhnutém " + (job.programme ? "cyklu." : "běhu.");
+      const minutes = Math.round(job.remaining_s / 60);
+      if (job.remaining_s < 60) left = ["končí", ""];
+      else {
+        left = minutes < 60 ? [String(minutes), "min do konce"]
+          : [Math.floor(minutes / 60) + ":" + String(minutes % 60).padStart(2, "0"), "h do konce"];
+        note += " · hotovo kolem " + time(now.getTime() / 1000 + job.remaining_s);
+      }
+    } else if (job.programme) note += " · kolik zbývá, ukáže po prvním doběhnutém cyklu";
+  } else if (!last) note = "Poslední " + (job.programme ? "cyklus" : "běh") + " se ukáže po prvním doběhnutí.";
   return {
-    big, small, note, lastTitle: job.programme ? "Poslední cyklus" : "Poslední běh",
-    share: running && job.remaining_s != null ? job.running_s / Math.max(1, job.running_s + job.remaining_s) : null,
-    last: !last ? [] : [day(last.end) + " " + time(last.start) + "–" + time(last.end), duration(last.seconds),
+    left, note, lastTitle: job.programme ? "Poslední cyklus" : "Poslední běh",
+    last: !last ? [] : [day(last.end) + " " + time(last.start), duration(last.seconds),
       ...(last.kwh == null ? [] : [energy(last.kwh)]), ...(last.kc == null ? [] : [crowns(last.kc, last.kc < 10 ? 1 : 0)])],
   };
 }
@@ -2697,119 +2687,65 @@ class SmartEnergyAppliances extends HTMLElement {
       <style>
         :host { display:block; min-width:0; color:#f1f7fd; font:inherit; }
         *, *::before, *::after { box-sizing:border-box; }
-        .card { padding:clamp(14px,3vw,24px); border:1px solid #395c58; border-radius:16px;
-          background:radial-gradient(ellipse at 38% 0%,#233c3a,#172b30 58%,#112227);
-          box-shadow:inset 0 1px 0 #b0dbff29,0 12px 24px #070d1840; }
-        header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:13px; flex-wrap:wrap; }
+        .card { padding:16px; border:1px solid #2b3544; border-radius:16px; background:#10151d; box-shadow:0 12px 24px #070d1840; }
+        header { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:2px 8px; }
+        .card > header { padding-bottom:8px; border-bottom:1px solid #ffffff2b; }
         h2 { font-size:16px; margin:0; }
-        .count, .note { color:#b9cadb; font-size:12px; }
-        /* As the fourth overview card: same height as the others and compact. */
-        :host([slot]) .card { height:100%; padding:10px; border-top-right-radius:0; }
-        :host([slot]) .card > header { display:none; }
-        :host([slot]) .tile { min-height:62px; padding:5px 4px; column-gap:5px; }
-        :host([slot]) .emblem { width:42px; height:42px; }
-        :host([slot]) ul { gap:6px; }
-        /* The other cards give the height; more appliances than fit are scrolled, the drawing ones first. */
-        :host([slot]) .card { position:relative; min-height:300px; }
-        :host([slot]) ul { position:absolute; inset:10px; overflow-y:auto; align-content:start; overscroll-behavior:contain;
-          scrollbar-width:thin; scrollbar-color:#456581 transparent; }
-        :host([slot]) li:has([data-drawing]) { order:-1; }
-        ul { display:grid; grid-template-columns:var(--tile-columns,repeat(auto-fill,minmax(min(100%,var(--tile-min,118px)),1fr)));
-          gap:8px; list-style:none; margin:0; padding:0; }
+        .count, .note { color:#93a8bf; font-size:12px; }
+        ul { display:grid; grid-template-columns:var(--tile-columns,repeat(auto-fill,minmax(min(100%,var(--tile-min,300px)),1fr)));
+          align-content:start; column-gap:16px; list-style:none; margin:0; padding:0; }
         li { min-width:0; }
-    .tile[data-drawing] ha-icon { animation:drawing 1.2s ease-in-out infinite !important; }
-    @keyframes drawing { 50% { opacity:.25; } }
-    @media (prefers-reduced-motion:reduce) { .tile[data-drawing] ha-icon { animation:none !important; } }
-        .tile { appearance:none; color:inherit; font:inherit; display:flex; flex-wrap:wrap; justify-content:center; align-content:center;
-          align-items:center; column-gap:3px; row-gap:1px; text-align:center; width:100%; min-height:68px; border:1px solid #33506b;
-          border-radius:16px; cursor:pointer; padding:6px 4px; background:linear-gradient(165deg,#1b2c41,#101b2b 70%);
-          box-shadow:inset 0 1px 0 #e1f3ff1f,0 4px 10px #080f1c80; }
-        .tile:hover { border-color:#83b0d1; }
-        .tile:focus-visible, .close:focus-visible { outline:2px solid #93dfff; outline-offset:2px; }
-        .tile[data-glow] { border-color:#4f8fa0; box-shadow:inset 0 1px 0 #c6ffe22b,0 0 12px #79ecd02e; }
-        .tile[data-fading] { border-color:#527f77; }
-        @supports (background:color-mix(in srgb, red 20%, blue)) {
-          .tile[data-glow] { border-color:color-mix(in srgb,var(--glyph) 55%,#2b3f55);
-            background:radial-gradient(ellipse at 50% 0%,color-mix(in srgb,var(--glyph) 24%,transparent),transparent 68%),
-              linear-gradient(165deg,#1b2c41,#101b2b 70%); }
-        }
-        .emblem { position:relative; isolation:isolate; box-sizing:border-box; display:grid; place-items:center; flex:none;
-          width:46px; height:46px; border-radius:50%; color:var(--glyph); background:#17273a; border:3px solid #ffffff1c; }
-        .tile[data-drawing] .emblem { border-color:var(--glyph); }
-        @supports (background:conic-gradient(red, blue)) {
-          .emblem { border:0; background:radial-gradient(circle closest-side,#17273a 0 85%,transparent 87%),
-            conic-gradient(var(--glyph) calc(var(--ring,0) * 1%),#ffffff1c 0); }
-        }
-        li > .tile { height:124px; min-height:124px; }
-        ha-icon { --mdc-icon-size:24px; filter:drop-shadow(0 2px 2px #03070cb0); }
-        .tile[data-glow] ha-icon { filter:drop-shadow(0 0 6px var(--glyph)); }
-        /* The drawing sits in its ring on top, the figures go across the whole tile under it. */
-        .phase, .demand, .used, .reading { flex:0 0 100%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        .used, .cost, .run, .reading { font-size:10px; line-height:13px; color:#93aac1; white-space:nowrap; font-variant-numeric:tabular-nums; }
-        .phase { font-size:11px; line-height:14px; font-weight:700; color:#dcebf8; }
-        .phase::before { content:""; display:inline-block; width:6px; height:6px; margin-right:4px; border-radius:50%;
-          background:var(--glyph); vertical-align:1px; }
-        .reading { font-weight:700; color:var(--glyph); }
-        .reading:empty, .run:empty, .cost:empty { display:none; }
-        .tile[data-reading] .cost, .tile[data-reading] .run { display:none; }
-        .cost:not(:empty) + .run::before { content:"· "; }
+        li.group { grid-column:1 / -1; padding:10px 0 2px; font-size:10px; letter-spacing:.09em; text-transform:uppercase; color:#93a8bf; }
+        /* As the fourth overview card: the others give the height, more appliances than fit are scrolled. */
+        :host([slot]) .card { position:relative; height:100%; min-height:300px; padding:10px; border-top-right-radius:0; }
+        :host([slot]) .card > header { flex-wrap:nowrap; padding-right:18px; }
+        :host([slot]) .count { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        :host([slot]) ul { position:absolute; top:42px; right:10px; bottom:10px; left:10px; overflow-y:auto; overscroll-behavior:contain;
+          scrollbar-width:thin; scrollbar-color:#456581 transparent; }
+        :host([slot][hide-header]) ul { top:10px; }
         :host([hide-header]) .card > header { display:none; }
-        .tile[data-rest] { border-color:#3b4550; background:linear-gradient(165deg,#252c35,#171c23 70%); }
-        .tile[data-rest] .phase::before { background:#8d96a2; }
-        .tile[data-rest] .phase { color:#a3acb8; }
-        .tile[data-rest] .demand, .tile[data-rest] .used, .tile[data-rest] .cost, .tile[data-rest] .run { color:#8d96a2; }
-        .tile[data-rest] .emblem { color:#8d96a2; --glyph:#8d96a2; }
-        .emblem::after { content:""; position:absolute; pointer-events:none; opacity:0; }
+        /* One appliance, one row: its drawing, what it does, what it takes. The line under it is the programme. */
+        .appliance { position:relative; display:flex; align-items:center; gap:10px; width:100%; min-height:52px; padding:6px 4px 8px;
+          border:0; border-bottom:1px solid #ffffff17; color:inherit; background:none; font:inherit; text-align:left; cursor:pointer; }
+        .appliance:hover { background:#ffffff0d; }
+        .appliance:focus-visible, .close:focus-visible { outline:2px solid #93dfff; outline-offset:-2px; }
+        .emblem { position:relative; flex:none; display:grid; place-items:center; width:40px; height:40px; color:var(--glyph); --art-size:38px; }
+        ha-icon { --mdc-icon-size:28px; }
+        @keyframes drawing { 50% { opacity:.25; } }
+        .appliance[data-drawing] .emblem > ha-icon:not(.warning) { animation:drawing 1.2s ease-in-out infinite; }
+        @media (prefers-reduced-motion:reduce) { .appliance .emblem > ha-icon { animation:none !important; } }
         ${artStyles}
-        .emblem { --art-size:32px; }
-        :host([slot]) .emblem { --art-size:28px; }
-        /* The drawing moves by itself, the rings around a plain icon are not needed then. */
-        .tile .emblem[data-art]::after { content:none; }
-        .tile[data-rest] .art { --glyph:#8d96a2; --art-ink:#aab4c0; }
-        .emblem .warning { display:none; position:absolute; top:-7px; right:-7px; --mdc-icon-size:18px; color:#ffb020; }
-        .tile[data-alert] .emblem .warning { display:block; }
-        .tile[data-alert] .phase { color:#ffb020; }
-        .tile[data-alert] .phase::before { background:#ffb020; }
-        [data-motion="spin"] .emblem::after, [data-motion="wash"] .emblem::after {
-          opacity:.95; border:1.5px dashed var(--glyph); inset:3px; border-radius:50%;
-          animation:drum 1s linear infinite; }
-        [data-motion="wash"] .emblem::after { animation:drum 2.4s ease-in-out infinite alternate; }
-        [data-motion="heat"] .emblem::after { opacity:1; inset:3px 4px; background:radial-gradient(ellipse at 50% 90%,#ffb0756b,transparent 71%);
-          animation:warm 1.5s ease-in-out infinite alternate; }
-        [data-motion="cool"] .emblem::after, [data-motion="charge"] .emblem::after {
-          opacity:1; inset:4px; border:1px solid var(--glyph); border-radius:50%; animation:pulse 1.8s ease-out infinite; }
-        @keyframes drum { to { transform:rotate(360deg); } }
-        @keyframes warm { to { transform:translateY(-3px); opacity:.45; } }
-        @keyframes pulse { from { transform:scale(.75); opacity:1; } to { transform:scale(1.35); opacity:.15; } }
-        @media (prefers-reduced-motion: reduce) { .emblem::after { animation:none !important; } }
-        .mode-panel { margin:0 0 14px; padding:5px 6px; border-radius:16px; }
-        .buttons { display:flex; gap:4px; padding:4px; border-radius:12px; background:#0a1422c0; }
-        .mode-button { flex:1; padding:8px; border:0; border-radius:9px; color:#b8cbdc; background:none; cursor:pointer;
-          font:inherit; font-weight:700; }
-        .mode-button[aria-pressed="true"] { background:#16794c; color:#fff; }
-        .mode-button:disabled { cursor:default; opacity:.6; }
-        .mode-note { margin:6px 0 0; font-size:11px; text-align:center; color:#93aac1; }
-        .mode-note:empty, .history-note:empty { display:none; }
-        .demand { font-size:16px; line-height:19px; font-weight:700; font-variant-numeric:tabular-nums; }
+        .mid { flex:1; min-width:0; }
+        .name, .sub { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .name { font-size:14px; font-weight:500; }
+        .sub { font-size:11px; line-height:15px; color:#93a8bf; }
+        .appliance[data-drawing] .phase::before { content:""; display:inline-block; width:6px; height:6px; margin-right:5px;
+          border-radius:50%; background:var(--glyph); vertical-align:1px; }
+        .run:not(:empty)::before, .reading:not(:empty)::before, .cost:not(:empty)::before { content:"·"; margin:0 4px; }
+        .figures { flex:none; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+        .demand { display:block; font-size:18px; line-height:22px; font-weight:300; }
         .demand[data-stale] { color:#b9cadb; }
-        dialog { width:min(calc(100vw - 28px),480px); max-height:calc(100dvh - 28px); overflow:auto; box-sizing:border-box;
-          padding:18px; color:#f1f7fd; border:1px solid #2b3f55; border-radius:22px; box-shadow:0 24px 60px #000c;
-          background:linear-gradient(165deg,#1b2c41,#101b2b 70%); }
-        @supports (background:color-mix(in srgb, red 20%, blue)) {
-          dialog { border-color:color-mix(in srgb,var(--glyph) 35%,#2b3f55);
-            background:radial-gradient(ellipse at 20% 0%,color-mix(in srgb,var(--glyph) 20%,transparent),transparent 55%),
-              linear-gradient(165deg,#1b2c41,#101b2b 70%); }
-        }
-        .top { display:flex; align-items:center; gap:14px; margin:0 0 14px; }
+        .money { display:block; font-size:11px; line-height:15px; color:#93a8bf; }
+        .bar { position:absolute; left:0; bottom:-1px; width:calc(var(--ring,0) * 1%); height:2px; background:var(--glyph); }
+        .appliance[data-rest] .name, .appliance[data-rest] .demand, .appliance[data-rest] .emblem { color:#8493a5; }
+        .appliance[data-rest] .art { --glyph:#6f7d8f; --art-ink:#8493a5; }
+        .emblem .warning { display:none; position:absolute; top:-5px; right:-5px; --mdc-icon-size:17px; color:#ffb020; }
+        .appliance[data-alert] .emblem .warning { display:block; }
+        .appliance[data-alert] .phase { color:#ffb020; }
+        .mode-panel { margin:0 0 14px; }
+        dialog .mode-panel { border:0 !important; background:none !important; box-shadow:none !important; }
+        .buttons { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; border:1px solid #ffffff2b; border-radius:30px; overflow:hidden; }
+        .mode-button { padding:9px; border:0; color:#dcebf8; background:none; cursor:pointer; font:inherit; font-weight:500; }
+        .mode-button[aria-pressed="true"] { background:#eaf5ff; color:#10151d; }
+        .mode-button:disabled { cursor:default; opacity:.6; }
+        .mode-note { margin:6px 0 0; font-size:11px; text-align:center; color:#93a8bf; }
+        .mode-note:empty, .history-note:empty { display:none; }
+        dialog { width:min(calc(100vw - 28px),420px); max-height:calc(100dvh - 28px); overflow:auto; box-sizing:border-box;
+          padding:20px 18px; color:#f1f7fd; border:1px solid #2b3544; border-radius:10px; box-shadow:0 24px 60px #000c; background:#10151d; }
+        .top { display:flex; align-items:center; gap:12px; margin:0 0 16px; }
         .top > div { flex:1; min-width:0; }
-        .badge { flex:none; box-sizing:border-box; display:grid; place-items:center; width:84px; height:84px; border-radius:50%;
-          color:var(--glyph); background:#17273a; border:5px solid #ffffff1c; --art-size:54px; }
-        .badge[data-drawing] { border-color:var(--glyph); }
-        .badge ha-icon { --mdc-icon-size:42px; }
-        @supports (background:conic-gradient(red, blue)) {
-          .badge { border:0; background:radial-gradient(circle closest-side,#17273a 0 84%,transparent 86%),
-            conic-gradient(var(--glyph) calc(var(--ring,0) * 1%),#ffffff1c 0); }
-        }
+        .badge { flex:none; display:grid; place-items:center; width:56px; height:56px; color:var(--glyph); --art-size:52px; }
+        .badge ha-icon { --mdc-icon-size:40px; }
         .rules-panel { margin:0 0 14px; padding:10px 12px; border-radius:14px; border:1px solid #456581; background:#0b1b2b99;
           box-shadow:inset 0 2px 6px #02070d88; }
         .rules-panel h4 { margin:0 0 8px; font-size:13px; }
@@ -2821,32 +2757,32 @@ class SmartEnergyAppliances extends HTMLElement {
         dialog h3 { margin:0; font-size:19px; overflow-wrap:anywhere; }
         .close { flex:none; align-self:flex-start; width:32px; height:32px; padding:0; border-radius:50%; background:#16263a;
           color:inherit; border:1px solid #46617c; cursor:pointer; font:inherit; }
-        .appliance-summary { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; margin:5px 0 0; color:#c9dbeb; font-size:13px; }
-        .appliance-summary::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--glyph); }
-        .live-power { color:#f1f7fd; font-weight:650; }
+        .appliance-summary { display:flex; flex-wrap:wrap; gap:2px 6px; margin:4px 0 0; color:#93a8bf; font-size:13px; }
         .live-power:not(:empty)::before { content:"· "; }
+        .live-power { font-weight:400; }
         .decision { color:#ffd69b; }
         canvas { display:block; width:100%; height:auto; }
-        .hero, .facts, .last-run > div { border-radius:14px; border:1px solid #ffffff14; background:#0a142299; }
-        .hero { margin:0 0 12px; padding:11px 14px; }
+        .hero { margin:0 0 6px; }
         .hero p { margin:0; }
-        .hero strong { font-size:32px; margin-right:8px; font-variant-numeric:tabular-nums; }
-        .hero-top span { color:#93aac1; font-size:13px; }
-        .job-bar { height:8px; margin:6px 0 0; border-radius:4px; overflow:hidden; background:#ffffff1f; }
-        .job-bar i { display:block; height:100%; border-radius:4px; background:var(--glyph,#85deff); }
+        .hero strong { margin-right:10px; font-size:70px; line-height:1; font-weight:200; color:var(--glyph);
+          font-variant-numeric:tabular-nums; }
+        .hero-top span { color:#93a8bf; font-size:13px; }
+        .job-bar { height:3px; margin:6px 0 0; overflow:hidden; background:#ffffff1f; }
+        .job-bar i { display:block; height:100%; background:var(--glyph,#85deff); }
         .hero .job-note { margin:6px 0 0; font-size:12px; color:#b8cbdc; }
         .job-note:empty, .week-note:empty { display:none; }
-        .facts { display:flex; margin:0 0 14px; }
-        .facts div { flex:1; min-width:0; padding:8px 3px; text-align:center; border-left:1px solid #ffffff14; }
-        .facts div:first-child { border-left:0; }
-        .facts span { display:block; font-size:10px; color:#93aac1; }
-        .facts b { font-size:15px; white-space:nowrap; font-variant-numeric:tabular-nums; }
-        .last-run, .plot, .week-panel { margin:0 0 14px; }
+        .facts div, .last-run { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:8px 0;
+          border-bottom:1px solid #ffffff17; font-size:13px; }
+        .facts span { color:#93a8bf; }
+        .facts b { font-weight:500; white-space:nowrap; font-variant-numeric:tabular-nums; }
+        .facts { margin:0; }
+        .last-run { margin:0; }
+        .last-run div { text-align:right; font-variant-numeric:tabular-nums; }
+        .plot, .week-panel { margin:14px 0 14px; }
         dialog h4 { display:flex; justify-content:space-between; gap:8px; margin:0 0 6px; font-size:11px; letter-spacing:.08em;
           text-transform:uppercase; color:#93aac1; }
+        dialog .last-run h4 { margin:0; font-size:13px; font-weight:400; letter-spacing:0; text-transform:none; white-space:nowrap; }
         dialog h4 em { font-style:normal; font-weight:400; letter-spacing:0; text-transform:none; color:#f1f7fd; }
-        .last-run > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 10px; padding:9px 12px;
-          font-size:13px; font-variant-numeric:tabular-nums; }
         .week { display:grid; grid-template-columns:repeat(7,1fr); gap:8px; align-items:end; text-align:center; font-size:10px; color:#93aac1; }
         .week i { display:block; margin:2px 0 3px; border-radius:4px; background:#ffffff2b; }
         .week div:last-child i { background:var(--glyph,#85deff); }
@@ -2865,7 +2801,7 @@ class SmartEnergyAppliances extends HTMLElement {
         </header>
         <section class="hero" hidden>
           <p class="hero-top"><strong></strong><span></span></p>
-          <div class="job-bar" hidden><i></i></div>
+          <div class="job-bar"><i></i></div>
           <p class="job-note"></p>
         </section>
         <div class="facts" hidden></div>
@@ -2950,91 +2886,106 @@ class SmartEnergyAppliances extends HTMLElement {
       chosen: (a, b) => chosen.indexOf(a.id) - chosen.indexOf(b.id),
     }[sort];
     if (order) entries.sort(order);
+    // Without an order of its own the list says first what runs, then what rests, then what is off.
+    const drawing = (entry) => !["stale", "waiting"].includes(entry.meterStatus) && entry.watts > 5;
+    const groupOf = (entry) => drawing(entry) ? 0 : ["Vypnuto", "Nedostupné"].includes(appliancePhase(entry)[0]) ? 2 : 1;
+    if (!order) entries.sort((a, b) => groupOf(a) - groupOf(b) || byName(a, b));
     this.entries = new Map(entries.map((entry) => [entry.id, entry]));
     this.states = states;
-    this.count.textContent = !total ? "Čekám na stavy" : activeOnly && !entries.length ? "Vše v klidu"
-      : entries.filter((entry) => entry.indicator.active).length + " / " + total + " aktivních";
-    for (const [id, tile] of this.tiles) {
+    // An assigned energy entity wins over HEM's own estimate from measured power.
+    const meterOf = (entry) => {
+      const meter = states[entry.device?.automation?.energy];
+      return meter && !["unavailable", "unknown"].includes(meter.state) ? meter : null;
+    };
+    const kwhToday = (entry) => {
+      const meter = meterOf(entry);
+      return meter ? Number(meter.state) * ({ Wh:.001, MWh:1000 }[meter.attributes.unit_of_measurement] ?? 1) : entry.stats?.today_kwh;
+    };
+    const kwh = known_sum(entries.map(kwhToday));
+    this.count.textContent = !total ? "Čekám na stavy" : activeOnly && !entries.length ? "Vše v klidu" : [
+      "běží " + entries.filter(drawing).length + " z " + total, Number.isFinite(kwh) ? "dnes " + energy(kwh) : "",
+      priced("", known_sum(entries.map((entry) => entry.cost)), known_sum(entries.map((entry) => entry.saved))),
+    ].filter(Boolean).join(" · ");
+    for (const [id, row] of this.tiles) {
       if (!this.entries.has(id)) {
-        tile.item.remove();
+        row.item.remove();
         this.tiles.delete(id);
       }
     }
-    for (const [index, entry] of entries.entries()) {
+    const wanted = [];
+    let group = null;
+    for (const entry of entries) {
       if (!this.tiles.has(entry.id)) this.tiles.set(entry.id, this.makeTile(entry.id));
-      const { item, button, icon, drawn, demand, phase, today, cost, run, reading } = this.tiles.get(entry.id);
-      if (this.list.children[index] !== item) this.list.insertBefore(item, this.list.children[index] ?? null);
-      const [status, motion] = appliancePhase(entry);
-      if (motion) button.dataset.motion = motion;
-      else button.removeAttribute("data-motion");
+      const { item, button, icon, drawn, name, demand, phase, today, cost, run, reading } = this.tiles.get(entry.id);
+      if (!order && groupOf(entry) !== group) {
+        group = groupOf(entry);
+        wanted.push(this.heading(group));
+      }
+      wanted.push(item);
+      const [status] = appliancePhase(entry);
+      name.textContent = entry.name;
       phase.textContent = status === "Měření chybí" ? "---" : status;
       reading.textContent = entry.reading || jobLeft(entry.device?.job);
       const stale = entry.meterStatus === "stale" || entry.meterStatus === "waiting";
       const watts = display(entry.watts, "W");
-      // An assigned energy entity wins over HEM's own estimate from measured power.
-      const meter = states[entry.device?.automation?.energy];
-      const used = meter && !["unavailable", "unknown"].includes(meter.state)
-        ? display(Number(meter.state), meter.attributes.unit_of_measurement)
+      const meter = meterOf(entry);
+      const used = meter ? display(Number(meter.state), meter.attributes.unit_of_measurement)
         : Number.isFinite(entry.stats?.today_kwh) ? energy(entry.stats.today_kwh, entry.stats.estimated) : "—";
-      today.textContent = used;
+      today.textContent = used === "—" && !entry.sensor ? "bez měření" : used;
       cost.textContent = priced("", entry.cost, entry.saved);
       const running = Number.isFinite(entry.stats?.today_s) ? duration(entry.stats.today_s) : "";
-      run.textContent = running;
-      button.toggleAttribute("data-reading", Boolean(reading.textContent));
+      // The time left or the humidity says more than how long it has run today, and both do not fit.
+      run.textContent = !reading.textContent && entry.stats?.today_s > 0 ? "v provozu " + running : "";
       button.title = [entry.name, status, ...(entry.reading ? [entry.reading] : []), (stale ? "Naposledy " : "") + watts,
         ...(used === "—" ? [] : ["dnes " + priced(used, entry.cost, entry.saved)]), ...(running ? ["v provozu " + running] : [])].join(" · ");
       button.setAttribute("aria-label", button.title + " · zobrazit detail");
-      const glow = entry.indicator.glow && status !== "Připraveno";
-      button.toggleAttribute("data-glow", glow);
-      button.toggleAttribute("data-rest", status === "Připraveno" || status === "Vypnuto");
-      button.toggleAttribute("data-fading", glow && !entry.indicator.active);
       button.style.setProperty("--glyph", entry.look[1]);
       button.toggleAttribute("data-alert", Boolean(entry.alert));
       icon.setAttribute("icon", entry.look[0]);
       icon.hidden = Boolean(entry.art);
       showArt(drawn, entry.art);
-      drawn.parentElement.toggleAttribute("data-art", Boolean(entry.art));
       demand.toggleAttribute("data-stale", stale);
-      button.toggleAttribute("data-drawing", !stale && entry.watts > 5);
-      button.style.setProperty("--ring", ringOf(entry.device?.job, !stale && entry.watts > 5));
+      button.toggleAttribute("data-drawing", drawing(entry));
+      button.toggleAttribute("data-rest", !drawing(entry));
+      button.style.setProperty("--ring", ringOf(entry.device?.job, drawing(entry)));
       demand.textContent = (stale && Number.isFinite(entry.watts) ? "~ " : entry.device?.estimated ? "≈ " : "") + watts;
     }
+    wanted.forEach((node, index) => {
+      if (this.list.children[index] !== node) this.list.insertBefore(node, this.list.children[index] ?? null);
+    });
+    while (this.list.children.length > wanted.length) this.list.lastElementChild.remove();
     if (this.dialog.open) this.updateDetailState(this.entries.get(this.openId));
+  }
+
+  heading(group) {
+    this.headings ??= ["Právě běží", "V klidu", "Vypnuto"].map((text) =>
+      Object.assign(document.createElement("li"), { className:"group", textContent:text }));
+    return this.headings[group];
   }
 
   makeTile(id) {
     const item = document.createElement("li");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "tile";
-    button.setAttribute("aria-haspopup", "dialog");
-    const emblem = document.createElement("span");
-    emblem.className = "emblem";
+    const make = (tag, className, ...children) => {
+      const element = Object.assign(document.createElement(tag), { className });
+      element.append(...children);
+      return element;
+    };
     const icon = document.createElement("ha-icon");
     icon.setAttribute("aria-hidden", "true");
-    const drawn = document.createElement("span");
-    drawn.className = "art";
+    const drawn = make("span", "art");
     drawn.hidden = true;
-    const warning = document.createElement("ha-icon");
-    warning.className = "warning";
+    const warning = make("ha-icon", "warning");
     warning.setAttribute("icon", "mdi:alert");
-    emblem.append(icon, drawn, warning);
-    const demand = document.createElement("span");
-    demand.className = "demand";
-    const phase = document.createElement("span");
-    phase.className = "phase";
-    const today = document.createElement("span");
-    today.className = "used";
-    const cost = document.createElement("span");
-    cost.className = "cost";
-    const run = document.createElement("span");
-    run.className = "run";
-    const reading = document.createElement("span");
-    reading.className = "reading";
-    button.append(emblem, phase, demand, today, cost, run, reading);
+    const [name, phase, run, reading, demand, today, cost] = ["name", "phase", "run", "reading", "demand", "used", "cost"]
+      .map((part) => make("span", part));
+    const button = make("button", "appliance", make("span", "emblem", icon, drawn, warning),
+      make("span", "mid", name, make("span", "sub", phase, run, reading)),
+      make("span", "figures", demand, make("span", "money", today, cost)), make("span", "bar"));
+    button.type = "button";
+    button.setAttribute("aria-haspopup", "dialog");
     button.addEventListener("click", () => this.openDetails(this.entries.get(id)));
     item.append(button);
-    return { item, button, icon, drawn, demand, phase, today, cost, run, reading };
+    return { item, button, icon, drawn, name, demand, phase, today, cost, run, reading };
   }
 
   updateDetailState(entry) {
@@ -3053,9 +3004,8 @@ class SmartEnergyAppliances extends HTMLElement {
       icon.hidden = Boolean(entry.art);
       showArt(badge.querySelector(".art"), entry.art);
       badge.toggleAttribute("data-drawing", !last && watts > 5);
-      badge.style.setProperty("--ring", ringOf(entry.device?.job, !last && watts > 5));
     }
-    this.drawJob(entry?.device?.job);
+    this.drawJob(entry);
     this.drawDay(entry);
 
     const device = entry?.device;
@@ -3092,23 +3042,26 @@ class SmartEnergyAppliances extends HTMLElement {
     });
   }
 
-  drawJob(job) {
+  drawJob(entry) {
     const hero = this.dialog.querySelector(".hero");
     const last = this.dialog.querySelector(".last-run");
+    const job = entry?.device?.job;
     const view = job ? jobView(job) : null;
-    hero.hidden = !view;
+    hero.hidden = !entry;
     last.hidden = !view?.last.length;
+    if (!entry) return;
+    const stale = ["stale", "waiting"].includes(entry.meterStatus);
+    const watts = entry.watts;
+    // The time left is what one wants to know of a programme, otherwise what it takes.
+    const [big, unit] = view?.left ?? (Number.isFinite(watts)
+      ? [Math.round(watts).toLocaleString("cs-CZ"), stale ? "W naposledy" : "W právě teď"] : ["—", "bez měření příkonu"]);
+    hero.querySelector("strong").textContent = big;
+    hero.querySelector(".hero-top span").textContent = unit;
+    hero.querySelector(".job-note").textContent = view?.note ?? "";
+    hero.querySelector(".job-bar i").style.width = ringOf(job, !stale && watts > 5) + "%";
     if (!view) return;
-    hero.querySelector(".hero-top").hidden = !view.big;
-    hero.querySelector("strong").textContent = view.big;
-    hero.querySelector(".hero-top span").textContent = view.small;
-    hero.querySelector(".job-note").textContent = view.note;
-    const bar = hero.querySelector(".job-bar");
-    bar.hidden = view.share === null;
-    bar.firstElementChild.style.width = Math.round((view.share ?? 0) * 100) + "%";
     last.querySelector("h4").textContent = view.lastTitle;
-    last.querySelector("div").replaceChildren(...view.last.map((text) =>
-      Object.assign(document.createElement("span"), { textContent:text })));
+    last.querySelector("div").textContent = view.last.join(" · ");
   }
 
   async saveMode(mode) {
