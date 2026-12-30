@@ -510,6 +510,10 @@ class SmartEnergySolar extends HTMLElement {
         box-shadow:inset 0 2px 1px #d8efff55, inset 0 -4px 8px #02070d88, 0 8px 16px #02070dcc; }
       .diagram .chip { box-shadow:inset 0 1px 1px #d8efff44, 0 3px 6px #02070dcc; }
       .node > ha-icon { --mdc-icon-size:21px; }
+      /* The inverter is the heart of the picture: a round sign of its own, as the dials of the others have, so it is not lost among the wires. */
+      .node.inverter > ha-icon { --mdc-icon-size:25px; display:grid; place-items:center; width:38px; height:38px; border-radius:50%; color:var(--tone);
+        border:2px solid var(--tone); background:radial-gradient(circle at 34% 28%,#4f7ea6,#22435f 50%,#0c1b29);
+        box-shadow:0 0 10px -1px var(--tone), 0 3px 6px #02070dcc, inset 0 1px 2px #d8efff88; }
       .ats-switch { position:absolute; left:50%; top:5px; transform:translateX(-50%); width:56px; height:34px; overflow:visible; }
       .ats-text { position:absolute; left:calc(50% + 8px); top:44px; width:calc(50% - 6px); display:grid; gap:1px; text-align:left; }
       .ats-text small { text-align:left; }
