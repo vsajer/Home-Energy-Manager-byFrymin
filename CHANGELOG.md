@@ -1,5 +1,12 @@
 # Změny
 
+## 5.3.0
+
+- **Spotřebiče jako seznam:** každý spotřebič má řádek se stavem, příkonem, kWh a cenou. Bez zvoleného řazení jdou nejdřív ty, co právě běží, pak v klidu a vypnuté.
+- **Nové okno spotřebiče:** velké číslo (kolik zbývá, jinak příkon), dnešní údaje, poslední běh, grafy a ovládání.
+- **Poslední běh:** u každého spotřebiče s měřením; pračka, sušička, myčka a programy ukážou i kolik zbývá.
+- **Vlastní kreslené obrázky** pro všechny typy spotřebičů, pohybují se, jen když spotřebič odebírá.
+
 ## 5.2.2
 
 - **Kotel nad cílem netopí:** když jsou všechny řídicí teploty o 0,3 °C nad cílem, stojí, dokud některá neklesne zpět na cíl, nejméně 30 minut. Když teplota spadne o 0,3 °C pod cíl, nečeká.
