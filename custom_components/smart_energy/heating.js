@@ -2095,7 +2095,7 @@ class SmartEnergyHeatingProgram extends HeatingPart {
     if (this.built) return;
     this.built = true;
     this.innerHTML = `<style>
-        smart-energy-heating-program { display:block; } .heat-plan summary { cursor:pointer; font-weight:650; } .heat-plan .heat-part { border:0; padding:0; background:none; }
+        smart-energy-heating-program { display:block; } .heat-plan summary { cursor:pointer; font-weight:650; } .heat-inner { margin-top:14px; } .heat-inner h3 { margin:0 0 8px; } .heat-inner label.heat-check { margin-top:10px; }
         .heat-aim { display:flex; align-items:center; justify-content:center; gap:18px; margin:14px 0 4px; }
         .heat-aim b { min-width:112px; text-align:center; font-size:34px; font-variant-numeric:tabular-nums; }
         .heat-aim button { width:46px; height:46px; border-radius:50%; font-size:22px; }
@@ -2122,15 +2122,15 @@ class SmartEnergyHeatingProgram extends HeatingPart {
         <div class="heat-aim"></div><p class="heat-aim-note"></p>
         <div class="heat-modes" role="group" aria-label="Režim topení"></div>
         <details class="heat-part heat-plan"><summary>Stupně a časový program</summary>
-        <div class="heat-part"><h3>Stupně</h3><div class="heat-degrees">${[["home", "DOMA bez programu", 5, 28, .5], ["sleep", "Základní teplota", 5, 28, .5], ["away_offset", "PRYČ (posun dolů)", -10, 0, .1],
+        <div class="heat-inner"><h3>Stupně</h3><div class="heat-degrees">${[["home", "DOMA bez programu", 5, 28, .5], ["sleep", "Základní teplota", 5, 28, .5], ["away_offset", "PRYČ (posun dolů)", -10, 0, .1],
           ["window_target", "OKNO", 5, 25, .5]].map(([key, name, min, max, step]) =>
           `<label>${name} (°C)<input type="number" min="${min}" max="${max}" step="${step}" data-preset="${key}"></label>`).join("")}</div></div>
-        <div class="heat-part"><h3>Časový program</h3>
+        <div class="heat-inner"><h3>Časový program</h3>
           <div class="heat-plans"></div>
           <p class="hint heat-week-note"></p>
         <label class="heat-check"><input type="checkbox" data-preset="preheat"> Předstih: teplota je hotová v nastavený čas</label>
         <p class="hint heat-pace"></p></div>
-        <details class="heat-part heat-vacation"><summary>Dovolená <small></small></summary>
+        <details class="heat-inner heat-vacation"><summary>Dovolená <small></small></summary>
           <div class="heat-degrees"><label>Od<input type="date" data-vacation="from"></label><label>Do<input type="date" data-vacation="to"></label>
           <label>Teplota (°C)<input type="number" min="5" max="28" step="0.5" value="16" data-vacation="target"></label></div>
           <div class="buttons"><button type="button" class="action heat-vacation-off">Zrušit dovolenou</button></div></details></details>
