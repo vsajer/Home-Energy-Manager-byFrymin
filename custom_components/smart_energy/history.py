@@ -25,6 +25,8 @@ PROGRAMME_NAMES = (("washer", ("prack", "washer", "washing")), ("tumbler", ("sus
                    ("dishwasher", ("mycka", "dishwash")))
 KEPT_JOBS = 7
 JOB_MIN_SECONDS = 600  # shorter runs are a rinse or a door, not a programme
+# Any other appliance: from what draw it runs, how long a break ends the run and how short a run still counts.
+RUN_ABOVE_W, RUN_PAUSE_S, RUN_MIN_SECONDS = 5, 120, 60
 
 
 def source_category(source_solar, tariff_low, has_tariff):
@@ -40,16 +42,17 @@ def source_category(source_solar, tariff_low, has_tariff):
     return "nt" if tariff_low else "vt"
 
 
-def programme(automation, entity):
-    """(W above which it works, seconds of quiet that end a run) of an appliance with programmes, else None."""
+def run_limits(automation, entity):
+    """(W above which it works, seconds of quiet that end a run, shortest run kept, whether it runs programmes)."""
     kind = automation.get("kind")
     if not kind:
         name = normalize("NFD", f"{automation.get('name', '')} {entity}").encode("ascii", "ignore").decode().lower()
         kind = next((found for found, words in PROGRAMME_NAMES if any(word in name for word in words)), None)
     if kind not in PROGRAMME_PAUSE and not automation.get("cycles"):
-        return None
+        states = [state["above"] for state in automation.get("power_states", [])]
+        return max(1, min(states, default=RUN_ABOVE_W)), RUN_PAUSE_S, RUN_MIN_SECONDS, False
     minutes = max(PROGRAMME_PAUSE.get(kind, 0), automation.get("cycle_pause_min", 5))
-    return automation.get("cycle_w", 10), minutes * 60
+    return automation.get("cycle_w", 10), minutes * 60, JOB_MIN_SECONDS, True
 
 
 def counts_hours(automation):
@@ -189,11 +192,14 @@ class EnergyHistory:
                 row.update(start=None, quiet=None, counted=False)
         return row["count"]
 
-    def job(self, entity, now, watts, above, pause, kwh, kc):
-        """Follow one programme after another: how long this one still takes and what the last one took.
+    def job(self, entity, now, watts, limits, kwh, kc):
+        """Follow one run after another: how long a programme still takes and what the last run took.
+
+        limits: as run_limits gives them.
 
         kwh and kc are the running totals of the appliance, so a run is the difference between its ends.
         """
+        above, pause, shortest, repeats = limits
         row = self.data.setdefault("jobs", {}).setdefault(entity, {"open": None, "done": []})
         stamp = now.timestamp()
         run = row["open"]
@@ -210,7 +216,7 @@ class EnergyHistory:
                 run["quiet"] = run.get("quiet") or stamp
                 if stamp - run["quiet"] >= pause:
                     seconds = run["quiet"] - run["start"]
-                    if seconds >= JOB_MIN_SECONDS:
+                    if seconds >= shortest:
                         row["done"] = (row["done"] + [{
                             "start": round(run["start"]), "end": round(run["quiet"]), "seconds": round(seconds),
                             "kwh": None if kwh is None or run["kwh"] is None else round(max(0, kwh - run["kwh"]), 3),
@@ -218,8 +224,9 @@ class EnergyHistory:
                         }])[-KEPT_JOBS:]
                     run = row["open"] = None
         elapsed = round(stamp - run["start"]) if run else None
-        usual = median(done["seconds"] for done in row["done"]) if row["done"] else None
-        return {"running_s": elapsed, "remaining_s": None if elapsed is None or usual is None else max(0, round(usual - elapsed)),
+        # A time left is promised only where runs repeat, as with programmes.
+        usual = median(done["seconds"] for done in row["done"]) if repeats and row["done"] else None
+        return {"programme": repeats, "running_s": elapsed, "remaining_s": None if elapsed is None or usual is None else max(0, round(usual - elapsed)),
                 "last": row["done"][-1] if row["done"] else None}
 
     def capacity(self):

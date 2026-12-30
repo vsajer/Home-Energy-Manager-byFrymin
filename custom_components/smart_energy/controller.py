@@ -23,7 +23,7 @@ from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, SOURCE_ROLES, notify_target
 from .departure import plan_departure
 from . import water_rules
 from .device_rules import decide
-from .history import CHARGING_MIN_W, source_category, counts_hours, programme
+from .history import CHARGING_MIN_W, source_category, counts_hours, run_limits
 from .entity_roles import quantity_value, vehicle_climate_active
 from .indicator import Indicator
 from .manual import manual_service
@@ -1211,18 +1211,22 @@ class EnergyController:
         return found
 
     def _jobs(self, outlets, plugged):
-        """The programmes of washers and the like: what is left of this one and how the last one went."""
+        """The runs of the appliances with a meter: how the last one went and what is left of a programme."""
         found = {}
         if not self.history:
             return found
         stamp = dt_util.utcnow()
         for item in outlets:
-            limits = programme(item.automation or {}, item.entity)
-            if limits is None or item.entity == self.entities["boiler"]:
+            if not item.power_sensor or item.entity == self.entities["boiler"]:
                 continue
+            # A meter that says nothing new still shows what it last said, a steady load may never report.
+            watts = item.measured_w
+            if watts is None and item.meter_status == "stale":
+                watts = item.last_measured_w
             total = None if self.statistics is None else self.statistics.total_kwh(item.entity)
             found[item.entity] = self.history.job(
-                item.entity, stamp, 0 if plugged[item.entity] is False else item.measured_w, *limits, total,
+                item.entity, stamp, 0 if plugged[item.entity] is False else watts,
+                run_limits(item.automation or {}, item.entity), total,
                 None if self.costs is None else self.costs.device_total(item.entity))
         return found
 

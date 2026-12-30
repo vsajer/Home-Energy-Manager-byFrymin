@@ -2657,13 +2657,14 @@ export function jobLeft(job) {
   return job.remaining_s < 60 ? "≈ končí" : "≈ zbývá " + duration(Math.round(job.remaining_s / 60) * 60);
 }
 
-// What the window of such an appliance says: the run going on and the figures of the last one.
+// What the window of an appliance with a meter says: the run going on and the figures of the last one.
 export function jobView(job, now = new Date()) {
   const running = job.running_s != null;
   const left = jobLeft(job);
   const note = running ? "Běží " + duration(Math.floor(job.running_s / 60) * 60)
-      + (left ? " · " + left.replace("≈ ", job.remaining_s < 60 ? "" : "asi ") : " · kolik zbývá, ukáže po prvním doběhnutém cyklu")
-    : job.last ? "" : "Ukáže se po prvním doběhnutém cyklu.";
+      + (left ? " · " + left.replace("≈ ", job.remaining_s < 60 ? "" : "asi ")
+        : job.programme ? " · kolik zbývá, ukáže po prvním doběhnutém cyklu" : "")
+    : job.last ? "" : "Ukáže se po prvním doběhnutém " + (job.programme ? "cyklu." : "běhu.");
   const last = job.last;
   const time = (at) => new Date(at * 1000).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" });
   const day = (at) => {
@@ -2671,6 +2672,7 @@ export function jobView(job, now = new Date()) {
     return ago === 0 ? "dnes" : ago === 1 ? "včera" : new Date(at * 1000).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric" });
   };
   return {
+    title: job.programme ? "Cyklus" : "Provoz", lastTitle: job.programme ? "Poslední cyklus" : "Poslední běh",
     note, share: running && job.remaining_s != null ? job.running_s / Math.max(1, job.running_s + job.remaining_s) : null,
     tiles: !last ? [] : [["Kdy", time(last.start) + "–" + time(last.end), day(last.end)], ["Trvalo", duration(last.seconds)],
       ...(last.kwh == null ? [] : [["Spotřeba", energy(last.kwh)]]),
@@ -3023,6 +3025,8 @@ class SmartEnergyAppliances extends HTMLElement {
     panel.hidden = !job;
     if (!job) return;
     const view = jobView(job);
+    panel.querySelector("h4").textContent = view.title;
+    panel.querySelector("h5").textContent = view.lastTitle;
     panel.querySelector(".job-note").textContent = view.note;
     const bar = panel.querySelector(".job-bar");
     bar.hidden = view.share === null;

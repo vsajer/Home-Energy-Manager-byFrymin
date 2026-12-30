@@ -2,7 +2,7 @@ import importlib
 import types
 from datetime import datetime, timedelta, timezone
 
-from hem.history import EnergyHistory, counts_hours, programme, source_category
+from hem.history import EnergyHistory, counts_hours, run_limits, source_category
 from test_preheat import House, module  # noqa: F401 - module is a fixture
 
 START = datetime(2026, 5, 1, 12, 0, 0, tzinfo=timezone.utc)
@@ -138,11 +138,14 @@ def test_a_short_spike_is_not_a_cycle():
     assert history.cycle("switch.washer", start + timedelta(seconds=200), 50, 10, 300) == 0
 
 
+WASHER = (10, 600, 600, True)
+
+
 def test_a_programme_is_followed_over_its_pauses_and_the_next_one_gets_a_time_left():
     history = make()
 
     def look(second, watts, kwh=0, kc=0):
-        return history.job("switch.washer", at(second), watts, 10, 600, kwh, kc)
+        return history.job("switch.washer", at(second), watts, WASHER, kwh, kc)
 
     def run(start, seconds, kwh):
         for second in range(start, start + seconds, 60):
@@ -164,27 +167,47 @@ def test_a_programme_is_followed_over_its_pauses_and_the_next_one_gets_a_time_le
 def test_a_short_or_unwatched_run_is_not_a_programme():
     history = make()
     for second in range(0, 300, 60):
-        history.job("switch.washer", at(second), 800, 10, 600, 0, None)
+        history.job("switch.washer", at(second), 800, WASHER, 0, None)
     for second in range(300, 1020, 60):
-        answer = history.job("switch.washer", at(second), 0, 10, 600, 0, None)
+        answer = history.job("switch.washer", at(second), 0, WASHER, 0, None)
     assert answer["last"] is None
-    history.job("switch.washer", at(2000), 800, 10, 600, 0, None)
+    history.job("switch.washer", at(2000), 800, WASHER, 0, None)
     # Home Assistant was away for an hour: what ran meanwhile is not known.
-    assert history.job("switch.washer", at(5600), 800, 10, 600, 0, None)["running_s"] == 0
+    assert history.job("switch.washer", at(5600), 800, WASHER, 0, None)["running_s"] == 0
 
 
-def test_which_appliances_have_programmes():
-    assert programme({"kind": "washer"}, "switch.a") == (10, 600)
-    assert programme({}, "switch.pračka") == (10, 600)
-    assert programme({"name": "Myčka"}, "switch.b") == (10, 900)
-    assert programme({"kind": "other", "cycles": True, "cycle_w": 20, "cycle_pause_min": 3}, "switch.c") == (20, 180)
-    assert programme({"kind": "tv"}, "switch.pracka") is None and programme({}, "switch.lamp") is None
+def test_how_the_runs_of_appliances_are_told_apart():
+    assert run_limits({"kind": "washer"}, "switch.a") == (10, 600, 600, True)
+    assert run_limits({}, "switch.pračka") == (10, 600, 600, True)
+    assert run_limits({"name": "Myčka"}, "switch.b") == (10, 900, 600, True)
+    assert run_limits({"kind": "other", "cycles": True, "cycle_w": 20, "cycle_pause_min": 3}, "switch.c") == (20, 180, 600, True)
+    assert run_limits({"kind": "tv", "power_states": [{"above": 30, "label": "Hraje"}]}, "switch.pracka") == (30, 120, 60, False)
+    assert run_limits({}, "switch.pump") == (5, 120, 60, False)
 
 
-def test_the_controller_follows_the_programme_of_a_washer(module):  # noqa: F811
+def test_a_short_run_of_a_pump_is_kept_without_a_time_left():
+    history = make()
+    pump = run_limits({}, "switch.pump")
+    for second in range(0, 300, 10):
+        history.job("switch.pump", at(second), 400, pump, 0, None)
+    for second in range(300, 480, 10):
+        answer = history.job("switch.pump", at(second), 0, pump, .03, None)
+    assert answer["last"]["seconds"] == 300 and answer["last"]["kwh"] == .03
+    going = history.job("switch.pump", at(600), 400, pump, .03, None)
+    assert going["running_s"] == 0 and going["remaining_s"] is None and not going["programme"]
+
+
+def test_the_controller_follows_the_runs_of_appliances_with_a_meter(module):  # noqa: F811
     house = House(module)
     house.controller.history = importlib.import_module("hem_sim.history").EnergyHistory(None, "x")
-    washer = types.SimpleNamespace(entity="switch.pracka", automation={"kind": "washer"}, measured_w=800)
-    lamp = types.SimpleNamespace(entity="switch.lamp", automation=None, measured_w=60)
-    found = house.controller._jobs([washer, lamp], {"switch.pracka": True, "switch.lamp": True})
-    assert list(found) == ["switch.pracka"] and found["switch.pracka"]["running_s"] == 0
+
+    def plug(entity, sensor, watts, status="fresh", last=None):
+        return types.SimpleNamespace(entity=entity, automation=None, power_sensor=sensor, measured_w=watts,
+                                     meter_status=status, last_measured_w=last)
+
+    items = [plug("switch.pracka", "sensor.a", 800), plug("switch.pump", "sensor.b", None, "stale", 400),
+             plug("switch.lamp", None, 60)]
+    found = house.controller._jobs(items, {item.entity: True for item in items})
+    assert sorted(found) == ["switch.pracka", "switch.pump"]
+    # A meter silent with a steady load still says it runs.
+    assert found["switch.pump"]["running_s"] == 0
