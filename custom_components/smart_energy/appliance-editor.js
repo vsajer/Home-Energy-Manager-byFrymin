@@ -462,7 +462,7 @@ const type = (group, label, match, icon, watts, overload, states, rules) =>
 // The order matters for guessing: the more specific name comes first.
 export const applianceTypes = {
   washer: type("Prádlo a nádobí", "Pračka", /prack|washer|washing/, "washing-machine", 2000, "never",
-    [[5, "Pere"], [300, "Ždímá"], [1200, "Ohřívá vodu"]], manual(finished("Prádlo je vyprané"))),
+    [[5, "Pere"], [300, "Ždímá"], [1200, "Ohřívá vodu"]], manual(finished("Prádlo je vyprané", 10))),
   tumbler: type("Prádlo a nádobí", "Sušička prádla", /susick|tumble|dryer/, "tumble-dryer", 2000, "never",
     [[5, "Dochlazuje"], [200, "Suší"]], manual(finished("Prádlo je usušené"))),
   dishwasher: type("Prádlo a nádobí", "Myčka", /mycka|dishwash/, "dishwasher", 1800, "never",

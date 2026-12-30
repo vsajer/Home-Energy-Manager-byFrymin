@@ -23,7 +23,7 @@ from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, SOURCE_ROLES, notify_target
 from .departure import plan_departure
 from . import water_rules
 from .device_rules import decide
-from .history import CHARGING_MIN_W, source_category, counts_hours
+from .history import CHARGING_MIN_W, source_category, counts_hours, programme
 from .entity_roles import quantity_value, vehicle_climate_active
 from .indicator import Indicator
 from .manual import manual_service
@@ -1208,6 +1208,22 @@ class EnergyController:
                 if event:
                     found.append({"at": event[1].timestamp(), "kind": "appliance_" + event[0],
                                   "entity": item.entity, "name": settings.get("name")})
+        return found
+
+    def _jobs(self, outlets, plugged):
+        """The programmes of washers and the like: what is left of this one and how the last one went."""
+        found = {}
+        if not self.history:
+            return found
+        stamp = dt_util.utcnow()
+        for item in outlets:
+            limits = programme(item.automation or {}, item.entity)
+            if limits is None or item.entity == self.entities["boiler"]:
+                continue
+            total = None if self.statistics is None else self.statistics.total_kwh(item.entity)
+            found[item.entity] = self.history.job(
+                item.entity, stamp, 0 if plugged[item.entity] is False else item.measured_w, *limits, total,
+                None if self.costs is None else self.costs.device_total(item.entity))
         return found
 
     def _ev_battery_w(self):
@@ -2828,6 +2844,7 @@ class EnergyController:
             item.entity, item.measured_w, False if plugged[item.entity] is False else
             item.measured_w >= max(1, item.indicator_w) if item.measured_w is not None else None)
             for item in outlets}
+        jobs = self._jobs(outlets, plugged)
         self._publish("outlets", {
             "state": sum(value is True for value in plugged.values()),
             "control_enabled": control,
@@ -2842,6 +2859,7 @@ class EnergyController:
                 "rule_reason": self._appliance_runs[item.entity].reason if item.entity in self._appliance_runs else "",
                 "runtime_s": runtimes.get(item.entity),
                 "cycles": cycles.get(item.entity),
+                "job": jobs.get(item.entity),
                 "rule_index": self._appliance_runs[item.entity].winner if item.entity in self._appliance_runs else None,
                 "remaining_s": self._appliance_remaining(item.entity, now),
                 "last_measured_w": item.last_measured_w, "power_age_s": round(item.power_age_s) if item.power_age_s is not None else None,

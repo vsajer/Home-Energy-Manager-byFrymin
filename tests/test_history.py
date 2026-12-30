@@ -1,6 +1,9 @@
+import importlib
+import types
 from datetime import datetime, timedelta, timezone
 
-from hem.history import EnergyHistory, counts_hours, source_category
+from hem.history import EnergyHistory, counts_hours, programme, source_category
+from test_preheat import House, module  # noqa: F401 - module is a fixture
 
 START = datetime(2026, 5, 1, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -133,3 +136,55 @@ def test_a_short_spike_is_not_a_cycle():
     history.cycle("switch.washer", start, 50, 10, 300)
     history.cycle("switch.washer", start + timedelta(seconds=10), 0, 10, 300)
     assert history.cycle("switch.washer", start + timedelta(seconds=200), 50, 10, 300) == 0
+
+
+def test_a_programme_is_followed_over_its_pauses_and_the_next_one_gets_a_time_left():
+    history = make()
+
+    def look(second, watts, kwh=0, kc=0):
+        return history.job("switch.washer", at(second), watts, 10, 600, kwh, kc)
+
+    def run(start, seconds, kwh):
+        for second in range(start, start + seconds, 60):
+            # A pause in the middle, shorter than the ten minutes, is part of the programme.
+            look(second, 2 if 1200 <= second - start < 1500 else 800, kwh, kwh * 6)
+        for second in range(start + seconds, start + seconds + 660, 60):
+            answer = look(second, 1, kwh + .9, (kwh + .9) * 6)
+        return answer
+
+    first = run(0, 3600, 1)
+    assert first["running_s"] is None and first["remaining_s"] is None
+    assert first["last"] == {"start": round(at(0).timestamp()), "end": round(at(3600).timestamp()),
+                             "seconds": 3600, "kwh": .9, "kc": 5.4}
+    look(9000, 800, 2, 12)
+    going = look(9600, 800, 2.2, 13)
+    assert going["running_s"] == 600 and going["remaining_s"] == 3000 and going["last"]["seconds"] == 3600
+
+
+def test_a_short_or_unwatched_run_is_not_a_programme():
+    history = make()
+    for second in range(0, 300, 60):
+        history.job("switch.washer", at(second), 800, 10, 600, 0, None)
+    for second in range(300, 1020, 60):
+        answer = history.job("switch.washer", at(second), 0, 10, 600, 0, None)
+    assert answer["last"] is None
+    history.job("switch.washer", at(2000), 800, 10, 600, 0, None)
+    # Home Assistant was away for an hour: what ran meanwhile is not known.
+    assert history.job("switch.washer", at(5600), 800, 10, 600, 0, None)["running_s"] == 0
+
+
+def test_which_appliances_have_programmes():
+    assert programme({"kind": "washer"}, "switch.a") == (10, 600)
+    assert programme({}, "switch.pračka") == (10, 600)
+    assert programme({"name": "Myčka"}, "switch.b") == (10, 900)
+    assert programme({"kind": "other", "cycles": True, "cycle_w": 20, "cycle_pause_min": 3}, "switch.c") == (20, 180)
+    assert programme({"kind": "tv"}, "switch.pracka") is None and programme({}, "switch.lamp") is None
+
+
+def test_the_controller_follows_the_programme_of_a_washer(module):  # noqa: F811
+    house = House(module)
+    house.controller.history = importlib.import_module("hem_sim.history").EnergyHistory(None, "x")
+    washer = types.SimpleNamespace(entity="switch.pracka", automation={"kind": "washer"}, measured_w=800)
+    lamp = types.SimpleNamespace(entity="switch.lamp", automation=None, measured_w=60)
+    found = house.controller._jobs([washer, lamp], {"switch.pracka": True, "switch.lamp": True})
+    assert list(found) == ["switch.pracka"] and found["switch.pracka"]["running_s"] == 0

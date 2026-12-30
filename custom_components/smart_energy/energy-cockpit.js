@@ -2651,6 +2651,33 @@ function drawPower(canvas, points, start, end) {
   ctx.stroke();
 }
 
+// "≈ zbývá 42 min" under a washer at work; nothing until one of its programmes was seen to the end.
+export function jobLeft(job) {
+  if (job?.running_s == null || job.remaining_s == null) return "";
+  return job.remaining_s < 60 ? "≈ končí" : "≈ zbývá " + duration(Math.round(job.remaining_s / 60) * 60);
+}
+
+// What the window of such an appliance says: the run going on and the figures of the last one.
+export function jobView(job, now = new Date()) {
+  const running = job.running_s != null;
+  const left = jobLeft(job);
+  const note = running ? "Běží " + duration(Math.floor(job.running_s / 60) * 60)
+      + (left ? " · " + left.replace("≈ ", job.remaining_s < 60 ? "" : "asi ") : " · kolik zbývá, ukáže po prvním doběhnutém cyklu")
+    : job.last ? "" : "Ukáže se po prvním doběhnutém cyklu.";
+  const last = job.last;
+  const time = (at) => new Date(at * 1000).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" });
+  const day = (at) => {
+    const ago = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at * 1000).setHours(0, 0, 0, 0)) / 86400000);
+    return ago === 0 ? "dnes" : ago === 1 ? "včera" : new Date(at * 1000).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric" });
+  };
+  return {
+    note, share: running && job.remaining_s != null ? job.running_s / Math.max(1, job.running_s + job.remaining_s) : null,
+    tiles: !last ? [] : [["Kdy", time(last.start) + "–" + time(last.end), day(last.end)], ["Trvalo", duration(last.seconds)],
+      ...(last.kwh == null ? [] : [["Spotřeba", energy(last.kwh)]]),
+      ...(last.kc == null ? [] : [["Cena", crowns(last.kc, last.kc < 10 ? 1 : 0)]])],
+  };
+}
+
 class SmartEnergyAppliances extends HTMLElement {
   constructor() {
     super();
@@ -2739,6 +2766,15 @@ class SmartEnergyAppliances extends HTMLElement {
         dialog { width:min(calc(100vw - 28px),620px); max-height:calc(100dvh - 28px); overflow:auto;
           padding:19px; color:#f1f7fd; border:1px solid #395c58; border-radius:18px; box-shadow:0 24px 60px #000c;
           background:radial-gradient(ellipse at 42% 0%,#223d3c,#172c31 45%,#112027); }
+        .job-panel { margin:0 0 14px; }
+        .job-panel h4 { margin:0 0 6px; font-size:13px; }
+        .job-panel h5 { margin:10px 0 6px; font-size:12px; font-weight:400; color:#b8cbdc; }
+        .job-note { margin:0 0 6px; font-size:13px; }
+        .job-note:empty { display:none; }
+        .job-bar { height:8px; border-radius:4px; overflow:hidden; background:#ffffff1f; }
+        .job-bar i { display:block; height:100%; border-radius:4px; background:var(--glyph,#85deff); }
+        .job-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(112px,1fr)); gap:8px; }
+        .job-tiles .day-tile strong { font-size:17px; }
         .rules-panel { margin:0 0 14px; padding:10px 12px; border-radius:14px; border:1px solid #456581; background:#0b1b2b99;
           box-shadow:inset 0 2px 6px #02070d88; }
         .rules-panel h4 { margin:0 0 8px; font-size:13px; }
@@ -2774,6 +2810,13 @@ class SmartEnergyAppliances extends HTMLElement {
       <dialog aria-labelledby="appliance-title">
         <header><h3 id="appliance-title"></h3><button class="close" type="button">Zavřít</button></header>
         <p class="appliance-summary"><strong class="live-power"></strong><span class="live-phase"></span></p>
+        <section class="job-panel" hidden>
+          <h4>Cyklus</h4>
+          <p class="job-note"></p>
+          <div class="job-bar" hidden><i></i></div>
+          <h5 hidden>Poslední cyklus</h5>
+          <div class="job-tiles"></div>
+        </section>
         <div class="day-tiles"></div>
         <section class="mode-panel" aria-label="Řízení zásuvky" hidden>
           <h4>Ovládání</h4>
@@ -2869,7 +2912,7 @@ class SmartEnergyAppliances extends HTMLElement {
       if (motion) button.dataset.motion = motion;
       else button.removeAttribute("data-motion");
       phase.textContent = status === "Měření chybí" ? "---" : status;
-      reading.textContent = entry.reading ?? "";
+      reading.textContent = entry.reading || jobLeft(entry.device?.job);
       const stale = entry.meterStatus === "stale" || entry.meterStatus === "waiting";
       const watts = display(entry.watts, "W");
       // An assigned energy entity wins over HEM's own estimate from measured power.
@@ -2939,6 +2982,7 @@ class SmartEnergyAppliances extends HTMLElement {
     power.textContent = powerLabel;
     power.title = last && Number.isFinite(entry?.age) ? "Stáří měření " + duration(entry.age) : "";
     this.dialog.querySelector(".live-phase").textContent = phase;
+    this.drawJob(entry?.device?.job);
     this.drawDay(entry);
 
     const device = entry?.device;
@@ -2972,6 +3016,25 @@ class SmartEnergyAppliances extends HTMLElement {
       button.disabled = locked || this.savingMode === true;
       button.setAttribute("aria-pressed", String(canChange && !locked && button.dataset.mode === current));
     });
+  }
+
+  drawJob(job) {
+    const panel = this.dialog.querySelector(".job-panel");
+    panel.hidden = !job;
+    if (!job) return;
+    const view = jobView(job);
+    panel.querySelector(".job-note").textContent = view.note;
+    const bar = panel.querySelector(".job-bar");
+    bar.hidden = view.share === null;
+    bar.firstElementChild.style.width = Math.round((view.share ?? 0) * 100) + "%";
+    panel.querySelector("h5").hidden = !view.tiles.length;
+    panel.querySelector(".job-tiles").replaceChildren(...view.tiles.map(([label, value, sub]) => {
+      const tile = Object.assign(document.createElement("div"), { className:"day-tile" });
+      tile.append(Object.assign(document.createElement("span"), { className:"lbl", textContent:label }),
+        Object.assign(document.createElement("strong"), { textContent:value }),
+        Object.assign(document.createElement("div"), { className:"sub", textContent:sub ?? "" }));
+      return tile;
+    }));
   }
 
   async saveMode(mode) {

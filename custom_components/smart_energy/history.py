@@ -1,6 +1,7 @@
 """Long-term charging and heating energy by source, and the real capacity of the car battery."""
 
 from statistics import median
+from unicodedata import normalize
 
 from homeassistant.helpers.storage import Store
 
@@ -18,6 +19,12 @@ MIN_CAPACITY_DELTA = 20
 MIN_AWAY_DELTA = 5
 KEPT_ESTIMATES = 20
 KEPT_MONTHS = 24
+# Appliances that run a programme: minutes of quiet that still belong to it, a washer soaks and a dishwasher dries.
+PROGRAMME_PAUSE = {"washer": 10, "tumbler": 5, "dishwasher": 15}
+PROGRAMME_NAMES = (("washer", ("prack", "washer", "washing")), ("tumbler", ("susick", "dryer")),
+                   ("dishwasher", ("mycka", "dishwash")))
+KEPT_JOBS = 7
+JOB_MIN_SECONDS = 600  # shorter runs are a rinse or a door, not a programme
 
 
 def source_category(source_solar, tariff_low, has_tariff):
@@ -31,6 +38,18 @@ def source_category(source_solar, tariff_low, has_tariff):
     if tariff_low is None:
         return None
     return "nt" if tariff_low else "vt"
+
+
+def programme(automation, entity):
+    """(W above which it works, seconds of quiet that end a run) of an appliance with programmes, else None."""
+    kind = automation.get("kind")
+    if not kind:
+        name = normalize("NFD", f"{automation.get('name', '')} {entity}").encode("ascii", "ignore").decode().lower()
+        kind = next((found for found, words in PROGRAMME_NAMES if any(word in name for word in words)), None)
+    if kind not in PROGRAMME_PAUSE and not automation.get("cycles"):
+        return None
+    minutes = max(PROGRAMME_PAUSE.get(kind, 0), automation.get("cycle_pause_min", 5))
+    return automation.get("cycle_w", 10), minutes * 60
 
 
 def counts_hours(automation):
@@ -169,6 +188,39 @@ class EnergyHistory:
             if not row["counted"] or stamp - row["quiet"] >= pause:
                 row.update(start=None, quiet=None, counted=False)
         return row["count"]
+
+    def job(self, entity, now, watts, above, pause, kwh, kc):
+        """Follow one programme after another: how long this one still takes and what the last one took.
+
+        kwh and kc are the running totals of the appliance, so a run is the difference between its ends.
+        """
+        row = self.data.setdefault("jobs", {}).setdefault(entity, {"open": None, "done": []})
+        stamp = now.timestamp()
+        run = row["open"]
+        # A run nobody watched, for instance over a restart of Home Assistant, is not measured.
+        if run and stamp - run["seen"] > pause:
+            run = row["open"] = None
+        if watts is not None:
+            if watts > above:
+                if run is None:
+                    run = row["open"] = {"start": stamp, "kwh": kwh, "kc": kc}
+                run.update(quiet=None, seen=stamp)
+            elif run:
+                run["seen"] = stamp
+                run["quiet"] = run.get("quiet") or stamp
+                if stamp - run["quiet"] >= pause:
+                    seconds = run["quiet"] - run["start"]
+                    if seconds >= JOB_MIN_SECONDS:
+                        row["done"] = (row["done"] + [{
+                            "start": round(run["start"]), "end": round(run["quiet"]), "seconds": round(seconds),
+                            "kwh": None if kwh is None or run["kwh"] is None else round(max(0, kwh - run["kwh"]), 3),
+                            "kc": None if kc is None or run["kc"] is None else round(max(0, kc - run["kc"]), 1),
+                        }])[-KEPT_JOBS:]
+                    run = row["open"] = None
+        elapsed = round(stamp - run["start"]) if run else None
+        usual = median(done["seconds"] for done in row["done"]) if row["done"] else None
+        return {"running_s": elapsed, "remaining_s": None if elapsed is None or usual is None else max(0, round(usual - elapsed)),
+                "last": row["done"][-1] if row["done"] else None}
 
     def capacity(self):
         return round(median(self.data["estimates"]), 1) if self.data["estimates"] else None
