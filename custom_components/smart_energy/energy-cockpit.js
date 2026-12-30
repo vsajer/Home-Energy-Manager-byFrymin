@@ -1,6 +1,6 @@
-import { ART, artStyles, showArt } from "./appliance-art.js?v=5.3.0";
-import { applianceTypes, describeRule, guessType } from "./appliance-editor.js?v=5.3.0";
-import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts, homeFacts } from "./heating.js?v=5.3.0";
+import { ART, artStyles, showArt } from "./appliance-art.js?v=5.3.1";
+import { applianceTypes, describeRule, guessType } from "./appliance-editor.js?v=5.3.1";
+import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts, homeFacts } from "./heating.js?v=5.3.1";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -1447,7 +1447,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=5.3.0" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=5.3.1" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -2115,7 +2115,7 @@ function sparePanel(hass) {
   if (spare) return spare.ready;
   const made = spare = {};
   made.ready = (async () => {
-    await import("./energy-panel.js?v=5.3.0");
+    await import("./energy-panel.js?v=5.3.1");
     const panel = document.createElement("smart-energy-panel");
     panel.route = { path: "/" };
     panel.narrow = window.matchMedia("(max-width: 870px)").matches;
@@ -2188,11 +2188,12 @@ class SmartEnergyCard extends HTMLElement {
     this.view.toggleAttribute("hide-stats", config.stats === false);
     this.view.toggleAttribute("hide-tiles", config.tiles === false);
     this.view.toggleAttribute("hide-header", config.header === false);
-    this.view.style.setProperty("--tile-min", Math.max(260, Number(config.tile_width) || 300) + "px");
+    this.view.style.setProperty("--tile-min", Math.max(300, Number(config.tile_width) || 300) + "px");
     this.view.filter = { entities: config.entities ?? [], hide: config.hide ?? [], activeOnly: config.active_only === true, sort: config.sort };
     const columns = Math.round(Number(config.columns) || 0);
-    if (columns > 0) this.view.style.setProperty("--tile-columns", "repeat(" + columns + ",minmax(0,1fr))");
-    else this.view.style.removeProperty("--tile-columns");
+    // A row needs its width, so the chosen number of columns is the most there will be.
+    if (columns > 0) this.view.style.setProperty("--columns", columns);
+    else this.view.style.removeProperty("--columns");
     this.update();
   }
 
@@ -2324,9 +2325,9 @@ const editorFields = {
     { value: "default", label: "Jako v HEM" }, { value: "name", label: "Podle názvu" },
     { value: "power", label: "Podle příkonu" }, { value: "active", label: "Nejdřív běžící" },
     { value: "chosen", label: "V pořadí výběru" }] } } },
-  columns: { label: "Sloupců vedle sebe (0 = podle šířky)", initial: 0,
+  columns: { label: "Nejvíc sloupců vedle sebe (0 = podle šířky)", initial: 0,
     selector: { number: { min: 0, max: 8, step: 1, mode: "slider" } } },
-  tile_width: { label: "Nejmenší šířka řádku (když sloupce nejsou dané)", selector: { number: { min: 260, max: 600, step: 10, mode: "slider", unit_of_measurement: "px" } }, initial: 300 },
+  tile_width: { label: "Nejmenší šířka řádku (když sloupce nejsou dané)", selector: { number: { min: 300, max: 600, step: 10, mode: "slider", unit_of_measurement: "px" } }, initial: 300 },
 };
 const cardFields = {
   "smart-energy-solar-card": ["title"],
@@ -2692,7 +2693,8 @@ class SmartEnergyAppliances extends HTMLElement {
         .card > header { padding-bottom:8px; border-bottom:1px solid #ffffff2b; }
         h2 { font-size:16px; margin:0; }
         .count, .note { color:#93a8bf; font-size:12px; }
-        ul { display:grid; grid-template-columns:var(--tile-columns,repeat(auto-fill,minmax(min(100%,var(--tile-min,300px)),1fr)));
+        ul { display:grid; grid-template-columns:repeat(auto-fill,minmax(max(min(100%,var(--tile-min,300px)),
+          calc((100% - (var(--columns,99) - 1) * 16px) / var(--columns,99))),1fr));
           align-content:start; column-gap:16px; list-style:none; margin:0; padding:0; }
         li { min-width:0; }
         li.group { grid-column:1 / -1; padding:10px 0 2px; font-size:10px; letter-spacing:.09em; text-transform:uppercase; color:#93a8bf; }

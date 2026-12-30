@@ -500,6 +500,8 @@ export const applianceTypes = {
     [[10, "Fouká"], [100, "Odvlhčuje"]], [solar(500, [{ kind: "soc", op: "ge", value: 60 }], { until: "minutes", until_value: 60 })]),
   humidifier: type("Topení a klima", "Zvlhčovač", /zvlhc|humidif/, "air-humidifier", 50, "normal",
     [[10, "Zvlhčuje"]], manual()),
+  extractor: type("Topení a klima", "Odsavač, koupelnový ventilátor", /odsavac|koupel.*ventil|ventil.*koupel/, "fan-chevron-up", 40, "normal",
+    [[5, "Odsává"]], manual()),
   fan: type("Topení a klima", "Ventilátor", /ventil|\bfan\b/, "fan", 60, "normal", [[5, "Fouká"]], manual()),
   recuperation: type("Topení a klima", "Rekuperace", /rekuper/, "hvac", 100, "never",
     [[5, "Větrá dům"]], monitor(stopped("Rekuperace se zastavila"))),

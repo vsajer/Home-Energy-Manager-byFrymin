@@ -1,5 +1,11 @@
 # Změny
 
+## 5.3.1
+
+- **Řádky spotřebičů se nepřekrývají:** zvolený počet sloupců je nejvyšší, karta jich udělá jen tolik, kolik se vejde.
+- **Odsavač, koupelnový ventilátor:** nový typ spotřebiče s vlastním obrázkem.
+- **Odvlhčovač:** nový obrázek s nádržkou a kapkami.
+
 ## 5.3.0
 
 - **Spotřebiče jako seznam:** každý spotřebič má řádek se stavem, příkonem, kWh a cenou. Bez zvoleného řazení jdou nejdřív ty, co právě běží, pak v klidu a vypnuté.
