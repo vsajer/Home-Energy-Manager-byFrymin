@@ -1,4 +1,5 @@
-import { describeRule } from "./appliance-editor.js?v=5.2.2";
+import { ART, artStyles, showArt } from "./appliance-art.js?v=5.2.2";
+import { describeRule, guessType } from "./appliance-editor.js?v=5.2.2";
 import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts, homeFacts } from "./heating.js?v=5.2.2";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
@@ -2453,6 +2454,21 @@ const outletModes = {
   "Jen ochrana EPS": ["Jen ochrana měniče", "Zásuvku zapínáš sám. Při přetížení nebo poruše ji HEM může odstavit, pokud dům napájí měnič."],
 };
 
+// Drawings for names the types do not cover, told apart by the icon HEM would otherwise show.
+const ART_OF_ICON = { "mdi:washing-machine":"washer", "mdi:air-humidifier":"dehumidifier", "mdi:kettle":"kettle", "mdi:dishwasher":"dishwasher",
+  "mdi:tumble-dryer":"tumbler", "mdi:fridge-outline":"fridge", "mdi:stove":"oven", "mdi:satellite-variant":"satellite", "mdi:toaster":"toaster",
+  "mdi:pump":"pump" };
+
+// Which of HEM's drawings stands for an appliance; null where someone chose another icon, which then stays.
+export function applianceArt(config, name, attributes) {
+  if (config.icon) return null;
+  if (config.kind !== "other" && Object.hasOwn(ART, config.kind)) return config.kind;
+  const guessed = guessType(name);
+  if (guessed !== "other") return guessed;
+  const [icon] = applianceLook(name, attributes);
+  return ART_OF_ICON[icon] ?? (icon === "mdi:power-socket-eu" ? "other" : null);
+}
+
 export function applianceProgram(config, states, watts) {
   if (!config.program) {
     const phase = Number.isFinite(watts) && [...(config.power_states ?? [])]
@@ -2740,6 +2756,12 @@ class SmartEnergyAppliances extends HTMLElement {
         .tile[data-rest] .demand, .tile[data-rest] .used, .tile[data-rest] .cost, .tile[data-rest] .run { color:#8d96a2; }
         .tile[data-rest] .emblem { color:#8d96a2; }
         .emblem::after { content:""; position:absolute; pointer-events:none; opacity:0; }
+        ${artStyles}
+        .emblem { --art-size:32px; }
+        :host([slot]) .emblem { --art-size:28px; }
+        /* The drawing moves by itself, the rings around a plain icon are not needed then. */
+        .tile .emblem[data-art]::after { content:none; }
+        .tile[data-rest] .art { --glyph:#8d96a2; --art-ink:#aab4c0; }
         .emblem .warning { display:none; position:absolute; top:-7px; right:-7px; --mdc-icon-size:18px; color:#ffb020; }
         .tile[data-alert] .emblem .warning { display:block; }
         .tile[data-alert] .phase { color:#ffb020; }
@@ -2852,13 +2874,13 @@ class SmartEnergyAppliances extends HTMLElement {
     this.outletAutomationPaused = ev?.interventions_active === false || ev?.modes?.control_outlets === false;
     const entries = [];
     if (ev?.indicator && ev.devices?.has_wallbox !== false) entries.push({
-      id: "ev", name: "Wallbox", look: ["mdi:ev-station", "#91e9a1"],
+      id: "ev", name: "Wallbox", look: ["mdi:ev-station", "#91e9a1"], art: "wallbox",
       indicator: ev.indicator, watts: ev.ev_w ?? ev.ev_w_last, stats: ev.statistics, sensor: ev.power_sensor ?? powerEntities.ev,
       meterStatus: ev.ev_w == null && Number.isFinite(ev.ev_w_last) ? "stale" : undefined,
     });
     const showBoiler = ev?.devices?.has_boiler !== false;
     if (showBoiler && boiler?.indicator && boiler.heating != null) entries.push({
-      id: "boiler", name: "Bojler", look: ["mdi:water-boiler", "#ffbd83"],
+      id: "boiler", name: "Bojler", look: ["mdi:water-boiler", "#ffbd83"], art: "heater",
       indicator: boiler.indicator, watts: boiler.boiler_w, stats: boiler.statistics, sensor: boiler.power_sensor ?? powerEntities.boiler,
       cost: boiler.cost_today, saved: boiler.saved_today,
     });
@@ -2869,9 +2891,11 @@ class SmartEnergyAppliances extends HTMLElement {
       const name = config.name || attributes.friendly_name || device.entity;
       const look = applianceLook(name, attributes);
       if (config.icon) look[0] = config.icon;
+      const art = applianceArt(config, name, attributes);
+      if (art) look[1] = ART[art][0];
       if (config.icon_color) look[1] = config.icon_color;
       entries.push({
-        id: device.entity, name, device, look, program: applianceProgram(config, states, device.on ? device.measured_w : null),
+        id: device.entity, name, device, look, art, program: applianceProgram(config, states, device.on ? device.measured_w : null),
         indicator: device.indicator ?? { active: Boolean(device.on), glow: Boolean(device.on) },
         watts: device.measured_w ?? device.last_measured_w, stats: device.statistics, sensor: device.power_sensor,
         meterStatus: device.meter_status, age: device.power_age_s, reading: thermostatReading(config, states),
@@ -2908,7 +2932,7 @@ class SmartEnergyAppliances extends HTMLElement {
     }
     for (const [index, entry] of entries.entries()) {
       if (!this.tiles.has(entry.id)) this.tiles.set(entry.id, this.makeTile(entry.id));
-      const { item, button, icon, demand, phase, today, cost, run, reading } = this.tiles.get(entry.id);
+      const { item, button, icon, drawn, demand, phase, today, cost, run, reading } = this.tiles.get(entry.id);
       if (this.list.children[index] !== item) this.list.insertBefore(item, this.list.children[index] ?? null);
       const [status, motion] = appliancePhase(entry);
       if (motion) button.dataset.motion = motion;
@@ -2936,6 +2960,9 @@ class SmartEnergyAppliances extends HTMLElement {
       button.style.setProperty("--glyph", entry.look[1]);
       button.toggleAttribute("data-alert", Boolean(entry.alert));
       icon.setAttribute("icon", entry.look[0]);
+      icon.hidden = Boolean(entry.art);
+      showArt(drawn, entry.art);
+      drawn.parentElement.toggleAttribute("data-art", Boolean(entry.art));
       demand.toggleAttribute("data-stale", stale);
       button.toggleAttribute("data-drawing", !stale && entry.watts > 5);
       demand.textContent = (stale && Number.isFinite(entry.watts) ? "~ " : entry.device?.estimated ? "≈ " : "") + watts;
@@ -2953,10 +2980,13 @@ class SmartEnergyAppliances extends HTMLElement {
     emblem.className = "emblem";
     const icon = document.createElement("ha-icon");
     icon.setAttribute("aria-hidden", "true");
+    const drawn = document.createElement("span");
+    drawn.className = "art";
+    drawn.hidden = true;
     const warning = document.createElement("ha-icon");
     warning.className = "warning";
     warning.setAttribute("icon", "mdi:alert");
-    emblem.append(icon, warning);
+    emblem.append(icon, drawn, warning);
     const demand = document.createElement("span");
     demand.className = "demand";
     const phase = document.createElement("span");
@@ -2972,7 +3002,7 @@ class SmartEnergyAppliances extends HTMLElement {
     button.append(emblem, phase, demand, today, cost, run, reading);
     button.addEventListener("click", () => this.openDetails(this.entries.get(id)));
     item.append(button);
-    return { item, button, icon, demand, phase, today, cost, run, reading };
+    return { item, button, icon, drawn, demand, phase, today, cost, run, reading };
   }
 
   updateDetailState(entry) {

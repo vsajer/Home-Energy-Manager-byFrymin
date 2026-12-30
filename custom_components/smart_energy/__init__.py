@@ -30,6 +30,7 @@ APPLIANCE_EDITOR_ASSET = "/smart_energy_assets/appliance-editor.js"
 VEHICLE_ASSET = "/smart_energy_assets/vehicle-silver.webp"
 PRICES_ASSET = "/smart_energy_assets/prices.js"
 HEATING_ASSET = "/smart_energy_assets/heating.js"
+ART_ASSET = "/smart_energy_assets/appliance-art.js"
 
 
 async def async_migrate_entry(hass, entry):
@@ -82,6 +83,7 @@ async def async_setup(hass, config):
         StaticPathConfig(APPLIANCE_EDITOR_ASSET, str(Path(__file__).with_name("appliance-editor.js")), False),
         StaticPathConfig(PRICES_ASSET, str(Path(__file__).with_name("prices.js")), False),
         StaticPathConfig(HEATING_ASSET, str(Path(__file__).with_name("heating.js")), False),
+        StaticPathConfig(ART_ASSET, str(Path(__file__).with_name("appliance-art.js")), False),
         StaticPathConfig(VEHICLE_ASSET, str(Path(__file__).with_name("vehicle-silver.webp")), True),
     ])
     async_register_commands(hass)

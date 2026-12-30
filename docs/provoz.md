@@ -14,6 +14,7 @@
   - Události: kdy domácí baterie dojde nebo bude plná (z průměru posledních 10 minut a zadané kapacity), začátek nabíjení baterie ze sítě podle pravidel, začátek a konec nízkého tarifu, nabíjení auta, ohřev bojleru, spotřebiče spouštěné podle hodin a východ slunce s předpovědí na zítra.
   - Časy se znakem ≈ jsou odhady. Pravidla závislé na čidlech (okno, teplota, přebytek) se předem odhadnout nedají, a proto v řádku nejsou.
 - Kliknutím na **spotřebič** se nad grafem ukážou dlaždice s malou křivkou: **Dnes** (kWh a doba provozu), **Příkon** (poslední hodina a dnešní maximum), **Sepnutí dnes** a **7 dní**. Spotřebiči bez měření příkonu zůstanou jen ty, pro které HEM má údaje.
+- Každý typ spotřebiče má vlastní kresbu HEM. Hýbe se, jen když spotřebič odebírá přes 5 W; v **úsporném zobrazení** stojí. Vlastní ikona zadaná u spotřebiče má přednost.
 - **Poslední běh** má v okně každý spotřebič s měřením příkonu: kdy běžel, jak dlouho, kWh a Kč. Běh kratší než minutu se nepočítá a přestávka do 2 minut ho nepřeruší.
 - **Pračka, sušička, myčka** (a spotřebiče se zapnutým **Počítat cykly**): místo toho se ukazuje cyklus, jak dlouho běží a kolik asi zbývá (odhad z posledních až 7 cyklů), i na dlaždici. Pauzy v programu cyklus nepřeruší (pračka do 10 minut, sušička 5, myčka 15) a běh kratší než 10 minut se nepočítá.
 - **Nastavení → Ceny**: elektřina a plyn mají každý svůj rámeček. Ceník se zadává jako na faktuře (bez DPH, Kč/MWh a Kč/měsíc) a má datum platnosti; změnu cen přidej jako **Nový ceník**.

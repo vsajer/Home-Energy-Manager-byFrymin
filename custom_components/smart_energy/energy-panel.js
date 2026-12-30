@@ -1,7 +1,8 @@
 import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=5.2.2";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { applianceAlert, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=5.2.2";
+import { ART, artStyles, showArt } from "./appliance-art.js?v=5.2.2";
+import { applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=5.2.2";
 import "./prices.js?v=5.2.2";
 import { entityMatches, heatsTank } from "./heating.js?v=5.2.2";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
@@ -93,6 +94,9 @@ const layout = `
     .appliance-side { display:grid; justify-items:center; gap:3px; min-width:56px; }
     .appliance-phase { font-size:11px; color:var(--secondary-text-color); }
     .appliance-phase:empty { display:none; }
+    ${artStyles}
+    .appliance-emblem { --art-size:36px; --art-ink:var(--primary-text-color); --art-shade:var(--card-background-color,#0b1726); }
+    .appliance-emblem ha-icon[hidden] { display:none; }
     .appliance-emblem[data-drawing] ha-icon { animation:drawing 1.2s ease-in-out infinite; }
     @keyframes drawing { 50% { opacity:.25; } }
     @media (prefers-reduced-motion:reduce) { .appliance-emblem[data-drawing] ha-icon { animation:none; } }
@@ -3602,6 +3606,7 @@ class SmartEnergyPanel extends HTMLElement {
       return {
         ...item, rules, name: config.name || this.outletLabel(item.entity), room: config.room ?? "",
         look: applianceLook(config.name || this.outletLabel(item.entity), state?.attributes ?? {}), customIcon: config.icon, iconColor: config.icon_color,
+        art: applianceArt(config, config.name || this.outletLabel(item.entity), state?.attributes ?? {}),
         alert, detail: [alert && "⚠ " + alert, status, extra || config.room, item.always_on ? "Mimo řízení" : control]
           .filter(Boolean).join(" · "),
         phase: alert || thermostatReading(config, states) || phase, drawing: item.meter_status === "fresh" && item.measured_w > 5, override: mode === "monitor" ? "auto" : config.override ?? "auto", locked: mode === "monitor", switchable: !item.always_on && !item.linked_boiler,
@@ -3628,7 +3633,7 @@ class SmartEnergyPanel extends HTMLElement {
         row = document.createElement("article");
         row.className = "appliance-card";
         row.dataset.outlet = item.entity;
-        row.innerHTML = '<button type="button" class="appliance-summary" aria-expanded="false"><span class="appliance-side"><span class="appliance-emblem"><ha-icon></ha-icon><ha-icon class="appliance-warning" icon="mdi:alert"></ha-icon></span><span class="appliance-phase"></span></span><span><span class="appliance-name"></span><span class="appliance-state"></span></span><span class="appliance-meter"><strong class="appliance-power"></strong><span class="appliance-today"></span></span></button><div class="appliance-switch" role="group"></div><div class="appliance-inline"></div><div class="appliance-preview" role="tooltip"></div>';
+        row.innerHTML = '<button type="button" class="appliance-summary" aria-expanded="false"><span class="appliance-side"><span class="appliance-emblem"><ha-icon></ha-icon><span class="art" hidden></span><ha-icon class="appliance-warning" icon="mdi:alert"></ha-icon></span><span class="appliance-phase"></span></span><span><span class="appliance-name"></span><span class="appliance-state"></span></span><span class="appliance-meter"><strong class="appliance-power"></strong><span class="appliance-today"></span></span></button><div class="appliance-switch" role="group"></div><div class="appliance-inline"></div><div class="appliance-preview" role="tooltip"></div>';
         for (const [value, label] of [["on", "ON"], ["auto", "RULES"], ["off", "OFF"]]) {
           const choice = Object.assign(document.createElement("button"), { type: "button", textContent: label });
           choice.dataset.value = value;
@@ -3653,10 +3658,12 @@ class SmartEnergyPanel extends HTMLElement {
         choice.disabled = item.locked;
         choice.setAttribute("aria-pressed", String(!item.locked && choice.dataset.value === item.override));
       }
-      row.querySelector(".appliance-emblem").style.setProperty("--glyph", item.iconColor || item.look[1]);
+      row.querySelector(".appliance-emblem").style.setProperty("--glyph", item.iconColor || (item.art ? ART[item.art][0] : item.look[1]));
       row.querySelector(".appliance-emblem").toggleAttribute("data-drawing", item.drawing);
       row.toggleAttribute("data-alert", Boolean(item.alert));
       row.querySelector("ha-icon").setAttribute("icon", item.customIcon || item.look[0]);
+      row.querySelector("ha-icon").hidden = Boolean(item.art);
+      showArt(row.querySelector(".art"), item.art);
       for (const [part, value] of [["power", item.power], ["state", item.detail], ["name", item.name], ["today", [item.today, item.cost].filter(Boolean).join(" · ")], ["phase", item.phase]]) {
         const target = row.querySelector(".appliance-" + part);
         if (target.textContent !== value) target.textContent = value;
