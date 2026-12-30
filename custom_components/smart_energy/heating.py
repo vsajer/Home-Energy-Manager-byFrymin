@@ -15,7 +15,7 @@ EMITTERS = ("radiator", "floor", "both")
 SWITCHES = {"enabled": False, "coil": False,
             "notify_fault": True, "notify_offline": True, "notify_pressure": True, "notify_task": True}
 # At home, outside the times of the program and away.
-PRESETS = ("home", "sleep", "away")
+PRESETS = ("home", "sleep")
 # °C added to the wanted temperature at home while the weather is like this: more means more heat.
 SKIES = {"sunny": -.2, "partly": -.1, "cloudy": 0, "fog": .1, "rain": .2, "snow": .3, "wind": .3, "clear_night": .1}
 CONDITIONS = {"sunny": "sunny", "partlycloudy": "partly", "cloudy": "cloudy", "fog": "fog", "rainy": "rain", "pouring": "rain", "hail": "rain",
@@ -65,6 +65,15 @@ FIELDS = {
     "water_starts": (("sensor",), "", ("dhw_starts", "dhw1_starts", "wwstarts")),
     "water_runtime": (("sensor",), "min", ("dhw_workm", "dhw1_workm", "wwworkm")),
     "exhaust": (("sensor",), "°C", ("exhausttemp",)),
+    # Settings of the boiler itself, offered to be changed by hand.
+    "burner_max": (("number",), "%", ("burnmaxpower",)),
+    "burner_min": (("number",), "%", ("burnminpower",)),
+    "burner_pause": (("number",), "min", ("burnminperiod",)),
+    "hysteresis_on": (("number",), "°C", ("boilhyston",)),
+    "hysteresis_off": (("number",), "°C", ("boilhystoff",)),
+    "pump_max": (("number",), "%", ("pumpmodmax",)),
+    "pump_min": (("number",), "%", ("pumpmodmin",)),
+    "pump_after": (("number",), "min", ("pumpdelay",)),
     "starts": (("sensor",), "", ("burnstarts",)),
     "runtime": (("sensor",), "min", ("burnworkmin",)),
     "service_code": (("sensor",), "text", ("servicecode",)),
@@ -186,7 +195,7 @@ def clean_tank(raw):
 
 # How the heads on the radiators of a room are moved: on and off, in pulses, or as a valve that gets a setpoint.
 ZONE_OUTPUTS = {"": (), "switch": ("switch", "input_boolean"), "pwm": ("switch", "input_boolean"), "valve": ("climate",)}
-ZONE = {"temperature": ("sensor", "climate"), "humidity": ("sensor",), "window": ("binary_sensor",)}
+ZONE = {"temperature": ("sensor", "climate"), "humidity": ("sensor",), "window": ("binary_sensor",), "motion": ("binary_sensor",)}
 
 
 def clean_zones(raw):
@@ -221,6 +230,7 @@ def clean_zones(raw):
         taken.update(zone["heads"])
         zone["target"] = _number(item.get("target", 21), 5, 28, "teplota TH zóny")
         zone["period"] = _number(item.get("period", 20), 10, 60, "délka cyklu PWM")
+        zone["motion_delay"] = _number(item.get("motion_delay", 30), 1, 240, "prodleva pohybu")
         zone["program"] = {"rows": clean_program(item.get("program"))["rows"]}
         result.append({**zone, **{key: _entity(item[key], domains) if item.get(key) else "" for key, domains in ZONE.items()}})
     return result
@@ -272,8 +282,17 @@ def clean_control(raw, emitter):
     # Too warm water would harm a floor, so its limits are lower.
     result["design"] = min(_number(raw.get("design", 35 if floor else 50), 25, 80, "teplota vody při mrazu"), 45 if floor else 80)
     result["max_flow"] = min(_number(raw.get("max_flow", 40 if floor else 60), 25, 80, "nejvyšší teplota vody"), 50 if floor else 80)
-    for key, default in zip(PRESETS, (21, 19, 16)):
+    for key, default in zip(PRESETS, (21, 19)):
         result[key] = _number(raw.get(key, default), 5, 28, "teplota režimu")
+    # Being away is a step down from being at home, never up. Until 5.3.1 it was a temperature of its own.
+    before = raw.get("away")
+    step = max(-10, min(0, before - result["home"])) if isinstance(before, (int, float)) else -5
+    result["away_offset"] = _number(raw.get("away_offset", step), -10, 0, "posun v režimu PRYČ")
+    result["window_target"] = _number(raw.get("window_target", 16), 5, 25, "teplota při otevřeném okně")
+    result["vacation"] = clean_vacation(raw.get("vacation"))
+    result["preheat"] = raw.get("preheat", True)
+    if type(result["preheat"]) is not bool:
+        raise ValueError("Neplatná volba předstihu.")
     table = _dict(raw.get("sky") or {}, "počasí")
     result["sky"] = {key: _number(table.get(key, default), -2, 2, "koeficient počasí") for key, default in SKIES.items()}
     # What obeys the thermostat: the water of the boiler, or only the switched output anything in Home Assistant can follow.
@@ -286,6 +305,30 @@ def clean_control(raw, emitter):
     if result["enabled"] and not (measured and (result["outside"] or result["weather"])):
         raise ValueError("Nejdřív vyber počasí nebo teplotu venku a aspoň u jedné TH zóny teploměr a TH řídí kotel.")
     return result
+
+
+def clean_vacation(raw):
+    """Days away from home with a temperature of their own; empty dates mean none. Raises ValueError."""
+    raw = _dict(raw or {}, "dovolená")
+    result = {key: _day(raw[key], "dovolená") if raw.get(key) else "" for key in ("from", "to")}
+    if bool(result["from"]) != bool(result["to"]) or result["from"] > result["to"]:
+        raise ValueError("Dovolená potřebuje datum od i do, ve správném pořadí.")
+    return {**result, "target": _number(raw.get("target", 16), 5, 28, "teplota o dovolené")}
+
+
+def holiday(control, now):
+    """(target, start, end) of the vacation running now, or None."""
+    found = control.get("vacation") or {}
+    if not found.get("from") or not found["from"] <= now.date().isoformat() <= found["to"]:
+        return None
+    start = datetime.combine(date.fromisoformat(found["from"]), time(), now.tzinfo)
+    end = datetime.combine(date.fromisoformat(found["to"]), time(), now.tzinfo) + timedelta(days=1)
+    return found["target"], start, end
+
+
+def lowered(target, control):
+    """The target while nobody is there."""
+    return round(max(5, target + control["away_offset"]), 1)
 
 
 def clean_thermostat(raw):
@@ -320,16 +363,79 @@ def program_at(program, base, now):
 
 
 def wanted(stored, control, now):
-    """What the thermostat aims at now: {target, following, until, next}. A change by hand lasts until the program moves on."""
-    program = control["program"]
+    """What the thermostat aims at now: {target, following, until, next}. A change by hand lasts until the program moves on.
+
+    hold is being away: the target of the moment at home, a step down.
+    """
+    program, away = control["program"], holiday(control, now)
+    if stored["hold"]:
+        if away:
+            return {"target": away[0], "following": False, "until": away[2].isoformat(), "next": None}
+        home = (program_at(program, control["sleep"], now)[0] if program["enabled"] and program["rows"] else control["home"])
+        return {"target": lowered(home, control), "following": False, "until": None, "next": None}
+    if away:
+        following = stored["at"] <= away[1].timestamp()
+        return {"target": away[0] if following else stored["target"], "following": following,
+                "until": away[2].isoformat(), "next": None, "vacation": True}
     if not program["enabled"] or not program["rows"]:
         return {"target": stored["target"], "following": False, "until": None, "next": None}
     target, since, until, after = program_at(program, control["sleep"], now)
-    if stored["hold"]:
-        return {"target": stored["target"], "following": False, "until": None, "next": None}
     following = stored["at"] <= (since.timestamp() if since else 0)
     return {"target": target if following else stored["target"], "following": following,
             "until": until.isoformat() if until else None, "next": after}
+
+
+LEAD_HOURS = 6
+# °C per hour before the house has shown its own pace.
+WARMING = {"radiator": .7, "both": .5, "floor": .3}
+COOLING = .3
+
+
+def early_start(aim, now, warming, cooling):
+    """Before a change of the program: {target, goal, at} to steer by, so the house is there about on time; else None.
+
+    The target moves bit by bit and reaches the new one two thirds of the way, the rest is for the house to follow.
+    """
+    if not aim.get("following") or aim.get("vacation") or aim.get("next") is None or not aim.get("until"):
+        return None
+    step = aim["next"] - aim["target"]
+    if not step:
+        return None
+    lead = min(LEAD_HOURS, abs(step) / (warming if step > 0 else cooling)) * 3600
+    left = datetime.fromisoformat(aim["until"]).timestamp() - now.timestamp()
+    if not 0 < left < lead:
+        return None
+    return {"target": round(aim["target"] + step * min(1, (1 - left / lead) * 1.5), 1), "goal": aim["next"], "at": aim["until"]}
+
+
+class Pace:
+    """How fast the house warms up and cools down, in °C per hour, measured on the house itself."""
+
+    LIMITS = {"up": (.1, 3), "down": (.05, 2)}
+
+    def __init__(self, data=None):
+        self.rates = {way: data[way] for way in self.LIMITS if isinstance((data or {}).get(way), (int, float))}
+        self.start = None
+
+    def look(self, now, temperature, way):
+        """way: "up" while it is heated towards a target above, "down" while nothing heats, else None."""
+        if self.start:
+            was, began, before = self.start
+            if way == was and temperature is not None and now - began < 2 * 3600:
+                return
+            self.start = None
+            hours = (now - began) / 3600
+            change = 0 if temperature is None else (temperature - before if was == "up" else before - temperature)
+            # A shorter stretch or a smaller change says more about the sensor than about the house.
+            if hours >= 1 and change >= .3:
+                low, high = self.LIMITS[was]
+                rate = min(high, max(low, change / hours))
+                self.rates[was] = round(.7 * self.rates[was] + .3 * rate if was in self.rates else rate, 3)
+        if way and temperature is not None:
+            self.start = way, now, temperature
+
+    def of(self, emitter):
+        return self.rates.get("up", WARMING[emitter]), self.rates.get("down", COOLING)
 
 
 def clean(raw):

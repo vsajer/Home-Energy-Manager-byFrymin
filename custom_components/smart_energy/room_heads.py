@@ -10,7 +10,7 @@ import logging
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
-from .heating import wanted
+from .heating import holiday, lowered, wanted
 from .heating_control import FROST, Pulse, STEP_LIMIT
 
 _LOGGER = logging.getLogger(__name__)
@@ -113,20 +113,26 @@ class RoomHeads:
         # A temperature changed in the settings later than by hand is the newer wish.
         turned = "target" in hand and hand.get("base") == zone["target"]
         stored = {"target": hand["target"] if turned else zone["target"], "at": hand["at"] if turned else 0, "hold": False}
-        rows = zone["program"]["rows"]
+        rows, control, now = zone["program"]["rows"], self.thermostat.control, dt_util.now()
         # Outside its times a room keeps its basic temperature.
-        found = wanted(stored, {"program": {"enabled": bool(rows), "rows": rows}, "sleep": zone["target"]}, dt_util.now())
-        control, house = self.thermostat.control, self.thermostat.stored
-        if control["enabled"] and house["hold"] and house["target"] == control["away"]:
-            found = {**found, "target": min(found["target"], control["away"])}
-        return found
+        found = wanted(stored, {"program": {"enabled": bool(rows), "rows": rows}, "sleep": zone["target"]}, now)
+        vacation = holiday(control, now) if control["enabled"] else None
+        if vacation:
+            return {**found, "target": min(found["target"], vacation[0]), "vacation": True, "away": False}
+        # A step down while everybody is away, or while nothing moves in the room and nobody has turned it by hand.
+        hand_turned = not found["following"] and found["target"] != zone["target"]
+        away = self.house_away() or not hand_turned and self.thermostat.absent(zone)
+        return {**found, "target": lowered(found["target"], control) if away else found["target"], "away": away}
+
+    def house_away(self):
+        return self.thermostat.control["enabled"] and self.thermostat.stored["hold"]
 
     def mode(self, zone):
         """off, home for the program or the basic temperature, away, or hand for a temperature turned by hand."""
         if not self.turned_on(zone):
             return "off"
-        aim, control, house = self.aim(zone), self.thermostat.control, self.thermostat.stored
-        if control["enabled"] and house["hold"] and house["target"] == control["away"]:
+        aim = self.aim(zone)
+        if aim["away"]:
             return "away"
         return "home" if aim["following"] or not zone["program"]["rows"] and aim["target"] == zone["target"] else "hand"
 
@@ -146,9 +152,16 @@ class RoomHeads:
         now, result = dt_util.utcnow().timestamp(), {}
         for zone in self.zones():
             temperature = self.thermostat.held(zone["temperature"], now)
-            if zone["drives"] and self.turned_on(zone) and temperature is not None and not self.closed(zone):
-                result["room:" + zone["id"]] = (temperature, self.aim(zone)["target"], zone["name"])
+            if zone["drives"] and self.turned_on(zone) and temperature is not None:
+                result["room:" + zone["id"]] = (temperature, self.target(zone), zone["name"])
         return result
+
+    def target(self, zone):
+        """What the room is heated to now: an open window brings it down to the temperature for it."""
+        aim = self.aim(zone)
+        early = None if aim["away"] else self.thermostat.ahead(aim)
+        target = early["target"] if early else aim["target"]
+        return min(target, self.thermostat.control["window_target"]) if self.closed(zone) else target
 
     # Regulation
 
@@ -183,17 +196,17 @@ class RoomHeads:
     def _room(self, zone, now, runs):
         head = self.rooms.setdefault(zone["id"], Head())
         aim, on = self.aim(zone), self.turned_on(zone)
-        target, output = aim["target"], zone["output"]
+        target, output = self.target(zone), zone["output"]
         temperature = self.thermostat.held(zone["temperature"], now)
         frozen = temperature is not None and temperature < FROST
         opened = self.closed(zone)
-        closed = (opened or not on) and not frozen
+        closed = not on and not frozen
         error = None if temperature is None else (FROST + 1 if frozen and not on else target) - temperature
         name = zone["name"] or zone["temperature"]
         if temperature is None:
             self.warnings.append(f"{name}: chybí teplota TH zóny, hlavice jedou nouzově")
-        shown = {**aim, "mode": self.mode(zone), "output": output, "on": on, "runs": runs, "temperature": temperature, "window": opened}
-        head.learn(now, error or 0, output, not runs or closed or error is None)
+        shown = {**aim, "target": target, "mode": self.mode(zone), "output": output, "on": on, "runs": runs, "temperature": temperature, "window": opened}
+        head.learn(now, error or 0, output, not runs or closed or opened or error is None)
         calls = []
         if error is not None and not closed:
             # What the order is made of: degrees of the setpoint, or per cent of the heat.
@@ -208,7 +221,7 @@ class RoomHeads:
                     continue
                 values.append(self._sent.get(entity, {}).get("value"))
                 if runs:
-                    calls += self._valve(entity, state, head, error, target, closed, now, name)
+                    calls += self._valve(entity, state, head, error, target, closed, opened and not frozen, now, name)
                     values[-1] = self._sent[entity]["value"]
             shown["setpoints"] = [value for value in values if value is not None]
         else:
@@ -220,7 +233,7 @@ class RoomHeads:
             shown.update(active=wants, share=round(share * 100))
             for entity in zone["heads"]:
                 calls += self._switch(entity, wants, now, name)
-        shown["text"] = ("Vypnuto, hlídá se jen mráz." if not on else "Otevřené okno, hlavice jsou zavřené." if closed
+        shown["text"] = ("Vypnuto, hlídá se jen mráz." if not on else "Otevřené okno, drží se jen teplota pro větrání." if opened
                          else "Kotel netopí, hlavice čekají." if not runs else "Chybí teplota TH zóny." if error is None
                          else "Přitápí." if error > .2 else "Je teplo, nepřitápí." if error < -.2 else "Drží teplotu.")
         self.published[zone["id"]] = shown
@@ -230,18 +243,19 @@ class RoomHeads:
         state = self.hass.states.get(entity)
         return state and state.attributes.get("friendly_name") or entity
 
-    def _valve(self, entity, state, head, error, target, closed, now, name):
+    def _valve(self, entity, state, head, error, target, closed, aired, now, name):
         attributes = state.attributes
         low, high = max(CLOSED, attributes.get("min_temp") or CLOSED), attributes.get("max_temp") or 30
-        value = low if closed else head.setpoint(error, target, attributes.get("current_temperature"), low, high,
-                                                 max(.5, attributes.get("target_temp_step") or .5))
+        step = max(.5, attributes.get("target_temp_step") or .5)
+        # With the window open the valve is told the temperature for it as it is, so it does not chase the cold draught.
+        value = low if closed else head.setpoint(None if aired else error, target, attributes.get("current_temperature"), low, high, step)
         calls = []
         # A valve that follows its own week program would undo every setpoint.
         if state.state != "heat" and "heat" in (attributes.get("hvac_modes") or ()):
             calls.append((entity, "climate", "set_hvac_mode", {"hvac_mode": "heat"}))
         if "manual" in (attributes.get("preset_modes") or ()) and attributes.get("preset_mode") != "manual":
             calls.append((entity, "climate", "set_preset_mode", {"preset_mode": "manual"}))
-        sent, goal = self._sent.get(entity), (target, closed)
+        sent, goal = self._sent.get(entity), (target, closed, aired)
         since = None if sent is None else now - sent["at"]
         shows = attributes.get("temperature")
         foreign = sent is not None and since >= SWITCH_REPEAT and shows is not None and abs(shows - sent["value"]) >= 1

@@ -71,11 +71,11 @@ def test_a_valve_goes_to_manual_and_its_setpoint_follows_its_own_thermometer(fla
     assert flat.calls[-1][2] < 26 and flat.shown["text"].startswith("Je teplo")
 
 
-def test_an_open_window_closes_the_valve_at_once_and_frost_opens_it(flat):
+def test_an_open_window_brings_the_valve_down_and_frost_opens_it(flat):
     flat.start(VALVE)
     flat.house.set("binary_sensor.mum_window", "on")
     flat.house.run(120)
-    assert flat.calls[-1] == ("climate.kitchen", "set_temperature", 5)
+    assert flat.calls[-1] == ("climate.kitchen", "set_temperature", 16)
     flat.room(5, 60)
     assert flat.calls[-1][2] > 20
 
@@ -172,7 +172,7 @@ def test_the_room_has_its_own_target_for_the_boiler(flat):
 
 def test_the_program_a_change_by_hand_and_a_newer_setting(flat):
     everyday = {"days": list(range(7)), "from": "05:00", "to": "06:30", "target": 22}
-    flat.start({**VALVE, "program": {"rows": [everyday]}})
+    flat.start({**VALVE, "program": {"rows": [everyday]}}, preheat=False)
     heads = flat.house.monitor.thermostat.heads
     assert flat.shown["target"] == 22
     heads.set("m", target=25)
@@ -194,7 +194,7 @@ def test_the_program_a_change_by_hand_and_a_newer_setting(flat):
 
 def test_home_gives_the_word_back_to_the_program(flat):
     everyday = {"days": list(range(7)), "from": "05:00", "to": "20:00", "target": 22}
-    flat.start({**VALVE, "program": {"rows": [everyday]}})
+    flat.start({**VALVE, "program": {"rows": [everyday]}}, preheat=False)
     heads = flat.house.monitor.thermostat.heads
 
     def after(**change):
@@ -213,10 +213,22 @@ def test_home_gives_the_word_back_to_the_program(flat):
 
 
 def test_the_house_away_lowers_the_rooms(flat):
-    flat.start(VALVE, away=16)
-    flat.house.monitor.thermostat.entry.options["heating_thermostat"] = {"target": 16, "hold": True}
+    flat.start(VALVE, away_offset=-.3)
+    flat.house.monitor.thermostat.entry.options["heating_thermostat"] = {"target": 20, "hold": True}
     flat.house.run()
-    assert flat.shown["target"] == 16 and flat.shown["mode"] == "away"
+    assert flat.shown["target"] == 22.7 and flat.shown["mode"] == "away"
+
+
+def test_a_room_with_nobody_moving_is_lowered(flat):
+    flat.start({**VALVE, "motion": "binary_sensor.kitchen_motion", "motion_delay": 10}, away_offset=-.5)
+    flat.house.set("binary_sensor.kitchen_motion", "off")
+    flat.house.run(300)
+    assert flat.shown["target"] == 23 and flat.shown["mode"] == "home"
+    flat.house.run(600)
+    assert flat.shown["target"] == 22.5 and flat.shown["mode"] == "away"
+    flat.house.set("binary_sensor.kitchen_motion", "on")
+    flat.house.run()
+    assert flat.shown["target"] == 23 and flat.shown["mode"] == "home"
 
 
 def test_settings():

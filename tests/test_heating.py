@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from hem.heating import (HeatingCounters, clean, clean_program, clean_thermostat, error_code, find_entities, gas_billing, gas_factor, gas_monthly, gas_price, heat_price,
+from hem.heating import (HeatingCounters, Pace, early_start, clean, clean_program, clean_thermostat, error_code, find_entities, gas_billing, gas_factor, gas_monthly, gas_price, heat_price,
                          imported, main_source_wins, mode, next_due, reading, service_plan, wanted,
                          water_cold)
 
@@ -242,7 +242,13 @@ def test_a_change_by_hand_lasts_until_the_program_moves_on():
     assert wanted(stored, control, NOW)["target"] == 23
     later = NOW + timedelta(hours=3)
     assert wanted(stored, control, later)["target"] == 16 and wanted(stored, control, later)["following"]
-    assert wanted({**stored, "hold": True}, control, later)["target"] == 23
+    # Being away is a step down from what the program says, and a holiday has a temperature of its own.
+    control.update(away_offset=-.3, home=21)
+    assert wanted({**stored, "hold": True}, control, later)["target"] == 15.7
+    control["vacation"] = {"from": NOW.date().isoformat(), "to": NOW.date().isoformat(), "target": 12}
+    held = wanted({**stored, "at": 0}, control, later)
+    assert (held["target"], held["next"]) == (12, None)
+    del control["vacation"]
     control["program"]["enabled"] = False
     assert wanted(stored, control, later)["target"] == 23
 
@@ -285,3 +291,27 @@ def test_the_maintenance_planned_in_the_boiler():
     assert service_plan("vyp", czech, "01.09.2027", 6000) is None and service_plan("manuální", czech, "01.09.2027", 6000) is None
     assert service_plan("datum", czech, "01.01.2000", None) is None and service_plan("datum", czech, "nic", None) is None
     assert service_plan(None, [], None, None) is None
+
+
+def test_the_house_is_steered_ahead_of_the_program_so_it_is_there_on_time():
+    aim = {"target": 18, "following": True, "until": (NOW + timedelta(hours=4)).isoformat(), "next": 20}
+    assert early_start(aim, NOW, .7, .3) is None  # 2 °C at 0.7 an hour need not yet three hours
+    late = early_start(aim, NOW + timedelta(hours=2), .7, .3)
+    assert 18 < late["target"] < 20 and late["goal"] == 20
+    assert early_start(aim, NOW + timedelta(hours=3, minutes=30), .7, .3)["target"] == 20
+    down = early_start({**aim, "target": 21}, NOW + timedelta(hours=1), .7, .3)
+    assert 20 <= down["target"] < 21
+    for off in ({"following": False}, {"vacation": True}, {"next": None}, {"next": 18}):
+        assert early_start({**aim, **off}, NOW + timedelta(hours=3), .7, .3) is None
+
+
+def test_the_pace_of_the_house_is_measured():
+    pace = Pace()
+    assert pace.of("floor") == (.3, .3)
+    pace.look(0, 18, "up")
+    pace.look(3600, 18.8, "up")
+    pace.look(7200, 19.6, None)
+    assert pace.of("radiator") == (.8, .3)
+    pace.look(8000, 19.6, "down")
+    pace.look(9000, 19.0, None)  # too short to say anything
+    assert Pace(pace.rates).of("radiator") == (.8, .3)

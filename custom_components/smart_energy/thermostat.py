@@ -13,7 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .heating import CONDITIONS, clean_thermostat, reading, wanted
+from .heating import CONDITIONS, Pace, clean_thermostat, early_start, holiday, lowered, reading, wanted
 from .heating_control import Pulse, Regulation, ahead, share
 from .room_heads import RoomHeads
 
@@ -36,6 +36,7 @@ class HeatingThermostat:
         self.monitor = monitor
         self.regulation = Regulation()
         self.pulse = Pulse()
+        self.pace = Pace()
         self.heads = RoomHeads(hass, entry, self)
         self._forecast, self._forecast_at, self._forecast_asked = [], None, None
         self.published = {"enabled": False}
@@ -53,8 +54,9 @@ class HeatingThermostat:
         self._demand = False
         self._closed = False
 
-    def load(self, data, heads=None):
+    def load(self, data, heads=None, pace=None):
         self.regulation = Regulation(data)
+        self.pace = Pace(pace)
         self.heads.load(heads)
 
     async def async_set_room(self, key, **changes):
@@ -86,19 +88,21 @@ class HeatingThermostat:
 
     def mode(self):
         """off, home, away, or hand for a temperature turned until the program moves on. At home the program decides when there is one."""
-        aim, control = self.aim(), self.control
-        if not self.stored["on"]:
+        aim, stored = self.aim(), self.stored
+        if not stored["on"]:
             return "off"
-        if aim["following"] or not self.programmed and aim["target"] == control["home"]:
-            return "home"
-        return "away" if aim["target"] == control["away"] else "hand"
+        if stored["hold"]:
+            return "away"
+        return "home" if aim["following"] or not self.programmed and aim["target"] == self.control["home"] else "hand"
 
     async def async_set_mode(self, mode):
         """home or away. Whoever leaves does not want the program to heat the empty house."""
-        if mode == "home" and self.programmed:
+        if mode == "away":
+            await self.async_set(target=lowered(self.control["home"], self.control), on=True, hold=True)
+        elif self.programmed or holiday(self.control, dt_util.now()):
             await self.async_set(on=True, program=True)
         else:
-            await self.async_set(target=self.control[mode], on=True, hold=mode == "away")
+            await self.async_set(target=self.control["home"], on=True)
 
     def sat_entry(self):
         """Smart Autotune Thermostat, unless the user has disabled it. Two regulators would fight over the boiler."""
@@ -258,6 +262,17 @@ class HeatingThermostat:
         return {"open": [name for name in names.values() if name],
                 "blocking": list(dict.fromkeys(names[zone["window"]] for zone in zones if zone["window_boiler"] and names.get(zone["window"])))}
 
+    def ahead(self, aim):
+        if not self.control["preheat"]:
+            return None
+        return early_start(aim, dt_util.now(), *self.pace.of(self.monitor.settings["emitter"]))
+
+    def absent(self, zone):
+        """Whether nothing has moved in the room for the set time. A silent sensor means somebody may be there."""
+        state = self.hass.states.get(zone["motion"]) if zone.get("motion") else None
+        return state is not None and state.state == "off" and (
+            dt_util.utcnow() - state.last_changed).total_seconds() >= zone["motion_delay"] * 60
+
     def aired(self, entity):
         return self._open(entity) is not None
 
@@ -276,6 +291,7 @@ class HeatingThermostat:
                 "temperature": self._temperature(zone["temperature"])[0] if zone["temperature"] else None,
                 "humidity": reading(state.state, state.attributes.get("unit_of_measurement"), "%") if state is not None else None,
                 "window": window(zone["window"]),
+                **({"motion": "away" if self.absent(zone) else "here"} if zone["motion"] else {}),
                 **({"heating": self.heads.published[zone["id"]]} if zone["id"] in self.heads.published else {})})
         windows = [found for found in map(window, dict.fromkeys(zone["window"] for zone in control["zones"])) if found]
         if windows:
@@ -347,7 +363,7 @@ class HeatingThermostat:
         stored, aim = self.stored, self.aim()
         alone = control["output"] == "pwm"
         shown = {"enabled": True, "entity": CLIMATE, "output": control["output"], **NO_PULSE, "on": stored["on"], "target": aim["target"],
-                 "program": {**aim, "enabled": self.programmed}, "presets": {key: control[key] for key in ("home", "away")}, "mode": self.mode(),
+                 "program": {**aim, "enabled": self.programmed}, "windows": (self.windows() or {}).get("open", []), "presets": {"home": control["home"], "away": control["away_offset"]}, "mode": self.mode(),
                  "max_flow": control["max_flow"], "design": control["design"]}
         room = self._home(now)
         outside = self._outside(now)
@@ -382,7 +398,14 @@ class HeatingThermostat:
             return
         # Added to the target, not to the reading: the frost guard needs the real temperature.
         main = control["room"] or "home"
-        rooms = {main: (room, aim["target"] + (sky["add"] if sky else 0))}
+        # Empty rooms of the common average pull it down by their share; a temperature turned by hand stays as it is.
+        shared = self.zones("sensor")
+        empty = sum(map(self.absent, shared)) / len(shared) if shared and shown["mode"] == "home" else 0
+        shown["motion"] = round(control["away_offset"] * empty, 2)
+        # Ahead of a change of the program the house is steered towards it, so it is there about on time.
+        early = self.ahead(aim) if shown["mode"] == "home" else None
+        shown["ahead"] = early and {"target": early["goal"], "at": early["at"]}
+        rooms = {main: (room, (early["target"] if early else aim["target"]) + shown["motion"] + (sky["add"] if sky else 0))}
         names = {}
         for zone in self.zones("climate"):
             entity = zone["temperature"]
@@ -394,12 +417,15 @@ class HeatingThermostat:
             names[key] = name
             rooms[key] = (temperature, target)
         window = self._window()
+        # An open window does not stop the heating for good: the house is kept at the temperature for it.
+        if window:
+            rooms = {key: (temperature, min(target, control["window_target"])) for key, (temperature, target) in rooms.items()}
         water = found == "water" and not alone
         sun = self.hass.states.get("sun.sun")
         settings = self.monitor.settings
         answer = self.regulation.step(
             now, control, settings["source"], settings["emitter"], rooms, MILD if outside is None else weather["outside"] if weather else outside,
-            None if alone else values["supply"], None if alone else values["burner"], water, allowed=stored["on"] and window is None,
+            None if alone else values["supply"], None if alone else values["burner"], water, allowed=stored["on"],
             day=dt_util.now().date().isoformat(), dark=sun is not None and sun.state == "below_horizon")
         self._trouble("too_hot", answer["state"] == "too_hot", "Voda v topení je teplejší, než smí být. HEM topení na 10 minut zastavil.")
         if alone:
@@ -408,6 +434,10 @@ class HeatingThermostat:
             self._check(values, answer, now, water)
             self._ask(answer["setpoint"], now)
         lead_target = rooms[answer["lead"]][1]
+        heating = answer["state"] == "heating"
+        self.pace.look(now, room, None if window or water or not stored["on"] else
+                       "up" if heating and room is not None and room < rooms[main][1] - .5 else None if heating else "down")
+        shown["pace"] = dict(zip(("up", "down"), self.pace.of(settings["emitter"])))
         heat = share(answer["request"], lead_target, control["max_flow"], settings["emitter"]) if answer["state"] != "too_hot" else 0
         pwm = self.pulse.update(now, heat, control["period"] * 60)
         demand = answer["state"] in ("heating", "frost")
@@ -417,14 +447,14 @@ class HeatingThermostat:
                 "value": round(answer["request"]) if demand else 0})
         lead = self.hass.states.get(answer["lead"])
         self.published = {
-            **shown, "state": answer["state"], "text": self._text(answer, window, stored["on"]), "cycling": answer["cycling"], "window": window,
+            **shown, "state": answer["state"], "text": self._text(answer, window, stored["on"], control["window_target"]), "cycling": answer["cycling"], "window": window,
             "setpoint": self._sent, "pwm": pwm, "demand": round(heat * 100), "duty": None if answer["duty"] is None else round(answer["duty"] * 100),
             "lead": None if len(rooms) == 1 else "průměr doma" if answer["lead"] == main and self.zones("sensor")
                 else names.get(answer["lead"]) or (lead.attributes.get("friendly_name") if lead else None) or None,
             **{key: None if answer[key] is None else round(answer[key], 1) for key in ("request", "curve", "error", "p", "i", "d")}}
 
     @staticmethod
-    def _text(answer, window, on):
+    def _text(answer, window, on, aired):
         if answer["state"] == "frost":
             return "Chrání dům před mrazem."
         if answer["state"] == "too_hot":
@@ -432,7 +462,8 @@ class HeatingThermostat:
         if not on:
             return "Topení je vypnuté, hlídá se jen mráz."
         if window:
-            return f"Otevřené okno: {window}."
+            degrees = f"{aired:g}".replace(".", ",")
+            return f"Otevřené okno: {window}. Dům se drží jen na {degrees} °C."
         if answer["state"] == "idle":
             return "Doma je tepleji než cíl, kotel stojí, dokud teplota neklesne." if answer["warm"] else "Teplo teď není potřeba."
         if answer["cycling"] and not answer["setpoint"]:
