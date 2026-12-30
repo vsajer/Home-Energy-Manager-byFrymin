@@ -1,5 +1,17 @@
 # Změny
 
+## 5.4.0
+
+- **Režimy topení:** DOMA, PRYČ, OKNO a OFF. Při více otevřených oknech se ukáže OKNA a jejich počet.
+- **PRYČ je posun dolů od DOMA** (např. −0,3 °C), nikdy nahoru. Dřívější teplota PRYČ se převede na stejný rozdíl.
+- **Pohyb v zóně:** čidlo pohybu a prodleva v minutách; zóna bez pohybu je v režimu PRYČ a svým dílem sníží i cíl kotle.
+- **Otevřené okno:** netopí se naplno, drží se nastavená teplota pro okno (výchozí 16 °C).
+- **Dovolená:** datum od–do a teplota.
+- **Předstih:** teplota se mění dřív, aby byla v čas z programu hotová; rychlost domu si HEM měří sám.
+- **Ovládání kotle:** výkon hořáku, hystereze, čerpadlo a povolení topení, pokud je EMS-ESP nabízí.
+- **Přehled kotle** je menší, údaje jsou pod ikonami.
+- **Graf** výkonu hořáku a teploty ÚT je v jednom.
+
 ## 5.3.1
 
 - **Řádky spotřebičů se nepřekrývají:** zvolený počet sloupců je nejvyšší, karta jich udělá jen tolik, kolik se vejde.
