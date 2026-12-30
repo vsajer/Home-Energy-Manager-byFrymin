@@ -2462,10 +2462,10 @@ const ART_OF_ICON = { "mdi:washing-machine":"washer", "mdi:air-humidifier":"dehu
 // Which of HEM's drawings stands for an appliance; null where someone chose an icon of their own, which then stays.
 export function applianceArt(config, name, attributes) {
   const kind = config.kind !== "other" && Object.hasOwn(ART, config.kind) ? config.kind : null;
-  // The editor stores the icon of the chosen type, so such an icon stands for the drawing of that type.
+  // The editor stores an icon by the type or by the name, so such an icon stands for a drawing.
   if (config.icon && config.icon !== "mdi:power-socket-eu") {
-    if (applianceTypes[kind]?.icon === config.icon) return kind;
-    return Object.keys(applianceTypes).find((key) => applianceTypes[key].icon === config.icon) ?? ART_OF_ICON[config.icon] ?? null;
+    if (kind && (applianceTypes[kind]?.icon === config.icon || ART_OF_ICON[config.icon] === kind)) return kind;
+    return ART_OF_ICON[config.icon] ?? Object.keys(applianceTypes).find((key) => applianceTypes[key].icon === config.icon) ?? null;
   }
   if (kind) return kind;
   const guessed = guessType(name);
