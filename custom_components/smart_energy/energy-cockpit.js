@@ -1,6 +1,6 @@
-import { ART, artStyles, showArt } from "./appliance-art.js?v=6.8.0";
-import { applianceTypes, describeRule, guessType } from "./appliance-editor.js?v=6.8.0";
-import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts, homeFacts } from "./heating.js?v=6.8.0";
+import { ART, artStyles, showArt } from "./appliance-art.js?v=6.8.1";
+import { applianceTypes, describeRule, guessType } from "./appliance-editor.js?v=6.8.1";
+import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts, homeFacts } from "./heating.js?v=6.8.1";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -116,7 +116,10 @@ export const skyStyles = calm || sky === "off" ? "" : `<style>
 export const zonesFrame = `.overview-zones { box-sizing:border-box; padding:12px 14px; border:1px solid #395c58; border-radius:16px; border-top-right-radius:0; color:#eaf5ff;
   background:radial-gradient(ellipse at 42% 0%,#223d3c,#172c31 48%,#13242b); box-shadow:inset 0 1px 0 #b5d7ff32, 0 8px 18px #07131d60; }
   .overview-zones h3 { margin:0; font-size:15px; }
-  .overview-zones .zone-cards { align-content:start; padding:9px; border:1px solid #456581; border-radius:14px; }`;
+  .overview-zones .zone-cards { align-content:start; padding:9px; border:1px solid #456581; border-radius:14px; }
+  /* A tile taller than its content keeps the name up, the advice down and the figures in between. */
+  .overview-zones button.zone-tile { grid-template-rows:24px minmax(36px,1fr) 20px; }
+  .overview-zones button.zone-tile > span:nth-child(2) { align-self:center; }`;
 
 // The card of the zones on the overview is not a .card of its own, so the weather is given to it by name.
 export const zonesSky = skyStyles.replaceAll(".card", ".overview-zones");
@@ -1470,7 +1473,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=6.8.0" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=6.8.1" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -2145,7 +2148,7 @@ function sparePanel(hass) {
   if (spare) return spare.ready;
   const made = spare = {};
   made.ready = (async () => {
-    await import("./energy-panel.js?v=6.8.0");
+    await import("./energy-panel.js?v=6.8.1");
     const panel = document.createElement("smart-energy-panel");
     panel.route = { path: "/" };
     panel.narrow = window.matchMedia("(max-width: 870px)").matches;
@@ -2455,7 +2458,7 @@ class SmartEnergyZonesCard extends SmartEnergyCard {
   constructor() {
     super();
     const look = document.createElement("template"), frame = document.createElement("section");
-    look.innerHTML = deviceStyles + `<style>${zonesFrame} .overview-zones { position:relative; z-index:0; padding:6px; } .overview-zones .zone-cards { padding:6px; }</style>` + zonesSky;
+    look.innerHTML = deviceStyles + `<style>${zonesFrame} .overview-zones { position:relative; z-index:0; padding:6px; } .overview-zones .zone-cards { padding:6px; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }</style>` + zonesSky;
     frame.className = "overview-zones";
     frame.append(...this.view.shadowRoot.childNodes);
     this.view.shadowRoot.append(look.content, frame);

@@ -1,5 +1,9 @@
 # Změny
 
+## 6.8.1
+
+- **Dlaždice TH zón:** ve vyšší kartě jsou hodnoty uprostřed a rada dole; na nástěnce dlaždice vyplní celou šířku.
+
 ## 6.8.0
 
 - **Jeden vzhled:** všechna okna se zavírají stejným křížkem a záhlaví má barvu vzhledu; seznam spotřebičů stojí na panelu jako vnitřky ostatních karet.
