@@ -352,9 +352,11 @@ class HeatingThermostat:
         ) if state is not None else None
         dryers = getattr(self.controller, "dryers", None)
         dryer = dryers.published.get(zone["id"]) if dryers else None
+        climates = getattr(self.controller, "climates", None)
+        ac = climates.published.get(zone["id"]) if climates else None
         return {**({"absolute": inside, "outside_absolute": outside} if inside is not None else {}),
                 **({"air": found} if found else {}), **({"airings": history} if history else {}),
-                **({"dryer": dryer} if dryer else {})}
+                **({"dryer": dryer} if dryer else {}), **({"ac": ac} if ac else {})}
 
     def rooms(self):
         """What the rooms measure, for the rules of the appliances; "*" stands for every window of the house."""

@@ -23,6 +23,7 @@ from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, SOURCE_ROLES, notify_target
 from .departure import plan_departure
 from . import water_rules
 from .device_rules import decide
+from .zone_ac import ZoneClimates
 from .zone_dryer import ZoneDryers
 from .history import CHARGING_MIN_W, source_category, counts_hours, run_limits
 from .entity_roles import quantity_value, vehicle_climate_active
@@ -77,6 +78,7 @@ class EnergyController:
         self.listeners = []
         self.diagnostics = {"ev": {}, "boiler": {}, "outlets": {}, "heating": {}}
         self.dryers = ZoneDryers(hass, self)
+        self.climates = ZoneClimates(hass, self)
         self._unsubscribe_states = None
         self._unsubscribe_tick = None
         self._unsubscribe_indicator = None
@@ -1443,6 +1445,7 @@ class EnergyController:
         eps_hold = alarm == "unknown" or data.eps_w is None or recovering
         appliance = await self._appliance_actions(outlets, data, eps_hold or hard_overload)
         await self.dryers.run(outlets, data, eps_hold or hard_overload)
+        await self.climates.run(eps_hold or hard_overload)
         vehicle_soc = self._read_wallbox_measurement("ev_soc", "percent", fresh=True)
         current_a = self._read_wallbox_measurement("current", "setpoint")
         temp = self._measurement("inverter_temperature", "temperature", fresh=True)

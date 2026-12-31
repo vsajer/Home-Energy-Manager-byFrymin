@@ -28,6 +28,12 @@ def intervals(schedule):
     return joined
 
 
+def day(rows, start):
+    """[(from, to, "nt" or "vt")] in minutes of the day that begins at the given time."""
+    return [(max(0, round((begin - start) / 60)), min(1440, round((end - start) / 60)), "nt" if low else "vt")
+            for begin, end, low in rows if end > start and begin < start + 86400]
+
+
 def plan(rows, now):
     """What applies now and what comes, or None without a usable schedule.
 

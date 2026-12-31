@@ -93,6 +93,14 @@ Pravidla u spotřebiče se po tu dobu nepoužívají, zůstávají uložená a p
 
 Dlaždice zón ukazují teplotu, vlhkost, radu a stav odvlhčovače; po klepnutí se otevře karta zóny.
 
+Pod teplotou má zóna s odvlhčovačem na časové ose řádek vlhkosti (jiný cíl na část dne) a zóna s klimatizací řádek klimatizace.
+
+**Klimatizace:** v zóně vyber entitu `climate` a zaškrtni, zda ji HEM spíná. Chladí na nastavenou teplotu, ze slunce na nižší, v drahém proudu až od 28 °C; suší jen v zóně bez spínaného odvlhčovače; s otevřeným oknem se vypne. Co zapneš ručně, HEM nevypíná. Topení klimatizací HEM neřídí.
+
+**Upozornění:** zaškrtneš-li je v zóně, telefon dostane zprávu o vhodném větrání (vlhkost od 65 %, mezi 7 a 22 hodinou, nejvýš třikrát denně) a o plné nádobce odvlhčovače.
+
+Dlaždice zón jdou přidat i na plochu kartou „HEM · TH zóny“.
+
 ## Nabíjení a příprava auta
 
 Wallbox podporuje solární nabíjení, nízký tarif a tlačítko ON pro nabíjení hned. Při zapnutém Soláru i NT má přednost potvrzený stabilní solární přebytek. Při jeho nedostatku může HEM použít síť po 10 minutách potvrzeného nízkého tarifu. Pro síťový provoz přiřaď čerstvé měření zatížené fáze v A. Pro tři fáze přiřaď všechny tři. Proudový limit se vztahuje na každou přiřazenou fázi.

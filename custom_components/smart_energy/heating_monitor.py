@@ -11,12 +11,14 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .airing_notices import AiringNotices
 from .const import DOMAIN, notify_targets
 from .costs import period_for
 from .heating import (FIELDS, METERS, MODE_FIELDS, HeatingCounters, clean, error_code, find_entities, gas_factor, gas_price, heat_price,
                       imported, main_source_wins, mode, reading, service_plan, water_cold)
 from .notify_out import send_notice
 from .tank_rules import TankRules
+from .tariff import day as tariff_day, intervals as tariff_intervals
 from .thermostat import HeatingThermostat
 
 _LOGGER = logging.getLogger(__name__)
@@ -67,6 +69,8 @@ class HeatingMonitor:
         self._next_save = 0
         self._energy = None
         self.thermostat = HeatingThermostat(hass, entry, controller, self)
+        self.air = AiringNotices(hass, entry, self)
+        self._unsubscribe_actions = None
         self.tank = TankRules(hass, entry, controller, self)
 
     def _stored(self):
@@ -93,6 +97,20 @@ class HeatingMonitor:
                 "control": self.thermostat.regulation.snapshot(), "heads": self.thermostat.heads.snapshot(),
                 "pace": self.thermostat.pace.rates, "airings": self.thermostat.airings}
 
+    def _rooms(self):
+        rooms = self.thermostat.rooms()
+        self.air.look(rooms)
+        return rooms
+
+    def _power_day(self):
+        """Today's high and low tariff for the strip above the time axis."""
+        entity = getattr(self.controller, "entities", {}).get("tariff_schedule")
+        state = self.hass.states.get(entity) if entity else None
+        if state is None:
+            return []
+        midnight = dt_util.as_local(dt_util.utcnow()).replace(hour=0, minute=0, second=0, microsecond=0)
+        return tariff_day(tariff_intervals(state.attributes.get("schedule")), midnight.timestamp())
+
     def save_soon(self):
         self.store.async_delay_save(self._snapshot, 1)
 
@@ -101,6 +119,7 @@ class HeatingMonitor:
 
     @callback
     def start(self):
+        self._unsubscribe_actions = self.hass.bus.async_listen("mobile_app_notification_action", self.air.handle_action)
         self._unsubscribe_tick = async_track_time_interval(self.hass, self._tick, timedelta(seconds=TICK_SECONDS))
         self._tick()
 
@@ -110,6 +129,9 @@ class HeatingMonitor:
             if unsubscribe:
                 unsubscribe()
         self._unsubscribe_states = self._unsubscribe_tick = None
+        if self._unsubscribe_actions:
+            self._unsubscribe_actions()
+            self._unsubscribe_actions = None
 
     async def release(self):
         """Before HEM or Home Assistant stops."""
@@ -239,7 +261,7 @@ class HeatingMonitor:
             self.values, self._usable = {}, None
             self.thermostat.look(None, None)
             self.tank.look(None)
-            self.controller._publish("heating", {"state": "off", "enabled": False, "rooms": self.thermostat.rooms(), "windows": self.thermostat.windows()})
+            self.controller._publish("heating", {"state": "off", "enabled": False, "rooms": self._rooms(), "power_day": self._power_day(), "windows": self.thermostat.windows()})
             return
         values = self.values = {field: self._read(field) for field in FIELDS}
         found = mode(values)
@@ -277,7 +299,8 @@ class HeatingMonitor:
             "coil_price_nt": self.controller.price(True),
             "entities": self._shown_entities(control),
             "control": control,
-            "rooms": self.thermostat.rooms(),
+            "rooms": self._rooms(),
+            "power_day": self._power_day(),
             "windows": self.thermostat.windows(),
             "tank": self.tank.published,
         })

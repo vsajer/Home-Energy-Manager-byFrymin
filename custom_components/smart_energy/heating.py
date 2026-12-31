@@ -216,7 +216,16 @@ def _clean_dryer(item, zone):
     zone["dry_mould"] = _number(item.get("dry_mould", 70), 0, 90, "mez proti plísni")
     zone["dry_hand"] = _choice(item.get("dry_hand", ""), ("", "on", "off"), "ruční ovládání odvlhčovače")
     zone["dry_tank"] = _entity(item["dry_tank"], ("binary_sensor",)) if item.get("dry_tank") else ""
+    # The air conditioner of the zone, and whether the phone is told to open its window.
+    zone["ac"] = _entity(item["ac"], ("climate",)) if item.get("ac") else ""
+    for key, default in (("ac_auto", False), ("ac_cooling", True), ("ac_drying", True), ("air_notify", False)):
+        zone[key] = item.get(key, default)
+        if type(zone[key]) is not bool:
+            raise ValueError("Neplatná volba: klimatizace a větrání TH zóny.")
+    zone["ac_cool"] = _number(item.get("ac_cool", 26), 18, 30, "chlazení TH zóny")
+    zone["ac_solar"] = _number(item.get("ac_solar", 24), 18, 30, "chlazení ze slunce")
     zone["dry_program"] = {"rows": clean_program(item.get("dry_program"), 35, 80)["rows"]}
+    zone["ac_program"] = {"rows": clean_program(item.get("ac_program"), 18, 30)["rows"]}
 
 
 def clean_zones(raw):

@@ -1,5 +1,14 @@
 # Změny
 
+## 6.0.0
+
+- **Časová osa zón:** pod teplotou má každá zóna s odvlhčovačem osu vlhkosti a zóna s klimatizací osu klimatizace; nahoře je pruh s VT a NT.
+- **Klimatizace v TH zóně:** HEM ji ukáže a ovládá; po zaškrtnutí podle zóny chladí nebo suší, v drahém proudu až od 28 °C a s otevřeným oknem vůbec.
+- **Upozornění do telefonu:** kdy vyvětrat (od 7 do 22 hodin, nejvýš třikrát denně, s odložením) a kdy má odvlhčovač plnou nádobku. Zapíná se v zóně.
+- **Nastavení zóny** je rozdělené na sbalovací části Čidla, Topení, Vlhkost, Klimatizace a Větrání.
+- **Karta na plochu „HEM · TH zóny“** s dlaždicemi zón.
+- Na obrázku kotle je zase zvolený režim (DOMA), i když je otevřené okno; odvlhčovač má v ikoně ventilátor.
+
 ## 5.5.1
 
 - **Odvlhčovač na dlaždici:** ventilátor se točí jen když zařízení opravdu bere příkon; jinak karta píše „Zapnutý, ale nesuší“.

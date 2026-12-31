@@ -1,0 +1,82 @@
+"""The air conditioner of a TH zone: it cools or dries by the zone, only when the user lets HEM do so."""
+
+from time import monotonic
+
+from homeassistant.util import dt as dt_util
+
+from .drying import HYSTERESIS, program_target
+from .heating import reading
+
+REST_SECONDS = 600
+EXPENSIVE_COOL = 28  # °C; in the high tariff it cools only when the room is really hot
+
+
+def decide(zone, *, temperature, humidity, target, cool, source, window_open, modes, mode):
+    """((hvac mode, temperature or None) or None for off, why)."""
+    if window_open:
+        return None, "Okno je otevřené."
+    limit = zone["ac_solar"] if source == "solar" else cool if source == "nt" else max(cool, EXPENSIVE_COOL)
+    if zone["ac_cooling"] and "cool" in modes and temperature is not None and (
+            temperature >= limit + .5 or mode == "cool" and temperature > limit - .5):
+        return ("cool", limit), f"Chladím na {limit:g} °C."
+    if zone["ac_drying"] and not zone["dry"] and "dry" in modes and humidity is not None and (
+            humidity >= target + HYSTERESIS or mode == "dry" and humidity > target):
+        return ("dry", None), f"Suším na {target:g} %."
+    return None, "Není potřeba."
+
+
+class ZoneClimates:
+    def __init__(self, hass, controller):
+        self.hass, self.controller = hass, controller
+        self.published = {}
+        self.mine = set()  # zones whose air conditioner HEM has switched on
+        self.changed = {}
+
+    async def run(self, protection_hold):
+        controller, published = self.controller, {}
+        monitor = controller.heating
+        for zone in monitor.settings["control"]["zones"] if monitor else []:
+            entity = zone.get("ac")
+            if not entity:
+                continue
+            state = self.hass.states.get(entity)
+            told = published[zone["id"]] = {"entity": entity, "controlled": zone["ac_auto"], "reason": "HEM ji jen ukazuje, nespíná."}
+            if state is None or state.state in ("unknown", "unavailable"):
+                told["reason"] = "Klimatizace není dostupná."
+                continue
+            if not zone["ac_auto"] or not controller.active:
+                continue
+            sensor = self.hass.states.get(zone["humidity"]) if zone["humidity"] else None
+            source = controller.source_solar()
+            local = dt_util.as_local(dt_util.utcnow())
+            wanted, told["reason"] = decide(
+                zone, mode=state.state, modes=state.attributes.get("hvac_modes") or [],
+                temperature=monitor.thermostat._temperature(zone["temperature"])[0] if zone["temperature"] else None,
+                humidity=reading(sensor.state, sensor.attributes.get("unit_of_measurement"), "%") if sensor is not None else None,
+                target=program_target(zone["dry_program"]["rows"], zone["dry_target"], local),
+                cool=program_target(zone["ac_program"]["rows"], zone["ac_cool"], local),
+                source="solar" if source else "nt" if controller._flag("tariff") is True else "vt",
+                window_open=bool(zone["window"]) and monitor.thermostat.aired(zone["window"]))
+            mode = wanted[0] if wanted else "off"
+            # What somebody else has switched on is left running.
+            if not wanted and zone["id"] not in self.mine:
+                continue
+            same = state.state == mode and (not wanted or wanted[1] is None or state.attributes.get("temperature") == wanted[1])
+            if same:
+                if not wanted:
+                    self.mine.discard(zone["id"])
+                continue
+            if wanted and monotonic() - self.changed.get(zone["id"], -REST_SECONDS) < REST_SECONDS:
+                continue
+            if wanted and state.state == "off" and protection_hold:
+                told["reason"] = "Čekám na volný výkon."
+                continue
+            controller._why[entity] = told["reason"]
+            if state.state != mode and not await controller._call(entity, "set_hvac_mode", entity=entity, hvac_mode=mode):
+                continue
+            if wanted:
+                self.mine.add(zone["id"])
+                if wanted[1] is not None:
+                    await controller._call(entity, "set_temperature", entity=entity, temperature=wanted[1])
+            self.changed[zone["id"]] = monotonic()
+        self.published = published
