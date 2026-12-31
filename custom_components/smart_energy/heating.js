@@ -1,8 +1,8 @@
 // The heating: its picture, the detail behind the card, the settings tab and the gas price list.
 // The elements are rendered into the panel's own tree, so the panel's styles apply.
 
-import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.1.1";
-import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.1.1";
+import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.2.0";
+import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.2.0";
 
 const number = (value, digits = 1) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
 const known = Number.isFinite;
@@ -765,7 +765,8 @@ class HeatingPart extends HTMLElement {
 
   drawPlans(host, plans) {
     this.plans ??= new Map();
-    const typing = this.getRootNode().activeElement, busy = host.contains(typing) && typing.matches("input") && host.querySelectorAll(".plan").length === plans.length;
+    const typing = this.getRootNode().activeElement, scope = host.closest(".heat-rooms") ?? host;
+    const busy = scope.contains(typing) && typing.matches("input") && scope.querySelectorAll(".plan").length === plans.length;
     this.planRooms = Object.fromEntries(plans.map(({ key, room }) => [key, room]));
     this.planKinds = Object.fromEntries(plans.map(({ key, kind }) => [key, PLAN_KINDS[kind ?? "heat"]]));
     const redraw = () => { typing?.blur?.(); this.drawPlans(host, plans); };
@@ -803,6 +804,7 @@ class HeatingPart extends HTMLElement {
       const head = make("div", { className:"plan-head" }, ...plan.zone ? [make("b", { textContent:one }), make("span", { className:"plan-tools" }, ...tools)]
         : [make("b", { textContent:title }), chip, ...tools]);
       const box = make("div", { className:"plan" }, head, bar);
+      box.dataset.key = key;
       box.dataset.kind = plan.kind ?? "heat";
       box.toggleAttribute("data-off", Boolean(plan.off));
       if (view.open) {
@@ -844,10 +846,18 @@ class HeatingPart extends HTMLElement {
       return box;
     });
     // A field that is being typed in stays; only the bands around it change.
-    if (busy) host.querySelectorAll(".plan").forEach((box, index) => box.querySelector(".plan-bar").replaceWith(boxes[index].querySelector(".plan-bar")));
+    if (busy) boxes.forEach((box) => scope.querySelector(`.plan[data-key="${box.dataset.key}"] .plan-bar`)?.replaceWith(box.querySelector(".plan-bar")));
     else {
       const zoned = plans.some((plan) => plan.zone);
-      host.replaceChildren(...zoned ? [] : [this.hourScale()], ...this.zoneBlocks(plans, boxes));
+      // A zone with its own fold in the list has its axis in there.
+      const holders = new Map([...scope.querySelectorAll(".zone-axis")].map((holder) => [holder.dataset.axis, holder]));
+      holders.forEach((holder) => holder.replaceChildren());
+      const blocks = this.zoneBlocks(plans, boxes).filter((block) => {
+        const holder = holders.get(block.dataset.block);
+        holder?.append(block);
+        return !holder;
+      });
+      host.replaceChildren(...zoned ? [] : [this.hourScale()], ...blocks);
       host.toggleAttribute("data-zoned", zoned);
     }
     host.classList.add("plans");
@@ -881,6 +891,7 @@ class HeatingPart extends HTMLElement {
         const strip = this.powerStrip();
         if (strip.length) element.append(make("div", { className:"heat-power" }, ...strip));
         element.append(this.hourScale());
+        element.dataset.block = zone.id;
         last = { zone, element };
         blocks.push(element);
       }
@@ -961,7 +972,9 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         .heat-plans-box:has(.plans[data-zoned]) { padding:0; border:0 !important; overflow:visible; background:none !important; box-shadow:none !important; backdrop-filter:none !important; } .heat-plans-box:has(.plans[data-zoned]) > h3 { margin-inline:4px; } .heat-plans-box:has(.plans[data-zoned]) > .heat-power { display:none; }
         .heat-plans-box:has(.plans[data-zoned]) .heat-power { grid-template-columns:98px 1fr; margin:0 82px 4px 16px; }
         @media (max-width:560px) { .heat-plans-box:has(.plans[data-zoned]) .heat-power { grid-template-columns:64px 1fr; } }
-        .heat-plans .plan[data-kind=dry] { --plan-accent:#19b5e0; } .heat-plans .plan[data-kind=cool] { --plan-accent:#7fa8ff; }
+        .plans .plan[data-kind=dry] { --plan-accent:#19b5e0; } .plans .plan[data-kind=cool] { --plan-accent:#7fa8ff; }
+        .zone-axis:empty { display:none; } .zone-axis { margin-top:8px; } .zone-axis .plan-zone-head > b { display:none; }
+        .zone-axis .heat-power { grid-template-columns:98px 1fr; margin:0 82px 4px 16px; } @media (max-width:560px) { .zone-axis .heat-power { grid-template-columns:64px 1fr; } }
         .heat-room-heat { margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; } .heat-room-heat h3 { margin:0 0 4px; font-size:14px; }
         .heat-room-heat[data-off] > :not(h3, .heat-room-output) { display:none; } .heat-room-now { font-weight:650; } .heat-room-now:empty { display:none; }
         .heat-house-windows { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; }
@@ -1015,7 +1028,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         <div class="heat-rooms">
           <p class="hint">TH zóna je teploměr s vlhkoměrem, k němu okno a hlavice na radiátorech. Vyplnit stačí jen to, co máš. Ze zón se zaškrtnutým <b>TH řídí kotel</b> počítá HEM průměrnou teplotu doma; tu, kde je otevřené okno, vynechá. Zóna s hlavicemi nebo vlastním termostatem má svůj cíl a kotel topí, i když teplo potřebuje jen ona.</p>
           <p class="hint heat-rooms-now"></p>
-          <section class="heat-plans-box" hidden><h3>Časová osa zón</h3><div class="heat-power" hidden></div><div class="heat-plans"></div></section>
+          <section class="heat-plans-box" hidden><h3>Časová osa domu</h3><div class="heat-power" hidden></div><div class="heat-plans"></div></section>
           <div class="heat-room-list"></div>
           <div class="buttons"><button type="button" class="action heat-room-add">Přidat TH zónu</button></div>
           <div class="heat-house-windows" role="status"><ha-icon></ha-icon><b>Okna celého domu</b><span></span></div>
@@ -1564,8 +1577,6 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         base:zone.ac_cool, setBase:(settings, value) => { settings.control.zones[index].ac_cool = value; }, pick:(settings) => settings.control.zones[index].ac_program, prefix:index + "c/" }] : []];
     })];
     this.drawPower();
-    this.find(".heat-plans-box").hidden = !plans.length;
-    this.drawPlans(this.find(".heat-plans"), plans);
     this.liveRooms = () => {
       this.livePlans();
       this.all(".heat-room-now").forEach((line) => { line.textContent = this.roomNow(line.dataset.zone); });
@@ -1579,6 +1590,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         const box = make("details", { className:"fold heat-room", open:this.openRooms.has(index) },
           make("summary", {}, title(zone, index), make("small", { textContent:facts(zone) })));
         box.addEventListener("toggle", () => { if (box.isConnected) this.openRooms[box.open ? "add" : "delete"](index); });
+        const axis = make("div", { className:"zone-axis plans" });
+        axis.dataset.axis = zone.id;
+        axis.toggleAttribute("data-zoned", true);
+        box.append(axis);
         const label = make("input", { type:"text", maxLength:60, value:zone.name, placeholder:title(zone, index) });
         label.dataset.room = index + ":name";
         const tick = (key, text) => {
@@ -1626,6 +1641,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         return box;
       }));
     }
+    this.find(".heat-plans-box").hidden = !plans.some((plan) => plan.zone?.id === "home" || !zones.some((zone) => zone.id === plan.zone?.id));
+    this.drawPlans(this.find(".heat-plans"), plans);
   }
 
   showFields(typing) {
@@ -2961,11 +2978,8 @@ class SmartEnergyZoneRule extends HeatingPart {
   connectedCallback() {
     if (this.built) return;
     this.built = true;
-    this.own((input) => {
-      const [index, key] = input.dataset.room.split(":"), flag = input.type === "checkbox";
-      if (!flag && input.value === "") return this.show();
-      this.save((settings) => { settings.control.zones[index][key] = flag ? input.checked : Number(input.value); });
-    });
+    // Its own list of zones tells nobody else in the form.
+    this.own(() => {});
   }
 
   // entity: the appliance; kind: its type in the list of appliances.
@@ -2980,59 +2994,70 @@ class SmartEnergyZoneRule extends HeatingPart {
     this.dispatchEvent(new CustomEvent("hem-zone-rule", { detail:controlled, bubbles:true }));
   }
 
-  // Heating by a switched heater will come later; its place in the choice is kept.
   show() {
     if (!this.state || !this.entity) return;
     const { zones } = this.state.settings.control;
-    const cools = this.entity.startsWith("climate.");
-    const device = cools ? "ac" : "dryer", run = cools ? "ac_auto" : "dry", goal = cools ? "ac_cool" : "dry_target";
-    const index = zones.findIndex((zone) => zone[device] === this.entity), zone = zones[index];
+    // A radiator head heats: it is one of the heads of a zone, or a climate entity that cannot cool.
+    const modes = this.hass.states[this.entity]?.attributes.hvac_modes ?? [], climate = this.entity.startsWith("climate.");
+    const heats = zones.some((zone) => zone.heads.includes(this.entity)) || climate && modes.includes("heat") && !modes.includes("cool");
+    const cools = climate && !heats;
+    const device = cools ? "ac" : "dryer", run = cools ? "ac_auto" : "dry", goal = heats ? "target" : cools ? "ac_cool" : "dry_target";
+    const holds = (zone) => heats ? zone.heads.includes(this.entity) : zone[device] === this.entity;
+    const index = zones.findIndex(holds), zone = zones[index];
     // Taken out of its zone here, it can be put into another one right away.
     this.had ||= Boolean(zone);
-    if (!this.had && this.kind !== "dehumidifier" && !cools) {
+    if (!this.had && this.kind !== "dehumidifier" && !climate) {
       this.replaceChildren();
       this.tell(false);
       return;
     }
     const title = (found, order) => found.name || `TH zóna ${order + 1}`;
-    const name = zone ? title(zone, index) : "", on = Boolean(zone?.[run]);
+    const name = zone ? title(zone, index) : "";
+    // Heads are moved as soon as their zone has a thermometer; the other two have a switch of their own.
+    const on = Boolean(heats ? zone?.output && zone.temperature.startsWith("sensor.") : zone?.[run]);
     this.tell(on && !cools);
     const line = (label, ...elements) => make("div", { className:"plan-device" }, make("b", { textContent:label }), ...elements);
-    const kinds = [["Vlhkost", !cools], ["Klimatizace", cools], ["Topení", false]].map(([text, active]) => {
+    const kinds = [["Vlhkost", !cools && !heats], ["Klimatizace", cools], ["Topení", heats]].map(([text, active]) => {
       const button = make("button", { type:"button", className:"action", textContent:text, disabled:!active });
       button.setAttribute("aria-pressed", String(active));
       return button;
     });
     const select = make("select", { ariaLabel:"TH zóna" }, make("option", { value:"", textContent:"vyber TH zónu" }),
-      ...zones.flatMap((other, order) => !other[device] || other[device] === this.entity ? [make("option", { value:String(order), textContent:title(other, order), selected:order === index })] : []));
+      ...zones.flatMap((other, order) => holds(other) || (heats ? !other.heads.length || other.heads.length < 4 && other.output === (zone?.output ?? "valve") : !other[device]) ? [make("option", { value:String(order), textContent:title(other, order), selected:order === index })] : []));
     select.addEventListener("change", (event) => {
       event.stopPropagation();
       const wanted = select.value;
       this.save((settings) => {
         const list = settings.control.zones;
+        // Choosing the zone is the rule: from now on HEM moves the appliance by it.
+        if (heats) {
+          if (zone) list[index].heads = list[index].heads.filter((head) => head !== this.entity);
+          if (wanted !== "") Object.assign(list[wanted], { output:zone?.output || list[wanted].heads.length && list[wanted].output || "valve", heads:[...list[wanted].heads, this.entity] });
+          return;
+        }
         if (zone) Object.assign(list[index], { [device]:"", [run]:false, ...cools ? {} : { dry_tank:"", dry_hand:"" } });
-        if (wanted !== "") Object.assign(list[wanted], { [device]:this.entity, [run]:zone ? on : false });
+        if (wanted !== "") Object.assign(list[wanted], { [device]:this.entity, [run]:true });
       });
     });
-    const field = (key, props) => {
-      const input = make("input", { ...props, ...props.type === "checkbox" ? { checked:zone[key] } : { value:zone[key] } });
-      input.dataset.room = index + ":" + key;
-      return input;
-    };
-    const tick = (key, text) => make("label", {}, field(key, { type:"checkbox" }), " " + text);
     const rows = [line("Regulátor", make("div", { className:"heat-modes", role:"group" }, ...kinds)), line("TH zóna", select)];
-    if (zone) {
-      rows.push(line("Spínání", tick(run, "HEM spíná podle této zóny")),
-        line(cools ? "Chladit na" : "Cílová vlhkost", field(goal, cools ? { type:"number", min:18, max:30, step:.5 } : { type:"number", min:35, max:80, step:1 }),
-          make("p", { textContent:(cools ? "°C" : "%") + " · jinou na část dne nastavíš na časové ose zóny" })),
-        ...this.powerTable(zone, index, name));
-      if (on && !cools) rows.push(line("Ochrany", tick("dry_window", "Nesušit při otevřeném okně")),
-        line("Venku aspoň", field("dry_outdoor", { type:"number", min:0, max:30, step:1 }), make("p", { textContent:"°C nesušit, 0 = sušit vždy" })),
-        line("Proti plísni", field("dry_mould", { type:"number", min:0, max:90, step:1 }), make("p", { textContent:"% sušit vždy, 0 = vypnuto" })));
-      rows.push(make("p", { className:"hint", textContent:"Je to totéž nastavení jako v TH zóně: změna tady se ukáže tam a naopak." }));
+    if (zone && !on && heats) rows.push(make("p", { className:"hint", textContent:"Zóna nemá teploměr, hlavici zatím HEM neřídí." }));
+    if (zone && !on && !heats) {
+      const start = make("button", { type:"button", className:"action", textContent:"Zapnout regulátor" });
+      start.addEventListener("click", () => this.save((settings) => { settings.control.zones[index][run] = true; }));
+      rows.push(line("Spínání", start));
     }
-    const summary = !zone ? `Pravidlo 1: Regulátor ${cools ? "klimatizace" : "vlhkosti"}, vyber TH zónu.`
-      : `Pravidlo 1: Regulátor ${cools ? "klimatizace" : "vlhkosti"} podle TH zóny ${name}, ${cools ? "chlaď na" : "drž"} ${number(zone[goal])} ${cools ? "°C" : "%"}${on ? "" : " (vypnutý)"}.`;
+    if (zone) {
+      const link = make("a", { href:"/smart-energy/nastaveni/mistnosti", textContent:`TH zóny → ${name}` });
+      link.addEventListener("click", (click) => {
+        click.preventDefault();
+        history.pushState(null, "", link.getAttribute("href"));
+        window.dispatchEvent(new CustomEvent("location-changed"));
+      });
+      rows.push(make("p", { className:"hint" }, heats ? "Teplotu, program a okna nastavíš v " : "Cíl, chování ze slunce a v NT a VT a ochrany nastavíš v ", link, "."));
+    }
+    const what = heats ? "topení" : cools ? "klimatizace" : "vlhkosti";
+    const summary = !zone ? `Pravidlo 1: Regulátor ${what}, vyber TH zónu.`
+      : `Pravidlo 1: Regulátor ${what} podle TH zóny ${name}, ${cools ? "chlaď na" : "drž"} ${number(zone[goal])} ${heats || cools ? "°C" : "%"}${on ? "" : " (vypnutý)"}.`;
     const open = this.querySelector("details")?.open ?? true;
     this.replaceChildren(make("style", { textContent:ruleStyles }), make("details", { className:"zone-rule", open }, make("summary", { textContent:summary }), ...rows), make("p", { className:"message heat-message", role:"status" }));
   }

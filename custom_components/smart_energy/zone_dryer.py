@@ -22,6 +22,11 @@ class ZoneDryers:
         """{entity: zone} of the dehumidifiers HEM switches for a zone."""
         return {zone["dryer"]: zone for zone in self.zones() if zone.get("dryer") and zone["dry"]}
 
+    def headed(self):
+        """{entity: zone} of the radiator heads HEM moves for a zone."""
+        return {head: zone for zone in self.zones()
+                if zone.get("output") and str(zone.get("temperature", "")).startswith("sensor.") for head in zone.get("heads", ())}
+
     async def run(self, outlets, data, protection_hold):
         controller, published = self.controller, {}
         found = {item.entity: item for item in outlets}

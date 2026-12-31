@@ -2178,7 +2178,7 @@ class EnergyController:
         now = dt_util.utcnow()
         local_now = dt_util.as_local(now)
         restart_blocked = set(self.entry.options.get("outlet_restart_blocked", []))
-        dried = self.dryers.taken()
+        dried = {**self.dryers.headed(), **self.dryers.taken()}
         outlets = []
         for item in self.outlet_settings:
             state = self.hass.states.get(item["entity"])
@@ -2883,7 +2883,7 @@ class EnergyController:
                 "enabled": item.enabled and item.priority != 3, "on": plugged[item.entity], "target_on": item.entity in plan.targets,
                 "always_on": item.priority == 3,
                 "protection_only": item.enabled and item.priority != 3 and item.protection_only,
-                "zone": dried[item.entity]["id"] if item.entity in (dried := self.dryers.taken()) else None,
+                "zone": dried[item.entity]["id"] if item.entity in (dried := {**self.dryers.headed(), **self.dryers.taken()}) else None,
                 "decision": reason if item.entity in (plan.turn_off, plan.turn_on) else None,
                 "statistics": used[item.entity],
                 "restart_blocked": item.restart_blocked,

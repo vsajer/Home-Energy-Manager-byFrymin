@@ -1,5 +1,11 @@
 # Změny
 
+## 6.2.0
+
+- **Pravidlo 1 u spotřebiče:** už jen vybereš regulátor a TH zónu. Cíl, program, chování pro SOLAR, NT a VT a ochrany se nastavují v TH zóně.
+- **Termohlavice jako spotřebič:** regulátor Topení a TH zóna přímo u ní. Hlavici v zóně nespínají zároveň pravidla spotřebiče.
+- **TH zóny:** časová osa, zařízení a chování podle proudu jsou uvnitř sekce své zóny. Nahoře zůstává jen osa domu.
+
 ## 6.1.1
 
 - **Pravidlo 1:** zaškrtávátka jsou zase hned u svých popisků.

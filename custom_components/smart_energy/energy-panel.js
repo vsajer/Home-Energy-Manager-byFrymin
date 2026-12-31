@@ -1,10 +1,10 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=6.1.1";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=6.2.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { ART, artStyles, showArt } from "./appliance-art.js?v=6.1.1";
-import { applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.1.1";
-import "./prices.js?v=6.1.1";
-import { entityMatches, heatsTank } from "./heating.js?v=6.1.1";
+import { ART, artStyles, showArt } from "./appliance-art.js?v=6.2.0";
+import { applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.2.0";
+import "./prices.js?v=6.2.0";
+import { entityMatches, heatsTank } from "./heating.js?v=6.2.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -1474,6 +1474,7 @@ class SmartEnergyPanel extends HTMLElement {
         if (guess !== "other") queueMicrotask(() => this.applianceEditor.applyType(guess));
       }
       this.suggestOutletMeter();
+      if (!this.selectedOutlet) this.watchZoneRule(picked);
       this.applianceEditor.drawRules();
     });
     this.controls.power_sensor.addEventListener("change", () => {
@@ -1688,6 +1689,11 @@ class SmartEnergyPanel extends HTMLElement {
     return this.currentHass.callWS({ type, entry_id: this.panelConfig.entry_id, ...changes });
   }
 
+  watchZoneRule(entity) {
+    this.form.querySelector("smart-energy-zone-rule").watch(this.currentHass,
+        (type, changes) => this.callSettings(type, changes), entity, this.applianceEditor.model?.kind);
+  }
+
   async openOutlet(entity) {
     this.flushOutletSave();
     await this.outletSaving;
@@ -1712,8 +1718,7 @@ class SmartEnergyPanel extends HTMLElement {
         fields.automation?.mode ?? (selected ? fields.enabled ? fields.protection_only ? "protection" : "solar" : "manual" : "monitor");
       this.applianceEditor.load(fields.automation);
       // A dehumidifier that a TH zone switches has no rules of its own, only what happens in an overload.
-      this.form.querySelector("smart-energy-zone-rule").watch(this.currentHass,
-        (type, changes) => this.callSettings(type, changes), entity, this.applianceEditor.model?.kind);
+      this.watchZoneRule(entity);
       this.outletToggle.select(mode);
       this.updateOutletMode();
       this.lastSuggestion = null;
