@@ -100,12 +100,16 @@ export const deviceStyles = skinStyles + (calm ? `<style>*, *::before, *::after 
   filter:none !important; backdrop-filter:none !important; }
   .news-text { transition:opacity .6s ease !important; } .sky .drop { opacity:1 !important; }</style>` : "");
 
-// The weather behind the cards. Only a transform moves, which is light work; in calm mode it is a still picture.
+// The weather behind the cards. Only a transform moves, which is light work; in calm mode it is a still picture
+// unless the device is told to move the weather and the flow of energy anyway.
+export const skyMoves = (() => {
+  try { return localStorage.getItem("hem-sky-move") === "1"; } catch { return false; }
+})();
 export const skyStyles = sky === "off" ? "" : `<style>
   .card { position:relative; isolation:isolate; overflow:hidden; }
   .card::after { content:""; position:absolute; z-index:-1; pointer-events:none; bottom:0; left:var(--hem-sky-side,0);
     right:var(--hem-sky-side,0); top:var(--hem-sky-top,0); background-image:var(--hem-sky-image,none);
-    background-position:right top; background-repeat:var(--hem-sky-repeat,repeat); animation:${calm ? "none" : "var(--hem-sky-run,none)"}; }
+    background-position:right top; background-repeat:var(--hem-sky-repeat,repeat); animation:${calm && !skyMoves ? "none" : "var(--hem-sky-run,none)"}${calm && skyMoves ? " !important" : ""}; }
   @keyframes hem-fall { to { transform:translateY(320px); } }
   @keyframes hem-glow { from { opacity:.65; } to { opacity:1; } }
   @keyframes hem-drift { from { transform:translateX(-18px); } to { transform:translateX(18px); } }
@@ -222,6 +226,7 @@ export const switchStyles = `
   button.hem-switch:focus-visible { outline:2px solid #6acfa5; outline-offset:3px; }
   button.hem-switch:disabled { opacity:.5; cursor:default; }
   .hem-switch-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:10px; }
+  .hem-switch-row[hidden] { display:none; }
   .hem-switch-row > span { overflow-wrap:anywhere; }
   @media (prefers-reduced-motion: reduce) { button.hem-switch::before { transition:none; } }
 `;
@@ -590,6 +595,9 @@ class SmartEnergySolar extends HTMLElement {
       .house .eps-detail:empty { display:none; }
       .card[data-warning] .house .eps-detail { color:#ffc084; }
       @media (prefers-reduced-motion: reduce) { g[data-direction] .pulse, .ats[data-flow] .blade-pulse { animation:none; } }
+      ${calm && skyMoves ? `g[data-direction] .pulse { animation:flow .95s linear infinite !important; }
+      g[data-direction="reverse"] .pulse { animation-direction:reverse !important; }
+      .ats[data-flow] .blade-pulse { animation:ats-flow .8s linear infinite !important; }` : ""}
       </style>${skyStyles}<section class="card" aria-label="Solár, měnič a ATS">
       <div class="diagram" data-detail="solar" tabindex="0" role="group" aria-label="Toky energie v domě, otevřít detail">
         <div class="stage">

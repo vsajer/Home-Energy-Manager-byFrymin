@@ -2,7 +2,7 @@ import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes,
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
 import { ART, artStyles, showArt } from "./appliance-art.js?v=6.9.1";
-import { tellIfOld, applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, zonesSky, zonesFrame, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.9.1";
+import { skyMoves, tellIfOld, applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, zonesSky, zonesFrame, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.9.1";
 import "./prices.js?v=6.9.1";
 import { entityMatches, heatsTank } from "./heating.js?v=6.9.1";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
@@ -641,7 +641,8 @@ const layout = `
           <button type="button" class="hem-switch calm-switch" role="switch" aria-label="Úsporné zobrazení na tomto zařízení" aria-checked="false">${switchFace}</button></span>
         <label class="hem-switch-row"><span>Vzhled karet na tomto zařízení</span><select class="skin-choice"></select></label>
         <label class="hem-switch-row"><span>Počasí za obsahem karet</span><select class="sky-choice"></select></label>
-        <p class="hint sky-note" hidden>V úsporném zobrazení je počasí nehybný obrázek.</p>
+        <span class="hem-switch-row sky-move" hidden><span>Pohyblivé počasí a proudění energie i v úsporném zobrazení (na slabém zařízení může zpomalovat)</span>
+          <button type="button" class="hem-switch sky-switch" role="switch" aria-label="Pohyblivé počasí a proudění energie v úsporném zobrazení" aria-checked="false">${switchFace}</button></span>
         <div class="outlet-heading">
           <div>
             <p class="hint">Zapnuté řízení povolí povely podle nastavení zařízení a spotřebičů.</p>
@@ -1296,7 +1297,13 @@ class SmartEnergyPanel extends HTMLElement {
         location.reload();
       });
     }
-    root.querySelector(".sky-note").hidden = !calm;
+    root.querySelector(".sky-move").hidden = !calm;
+    const skySwitch = root.querySelector(".sky-switch");
+    setSwitchState(skySwitch, skyMoves);
+    skySwitch.addEventListener("click", () => {
+      try { localStorage.setItem("hem-sky-move", skyMoves ? "0" : "1"); } catch { return; }
+      location.reload();
+    });
     this.fields = Object.fromEntries(
       Array.from(root.querySelectorAll("[data-field]"), (el) => [el.dataset.field, el])
     );
