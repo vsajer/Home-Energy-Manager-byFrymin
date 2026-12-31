@@ -641,7 +641,7 @@ const layout = `
           <button type="button" class="hem-switch calm-switch" role="switch" aria-label="Úsporné zobrazení na tomto zařízení" aria-checked="false">${switchFace}</button></span>
         <label class="hem-switch-row"><span>Vzhled karet na tomto zařízení</span><select class="skin-choice"></select></label>
         <label class="hem-switch-row"><span>Počasí za obsahem karet</span><select class="sky-choice"></select></label>
-        <p class="hint sky-note" hidden>V úsporném zobrazení se počasí na kartách neukazuje.</p>
+        <p class="hint sky-note" hidden>V úsporném zobrazení je počasí nehybný obrázek.</p>
         <div class="outlet-heading">
           <div>
             <p class="hint">Zapnuté řízení povolí povely podle nastavení zařízení a spotřebičů.</p>
@@ -1296,7 +1296,6 @@ class SmartEnergyPanel extends HTMLElement {
         location.reload();
       });
     }
-    root.querySelector(".sky-choice").disabled = calm;
     root.querySelector(".sky-note").hidden = !calm;
     this.fields = Object.fromEntries(
       Array.from(root.querySelectorAll("[data-field]"), (el) => [el.dataset.field, el])

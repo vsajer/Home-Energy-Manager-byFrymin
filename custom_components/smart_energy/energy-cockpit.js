@@ -100,12 +100,12 @@ export const deviceStyles = skinStyles + (calm ? `<style>*, *::before, *::after 
   filter:none !important; backdrop-filter:none !important; }
   .news-text { transition:opacity .6s ease !important; } .sky .drop { opacity:1 !important; }</style>` : "");
 
-// The weather behind the cards. Only a transform moves, which is light work, and in calm mode there is none.
-export const skyStyles = calm || sky === "off" ? "" : `<style>
+// The weather behind the cards. Only a transform moves, which is light work; in calm mode it is a still picture.
+export const skyStyles = sky === "off" ? "" : `<style>
   .card { position:relative; isolation:isolate; overflow:hidden; }
   .card::after { content:""; position:absolute; z-index:-1; pointer-events:none; bottom:0; left:var(--hem-sky-side,0);
     right:var(--hem-sky-side,0); top:var(--hem-sky-top,0); background-image:var(--hem-sky-image,none);
-    background-position:right top; background-repeat:var(--hem-sky-repeat,repeat); animation:var(--hem-sky-run,none); }
+    background-position:right top; background-repeat:var(--hem-sky-repeat,repeat); animation:${calm ? "none" : "var(--hem-sky-run,none)"}; }
   @keyframes hem-fall { to { transform:translateY(320px); } }
   @keyframes hem-glow { from { opacity:.65; } to { opacity:1; } }
   @keyframes hem-drift { from { transform:translateX(-18px); } to { transform:translateX(18px); } }
