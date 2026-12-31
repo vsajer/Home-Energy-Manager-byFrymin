@@ -147,3 +147,18 @@ def test_only_the_chosen_states_mean_quiet(monkeypatch):
     assert dryers.hush(zone) is None
     state.state = "playing"
     assert dryers.hush(zone)
+
+
+def test_a_fan_of_the_appliances_is_told_apart_from_a_heat_recovery_unit(monkeypatch):
+    clock = SimpleNamespace(utcnow=lambda: datetime(2026, 12, 31, 12, tzinfo=timezone.utc), as_local=lambda moment: moment)
+    monkeypatch.setitem(sys.modules, "homeassistant.util", SimpleNamespace(dt=clock))
+    from hem import zone_dryer
+    monkeypatch.setattr(zone_dryer, "dt_util", clock)
+    zone = clean_zones({"zones": [{"dryer": "switch.fan", "dry": False, "vent": True}]})[0]
+    controller = SimpleNamespace(outlet_settings=[{"entity": "switch.fan", "automation": {"kind": "extractor"}}],
+                                 heating=SimpleNamespace())
+    dryers = zone_dryer.ZoneDryers(SimpleNamespace(states=SimpleNamespace(get=lambda _entity: None)), controller)
+    monkeypatch.setattr(dryers, "zones", lambda: [zone])
+    asyncio.run(dryers.run([], None, False))
+    assert dryers.published[zone["id"]]["fan"] is True
+    assert dryers.published[zone["id"]]["reason"] == "Ventilátor není dostupný."

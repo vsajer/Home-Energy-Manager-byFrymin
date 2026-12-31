@@ -73,10 +73,13 @@ class ZoneDryers:
                 "entity": entity, "on": on, "target": target, "hand": hand, "controlled": zone["dry"], "vent": zone["vent"],
                 "name": state.attributes.get("friendly_name", entity) if state is not None else entity,
                 "watts": item.measured_w if item else None, "reason": "HEM jen ukazuje, nespíná."}
+            # A bathroom or kitchen fan is switched like a heat recovery unit, only it is not called one.
+            told["fan"] = any(part["entity"] == entity and (part.get("automation") or {}).get("kind") == "extractor"
+                              for part in getattr(controller, "outlet_settings", ()))
             tank = self.hass.states.get(zone["dry_tank"]) if zone["dry_tank"] else None
             full = told["full"] = tank is not None and tank.state == "on"
             if on is None:
-                told["reason"] = "Rekuperace není dostupná." if zone["vent"] else "Odvlhčovač není dostupný."
+                told["reason"] = "Ventilátor není dostupný." if told["fan"] else "Rekuperace není dostupná." if zone["vent"] else "Odvlhčovač není dostupný."
                 continue
             if not zone["dry"]:
                 continue
