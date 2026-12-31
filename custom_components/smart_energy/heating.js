@@ -2602,7 +2602,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
     const { zones:chosen = [], zone_sort:sort = "default", columns } = this.options ?? {};
     const rooms = (this.data?.rooms ?? []).filter(({ id }) => id !== "*" && (!chosen.length || chosen.includes(id)));
     const most = Math.round(Number(columns) || 0), box = this.find(".zone-cards");
-    box.style.gridTemplateColumns = most > 0 ? `repeat(auto-fill,minmax(max(150px,calc((100% - ${(most - 1) * 8}px) / ${most})),1fr))` : "";
+    box.style.gridTemplateColumns = most > 0 ? `repeat(auto-fill,minmax(max(120px,calc((100% - ${(most - 1) * 8}px) / ${most})),1fr))` : "";
     const value = (zone, key) => known(zone[key]) ? zone[key] : -Infinity;
     const order = {
       name: (a, b) => a.name.localeCompare(b.name, "cs"),
