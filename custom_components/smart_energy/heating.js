@@ -2469,6 +2469,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
         .zone-bar span { display:flex; align-items:center; justify-content:center; overflow:hidden; font-size:11.5px; font-weight:700; background:#1f6f96; border-right:1px solid #0e1826; } .zone-bar[data-warm] span { background:#8a5026; }
         .zone-airings { margin:0; padding:0; list-style:none; } .zone-airings li { display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-top:1px solid #ffffff17; font-size:13px; }
       </style><div class="zone-cards"></div><div class="zone-detail"></div><smart-energy-history hidden></smart-energy-history><p class="hint zone-none" hidden>Zatím tu není žádná TH zóna. Přidej ji tlačítkem níže.</p><p class="message heat-message" role="status"></p>`;
+    if (this.hasAttribute("card")) this.live();
   }
 
   update(hass, data) {
@@ -2478,8 +2479,9 @@ class SmartEnergyHeatingZones extends HeatingPart {
   }
 
   live() {
-    // On a dashboard the window opens before the first states come.
-    if (!this.hass) return;
+    // A dashboard hands over the states before the card is on the page, and
+    // the window of the panel is built before the first states come.
+    if (!this.hass || !this.built) return;
     const zones = (this.data?.rooms ?? []).filter(({ id }) => id !== "*").sort((a, b) => Boolean(b.heating) - Boolean(a.heating));
     const thermostats = Object.values(this.hass.states).filter((state) => state.attributes.zone && state.entity_id.startsWith("climate."));
     const own = (id) => thermostats.find((state) => state.attributes.zone === id)?.entity_id;
