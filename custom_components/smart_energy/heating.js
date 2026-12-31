@@ -2673,7 +2673,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
     if (!advised) tile.style.gridTemplateRows = "24px 36px";
     tile.addEventListener("click", () => {
       // On a dashboard the tile opens the window of the zones.
-      if (this.hasAttribute("card")) return this.dispatchEvent(new CustomEvent("hem-open-detail", { detail:"heating-zones", bubbles:true, composed:true }));
+      if (this.hasAttribute("card")) return this.dispatchEvent(new CustomEvent("hem-open-detail", { detail:"heating-zones:" + id, bubbles:true, composed:true }));
       this.chosen = this.chosen === id ? null : id;
       this.live();
     });

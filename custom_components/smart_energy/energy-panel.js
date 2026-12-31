@@ -207,6 +207,7 @@ const layout = `
     .entity-suggestions { display:grid; gap:3px; }
     .entity-suggestions button { text-align:start; white-space:normal; overflow-wrap:anywhere; }
     .appliance-rule { padding:10px; margin:8px 0; }
+    #heating-zones[data-one] :is(.zone-cards, smart-energy-heating-settings) { display:none; }
     .overview-zones { box-sizing:border-box; padding:12px 14px; border:1px solid #6d94b566; border-radius:16px; background:linear-gradient(150deg,#1b2f45,#0e1826 70%); color:#eaf5ff; }
     .overview-zones h3 { margin:0; font-size:15px; }
     .form-head { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
@@ -1303,14 +1304,20 @@ class SmartEnergyPanel extends HTMLElement {
     }
     this.cockpit.addEventListener("hem-open-detail", (event) => {
       // The thermostat stands at the top of the detail of the heating.
-      const dialog = detailDialogs.get(event.detail === "heating-program" ? "heating" : event.detail);
+      // "heating-zones:3" opens the window with that one zone alone.
+      const [what, one] = event.detail.split(":");
+      const dialog = detailDialogs.get(what === "heating-program" ? "heating" : what);
       if (dialog && !dialog.open) {
         dialog.showModal();
         if (["heating", "heating-program"].includes(event.detail)) {
           this.openHeating("program");
           this.openHeating("detail");
-        } else if (event.detail === "heating-zones") {
-          this.shadowRoot.querySelector("#heating-zones smart-energy-heating-zones").live();
+        } else if (what === "heating-zones") {
+          const section = this.shadowRoot.querySelector("#heating-zones"), view = section.querySelector("smart-energy-heating-zones");
+          section.toggleAttribute("data-one", Boolean(one));
+          view.chosen = one ?? null;
+          section.querySelector("h2").textContent = view.data?.rooms?.find((room) => room.id === one)?.name ?? "TH zóny a hlavice";
+          view.live();
           this.openHeating("settings", "#heating-zones ");
         } else {
           if (event.detail === "boiler") this.openHeating("boiler");

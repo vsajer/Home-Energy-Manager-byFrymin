@@ -2229,7 +2229,7 @@ class SmartEnergyCard extends HTMLElement {
     this.opening = true;
     try {
       const panel = await sparePanel(this.currentHass);
-      const dialog = panel.shadowRoot.querySelector('.detail-dialog[data-detail="' + (name === "heating-program" ? "heating" : name) + '"]');
+      const dialog = panel.shadowRoot.querySelector('.detail-dialog[data-detail="' + (name === "heating-program" ? "heating" : name.split(":")[0]) + '"]');
       if (!dialog) throw new Error("Neznámý detail: " + name);
       this.detail = panel;
       spare.path = location.pathname;
