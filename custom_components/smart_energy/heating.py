@@ -204,7 +204,7 @@ DRYERS = ("switch", "input_boolean", "humidifier", "fan")
 def _clean_dryer(item, zone):
     """The dehumidifier of a zone and when it runs; HEM switches it only when chosen so."""
     zone["dryer"] = _entity(item["dryer"], DRYERS) if item.get("dryer") else ""
-    for key, default in (("dry", False), ("dry_window", True)):
+    for key, default in (("dry", False), ("dry_window", True), ("vent", False)):
         zone[key] = item.get(key, default)
         if type(zone[key]) is not bool:
             raise ValueError("Neplatná volba: odvlhčování TH zóny.")

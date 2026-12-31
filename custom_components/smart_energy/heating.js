@@ -705,9 +705,10 @@ class HeatingPart extends HTMLElement {
       return element;
     };
     return [make("div", { className:"plan-power" }, make("h4", { textContent:"Kdy a jak smí běžet podle proudu" }), make("b"), head("☀ SOLAR", "solar"), head("NT", "nt"), head("VT", "vt"),
-      ...dries ? [make("b", { textContent:"Odvlhčovač" }), field("dry_solar", "suší do", "%", { min:35, max:80, step:1 }), cell("drží program"), field("dry_vt", "jen nad", "%", { min:35, max:90, step:1 })] : [],
+      ...dries ? [make("b", { textContent:zone.vent ? "Rekuperace" : "Odvlhčovač" }), field("dry_solar", zone.vent ? "větrá do" : "suší do", "%", { min:35, max:80, step:1 }), cell("drží program"),
+        zone.vent ? cell("drží program") : field("dry_vt", "jen nad", "%", { min:35, max:90, step:1 })] : [],
       ...cools ? [make("b", { textContent:"Klima chladí" }), field("ac_solar", "na", "°C", { min:18, max:30, step:.5 }), cell("drží program"), cell("jen od 28 °C")] : [],
-      ...dries && zone.dry_mould ? [make("p", { textContent:`Od ${zone.dry_mould} % suší vždy, i ve VT, kvůli plísni.` })] : [])];
+      ...dries && zone.dry_mould ? [make("p", { textContent:`Od ${zone.dry_mould} % ${zone.vent ? "větrá" : "suší"} vždy, i ve VT, kvůli plísni.` })] : [])];
   }
 
   // prefix tells the rows of one room from those of another.
@@ -1426,12 +1427,15 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       input.dataset.room = index + ":" + key;
       return make("label", { className:"form-row" }, make("span", { textContent:label }), input);
     };
-    const box = make("div", { className:"heat-room-heat" }, make("div", { className:"form-grid" }, tick("dry", "Sušit v této zóně spotřebičem")),
-      this.zoneDevices([zone.dryer], "Vlhkost", () => this.save((settings) => { Object.assign(settings.control.zones[index], { dryer:"", dry_tank:"" }); })));
+    const box = make("div", { className:"heat-room-heat" }, make("div", { className:"form-grid" }, tick("dry", zone.vent ? "Větrat v této zóně rekuperací" : "Sušit v této zóně spotřebičem")),
+      this.zoneDevices([zone.dryer], "Vlhkost", () => this.save((settings) => { Object.assign(settings.control.zones[index], { dryer:"", dry_tank:"", vent:false }); })));
     if (!zone.dry) return box;
-    box.append(make("div", { className:"form-grid" }, tick("dry_window", "Nesušit při otevřeném okně"),
-        amount("dry_outdoor", "Nesušit, když je venku aspoň (°C, 0 = vždy)", 0, 30), amount("dry_mould", "Proti plísni sušit vždy od (%, 0 = vypnuto)", 0, 90)),
-      make("p", { className:"hint", textContent:"Cílovou vlhkost a chování ze slunce a ve VT nastavíš nahoře na časové ose. Pravidla spotřebiče pro odvlhčovač neplatí, jiný jeho regulátor v Home Assistantu vypni." }));
+    box.append(make("div", { className:"form-grid" }, tick("dry_window", zone.vent ? "Nevětrat při otevřeném okně" : "Nesušit při otevřeném okně"),
+        ...zone.vent ? [] : [amount("dry_outdoor", "Nesušit, když je venku aspoň (°C, 0 = vždy)", 0, 30)],
+        amount("dry_mould", zone.vent ? "Proti plísni větrat vždy od (%, 0 = vypnuto)" : "Proti plísni sušit vždy od (%, 0 = vypnuto)", 0, 90)),
+      make("p", { className:"hint", textContent:zone.vent
+        ? "Rekuperace běží, jen když je vlhkost nad cílem a venku je sušší vzduch, jinak stojí. Cílovou vlhkost nastavíš nahoře na časové ose."
+        : "Cílovou vlhkost a chování ze slunce a ve VT nastavíš nahoře na časové ose. Pravidla spotřebiče pro odvlhčovač neplatí, jiný jeho regulátor v Home Assistantu vypni." }));
     return box;
   }
 
@@ -1441,7 +1445,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const facts = () => [["temperature", " °C", 1], ["humidity", " %", 0]].flatMap(([key, unit, digits]) => zone[key] && known(read[key]()) ? [number(read[key](), digits) + unit] : []).join(" · ");
     const running = () => {
       const { dryer, ac, heating } = found(), mode = ac && this.hass.states[ac.entity]?.state;
-      return [drawing(dryer ?? {}) ? "suší" : "", { cool:"chladí", dry:"suší", heat:"topí" }[mode] ?? "", heating?.share ? "topí" : ""].filter(Boolean).join(" · ");
+      return [drawing(dryer ?? {}) ? dryer.vent ? "větrá" : "suší" : "", { cool:"chladí", dry:"suší", heat:"topí" }[mode] ?? "", heating?.share ? "topí" : ""].filter(Boolean).join(" · ");
     };
     const devices = () => {
       const { dryer, ac } = found(), lines = [];
@@ -1452,7 +1456,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           button.addEventListener("click", () => this.save(({ control }) => { control.zones[index].dry_hand = hand; }));
           return button;
         });
-        lines.push(make("div", { className:"plan-device" }, make("b", { textContent:"Odvlhčovač" }), make("div", { className:"heat-modes", role:"group" }, ...buttons),
+        lines.push(make("div", { className:"plan-device" }, make("b", { textContent:dryer.vent ? "Rekuperace" : "Odvlhčovač" }), make("div", { className:"heat-modes", role:"group" }, ...buttons),
           make("p", { textContent:[known(dryer.watts) ? number(dryer.watts, 0) + " W" : "", dryer.reason].filter(Boolean).join(" · ") })));
       }
       if (zone.ac && ac) lines.push(make("div", { className:"plan-device" }, make("b", { textContent:"Klimatizace" }), ...SmartEnergyHeatingZones.prototype.acControls.call(this, ac)));
@@ -2561,7 +2565,7 @@ class SmartEnergyHeatingProgram extends HeatingPart {
 }
 
 // A plug that is on but draws next to nothing means the dehumidifier rests by its own hygrostat.
-const drawing = ({ on, watts }) => on === true && !(known(watts) && watts < 20);
+const drawing = ({ on, watts, vent }) => on === true && !(known(watts) && watts < (vent ? 5 : 20));
 
 // Opened by a click on the radiator: how it is in each zone and the thermostat of those with heads. Their settings stand below.
 class SmartEnergyHeatingZones extends HeatingPart {
@@ -2670,7 +2674,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
     if (dryer && marked) {
       const drying = drawing(dryer), state = dryer.full ? "full" : drying ? "on" : "off", icon = make("ha-icon");
       icon.setAttribute("icon", dryer.full ? "mdi:cup-water" : "mdi:fan");
-      const mark = make("i", { className:"zone-dryer", title:dryer.full ? "Plná nádobka" : drying ? "Odvlhčovač suší" : "Odvlhčovač stojí" }, icon);
+      const mark = make("i", { className:"zone-dryer", title:dryer.full ? "Plná nádobka" : dryer.vent ? drying ? "Rekuperace větrá" : "Rekuperace stojí" : drying ? "Odvlhčovač suší" : "Odvlhčovač stojí" }, icon);
       mark.dataset.state = state;
       head.append(mark);
     }
@@ -2724,7 +2728,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
         ...settings.dry ? [bar("Vlhkost", settings.dry_program.rows, settings.dry_target, " %", false)] : []];
       if (bars.length) parts.push(make("h4", { textContent:"Program dnes" }), ...bars);
     }
-    if (dryer) parts.push(make("h4", { textContent:"Odvlhčovač" }), ...this.dryerControls(id, dryer));
+    if (dryer) parts.push(make("h4", { textContent:dryer.vent ? "Rekuperace" : "Odvlhčovač" }), ...this.dryerControls(id, dryer));
     if (ac) parts.push(make("h4", { textContent:"Klimatizace" }), ...this.acControls(ac));
     if (airings?.length) {
       parts.push(make("h4", { textContent:"Poslední větrání" }), make("ul", { className:"zone-airings" }, ...airings.map((found) => make("li", {},
@@ -2737,7 +2741,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
   }
 
   dryerControls(id, dryer) {
-    const now = [dryer.on === null ? "nedostupný" : drawing(dryer) ? "Běží" : dryer.on ? "Zapnutý, ale nesuší" : "Stojí", known(dryer.watts) ? `${number(dryer.watts, 0)} W` : ""].filter(Boolean).join(" · ");
+    const now = [dryer.on === null ? "nedostupný" : drawing(dryer) ? "Běží" : dryer.on ? dryer.vent ? "Zapnutá, ale nevětrá" : "Zapnutý, ale nesuší" : "Stojí", known(dryer.watts) ? `${number(dryer.watts, 0)} W` : ""].filter(Boolean).join(" · ");
     const part = this.settingsPart();
     const buttons = [["on", "ON"], ["", "AUTO"], ["off", "OFF"]].map(([hand, text]) => {
       const button = make("button", { type:"button", className:"action", textContent:text, disabled:!dryer.controlled || !part?.state });
@@ -3043,7 +3047,7 @@ class SmartEnergyZoneRule extends HeatingPart {
       for (const own of settings.control.zones) {
         own.heads = own.heads.filter((id) => id !== this.entity);
         if (own.ac === this.entity) Object.assign(own, { ac:"", ac_auto:false });
-        if (own.dryer === this.entity) Object.assign(own, { dryer:"", dry:false, dry_tank:"", dry_hand:"" });
+        if (own.dryer === this.entity) Object.assign(own, { dryer:"", dry:false, dry_tank:"", dry_hand:"", vent:false });
       }
     });
     if (this.retyped && held.length) {
@@ -3072,8 +3076,11 @@ class SmartEnergyZoneRule extends HeatingPart {
     const free = !this.kind || this.kind === "heatpump";
     const heats = ["valve", "heating"].includes(this.kind) || free && (zones.some((zone) => zone.heads.includes(this.entity)) || climate && modes.includes("heat") && !modes.includes("cool"));
     const cools = climate && (this.kind === "ac" || free && !heats);
-    if (!free && !heats && !cools && this.kind !== "dehumidifier") {
+    // A heat recovery unit dries the room with the outdoor air; the zone can only switch it, not set a thermostat.
+    const vent = this.kind === "recuperation" && ["switch", "input_boolean", "fan"].includes(this.entity.split(".")[0]);
+    if (!free && !heats && !cools && !vent && this.kind !== "dehumidifier") {
       this.leftOver(zones);
+      if (this.kind === "recuperation") this.append(make("p", { className:"hint", textContent:"Rekuperaci řídí TH zóna, jen když je spotřebič spínač nebo ventilátor (switch, fan)." }));
       return;
     }
     const device = cools ? "ac" : "dryer", run = cools ? "ac_auto" : "dry", goal = heats ? "target" : cools ? "ac_cool" : "dry_target";
@@ -3085,7 +3092,7 @@ class SmartEnergyZoneRule extends HeatingPart {
     const index = zones.findIndex(holds), zone = zones[index];
     // Taken out of its zone here, it can be put into another one right away.
     this.had ||= Boolean(zone);
-    if (!this.had && !["dehumidifier", "heating"].includes(this.kind) && !climate) {
+    if (!this.had && !["dehumidifier", "heating", "recuperation"].includes(this.kind) && !climate) {
       this.replaceChildren();
       this.tell(false);
       return;
@@ -3116,11 +3123,13 @@ class SmartEnergyZoneRule extends HeatingPart {
           if (wanted !== "") Object.assign(list[wanted], { heat:true, output, heads:[...list[wanted].heads, this.entity] });
           return;
         }
-        if (zone) Object.assign(list[index], { [device]:"", [run]:false, ...cools ? {} : { dry_tank:"", dry_hand:"" } });
-        if (wanted !== "") Object.assign(list[wanted], { [device]:this.entity, [run]:true });
+        if (zone) Object.assign(list[index], { [device]:"", [run]:false, ...cools ? {} : { dry_tank:"", dry_hand:"", vent:false } });
+        if (wanted !== "") Object.assign(list[wanted], { [device]:this.entity, [run]:true, ...cools ? {} : { vent } });
       });
     });
     const dries = !heats && !cools;
+    // The type was changed between a dehumidifier and a heat recovery unit while the zone holds the appliance.
+    if (dries && zone && this.retyped && Boolean(zone.vent) !== vent) this.save((settings) => { Object.assign(settings.control.zones[index], { vent, dry_tank:"" }); });
     const rows = [line("Regulátor", make("div", { className:"heat-modes", role:"group" }, ...kinds)), line("TH zóna", select)];
     if (relay) {
       const how = make("select", { ariaLabel:"Spínání" }, ...[["switch", "Zapnuto / vypnuto"], ["pwm", "PWM (v cyklech)"]].map(([value, textContent]) => make("option", { value, textContent, selected:value === output })));
@@ -3132,7 +3141,7 @@ class SmartEnergyZoneRule extends HeatingPart {
       });
       rows.push(line("Spínání", how));
     }
-    if (dries && zone) {
+    if (dries && !vent && zone) {
       const tank = make("select", { ariaLabel:"Plná nádobka" }, make("option", { value:"", textContent:"bez čidla" }),
         ...Object.values(this.hass.states).filter((state) => state.entity_id.startsWith("binary_sensor."))
           .map((state) => [state.entity_id, state.attributes.friendly_name ?? state.entity_id]).sort((left, right) => left[1].localeCompare(right[1], "cs"))

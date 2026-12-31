@@ -79,3 +79,14 @@ def test_the_zone_switches_its_dryer(monkeypatch):
     zone["dry_tank"] = "binary_sensor.tank"
     asyncio.run(dryers.run([], data, False))
     assert calls[-1] == ("turn_off", "switch.dryer")
+
+
+def test_a_heat_recovery_unit_dries_with_the_outdoor_air():
+    unit = clean_zones({"zones": [{"dryer": "fan.hrv", "dry": True, "vent": True}]})[0]
+
+    def ask(**changes):
+        facts = {"humidity": 62, "target": 55, "source": "vt", "window_open": False, "outdoor": 20, "on": False, "gain": 3, **changes}
+        return decide(unit, **facts)[0]
+    # Neither the expensive hour nor the warmth outside holds it back; wetter air outdoors and an open window do.
+    assert ask() and ask(gain=None)
+    assert not ask(gain=0.5) and not ask(gain=-2) and not ask(window_open=True) and not ask(humidity=55)

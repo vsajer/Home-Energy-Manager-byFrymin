@@ -32,21 +32,28 @@ def program_target(rows, basic, local):
     return basic
 
 
-def decide(zone, *, humidity, target, source, window_open, outdoor, on):
-    """(should it run, why); None for the first part means HEM leaves it as it is."""
+def decide(zone, *, humidity, target, source, window_open, outdoor, on, gain=None):
+    """(should it run, why); None for the first part means HEM leaves it as it is.
+
+    gain: grams of water per m³ the outdoor air holds less than the room, for a heat recovery unit."""
     if zone["dry_window"] and window_open:
         return False, "Okno je otevřené."
-    if zone["dry_outdoor"] and outdoor is not None and outdoor >= zone["dry_outdoor"]:
+    vent = zone.get("vent")
+    # A heat recovery unit draws little and dries with the outdoor air: neither its price nor the warmth outside holds it back.
+    if not vent and zone["dry_outdoor"] and outdoor is not None and outdoor >= zone["dry_outdoor"]:
         return False, f"Venku je {outdoor:g} °C, stačí větrat."
     if humidity is None:
         return False, "Vlhkost zóny se nehlásí."
+    if vent and gain is not None and gain < 1:
+        return False, "Venku je stejně vlhko, větrání nepomůže."
     mould = zone["dry_mould"] and humidity >= zone["dry_mould"]
     if source == "solar":
         target = min(target, zone["dry_solar"])
-    elif source == "vt" and not mould and not (on and humidity > target) and humidity < zone["dry_vt"]:
+    elif source == "vt" and not vent and not mould and not (on and humidity > target) and humidity < zone["dry_vt"]:
         return False, f"Drahý proud, suším až od {zone['dry_vt']:g} %."
     if humidity >= target + HYSTERESIS or mould or on and humidity > target:
-        return True, f"Suším na {target:g} %." if not mould else "Suším kvůli plísni."
+        doing = "Větrám" if vent else "Suším"
+        return True, f"{doing} na {target:g} %." if not mould else f"{doing} kvůli plísni."
     return False, f"Vlhkost je v pořádku, cíl {target:g} %."
 
 

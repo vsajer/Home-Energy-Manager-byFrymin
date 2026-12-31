@@ -2,7 +2,7 @@
 
 from homeassistant.util import dt as dt_util
 
-from .drying import decide, program_target
+from .drying import absolute, decide, program_target
 from .heating import reading
 
 REST_SECONDS = 600  # a compressor must not be switched on and off in quick turns
@@ -21,6 +21,19 @@ class ZoneDryers:
     def taken(self):
         """{entity: zone} of the dehumidifiers HEM switches for a zone."""
         return {zone["dryer"]: zone for zone in self.zones() if zone.get("dryer") and zone["dry"]}
+
+    def gain(self, zone):
+        """How much less water the outdoor air holds than the room's, g/m³; None when it cannot be told."""
+        thermostat = self.controller.heating.thermostat
+        state = self.hass.states.get(zone["temperature"]) if zone["temperature"] else None
+        sensor = self.hass.states.get(zone["humidity"]) if zone["humidity"] else None
+        if state is None or sensor is None:
+            return None
+        temperature = state.attributes.get("current_temperature") if zone["temperature"].startswith("climate.") else state.state
+        inside = absolute(reading(temperature, state.attributes.get("unit_of_measurement"), "°C"),
+                          reading(sensor.state, sensor.attributes.get("unit_of_measurement"), "%"))
+        outside = absolute(thermostat._outside(dt_util.utcnow().timestamp()), thermostat._outside_humidity())
+        return None if inside is None or outside is None else inside - outside
 
     def headed(self):
         """{entity: zone} of the radiator heads HEM moves for a zone."""
@@ -41,13 +54,13 @@ class ZoneDryers:
             hand = item.automation.get("override") if item and item.automation else None
             hand = hand or zone["dry_hand"]
             told = published[zone["id"]] = {
-                "entity": entity, "on": on, "target": target, "hand": hand, "controlled": zone["dry"],
+                "entity": entity, "on": on, "target": target, "hand": hand, "controlled": zone["dry"], "vent": zone["vent"],
                 "name": state.attributes.get("friendly_name", entity) if state is not None else entity,
                 "watts": item.measured_w if item else None, "reason": "HEM jen ukazuje, nespíná."}
             tank = self.hass.states.get(zone["dry_tank"]) if zone["dry_tank"] else None
             full = told["full"] = tank is not None and tank.state == "on"
             if on is None:
-                told["reason"] = "Odvlhčovač není dostupný."
+                told["reason"] = "Rekuperace není dostupná." if zone["vent"] else "Odvlhčovač není dostupný."
                 continue
             if not zone["dry"]:
                 continue
@@ -66,7 +79,8 @@ class ZoneDryers:
                     humidity=reading(sensor.state, sensor.attributes.get("unit_of_measurement"), "%") if sensor is not None else None,
                     source="solar" if source else "nt" if controller._flag("tariff") is True else "vt",
                     window_open=window is not None and controller.heating.thermostat.aired(zone["window"]),
-                    outdoor=controller.heating.thermostat._outside(dt_util.utcnow().timestamp()))
+                    outdoor=controller.heating.thermostat._outside(dt_util.utcnow().timestamp()),
+                    gain=self.gain(zone) if zone["vent"] else None)
                 forced = not wanted and window is not None and controller.heating.thermostat.aired(zone["window"])
             if full:
                 wanted, forced, told["reason"] = False, True, "Plná nádobka, vylij ji."
