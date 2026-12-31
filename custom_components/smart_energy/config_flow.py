@@ -11,10 +11,9 @@ from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
 from .const import (
     CONTROL_DEFAULTS, CONTROL_RANGES, DOMAIN, ENTITY_DOMAINS, NAME, OPTIONAL_ENTITIES,
-    OUTLET_DEFAULTS, OUTLET_RANGES, valid_control_limits,
+    valid_control_limits,
 )
 from .entity_roles import ROLE_QUANTITIES, unit_factor
-from .outlets import valid_outlet_meter
 
 
 def entity_schema(values: dict):
@@ -86,12 +85,9 @@ class SmartOptionsFlow(OptionsFlowWithReload):
     """Configure operating limits and which actuators are enabled."""
 
     async def async_step_init(self, user_input=None):
+        # The plugs are added and changed in HEM's own panel, so only the limits are left here.
         self._saved = dict(self.config_entry.options)
-        self._outlets = list(self._saved.get("outlets", []))
-        menu = ["operating", "add_outlet"]
-        if self._outlets:
-            menu.extend(("edit_outlet", "remove_outlet"))
-        return self.async_show_menu(step_id="init", menu_options=menu)
+        return await self.async_step_operating()
 
     async def async_step_operating(self, user_input=None):
         errors = {}
@@ -110,75 +106,3 @@ class SmartOptionsFlow(OptionsFlowWithReload):
             not (key.startswith("priority_") or key.endswith("_priority"))
         })
         return self.async_show_form(step_id="operating", data_schema=schema, errors=errors)
-
-    async def async_step_add_outlet(self, user_input=None):
-        self._selected = None
-        return await self.async_step_outlet(user_input)
-
-    async def async_step_edit_outlet(self, user_input=None):
-        if user_input is not None:
-            self._selected = user_input["entity"]
-            return await self.async_step_outlet()
-        return self._pick_outlet("edit_outlet")
-
-    async def async_step_remove_outlet(self, user_input=None):
-        if user_input is not None:
-            current = self.config_entry.options.get("outlets", [])
-            return self._save_outlets([x for x in current if x["entity"] != user_input["entity"]])
-        return self._pick_outlet("remove_outlet")
-
-    def _pick_outlet(self, step):
-        options = {x["entity"]: x["entity"] for x in self._outlets}
-        return self.async_show_form(step_id=step, data_schema=vol.Schema({
-            vol.Required("entity"): vol.In(options),
-        }))
-
-    def _save_outlets(self, outlets):
-        options = {**self.config_entry.options, "outlets": outlets}
-        if "appliance_deadlines" in options:
-            retained = {item["entity"] for item in outlets}
-            options["appliance_deadlines"] = {key: value for key, value in options["appliance_deadlines"].items() if key in retained}
-        return self.async_create_entry(data=options)
-
-    async def async_step_outlet(self, user_input=None):
-        errors = {}
-        other = [x for x in self.config_entry.options.get("outlets", []) if x["entity"] != self._selected]
-        current = next((x for x in self._outlets if x["entity"] == self._selected), {})
-        if user_input is not None:
-            reserved = {self.config_entry.data.get(role) for role in ("session", "source", "wallbox_source")}
-            meter = user_input.get("power_sensor")
-            if user_input["entity"] in reserved | {x["entity"] for x in other}:
-                errors["entity"] = "outlet_reserved"
-            elif meter and not valid_outlet_meter(self.hass.states, self.config_entry.data, other,
-                                                  meter, current.get("power_sensor")):
-                errors["power_sensor"] = "invalid_outlet_meter"
-            else:
-                if user_input.get("protection_only"):
-                    user_input["restart_after_overload"] = False
-                settings = {**OUTLET_DEFAULTS, **current, **user_input}
-                if user_input.get("power_sensor") is None:
-                    settings.pop("power_sensor", None)
-                if automation := current.get("automation"):
-                    previous = automation["mode"]
-                    mode = ("protection" if settings.get("protection_only") else
-                            "rules" if settings["enabled"] and previous == "rules" else
-                            "solar" if settings["enabled"] else
-                            "monitor" if previous == "monitor" else "manual")
-                    settings["automation"] = {**automation, "mode": mode}
-                return self._save_outlets([*other, settings])
-
-        values = {**current, **(user_input or {})}
-        schema = vol.Schema({
-            vol.Required("entity"): EntitySelector(EntitySelectorConfig(domain="switch")),
-            vol.Required("enabled", default=False): bool,
-            vol.Optional("protection_only", default=False): bool,
-            vol.Required("restart_after_overload", default=False): bool,
-            vol.Optional("power_sensor"): EntitySelector(EntitySelectorConfig(domain="sensor")),
-            **{vol.Required(key, default=OUTLET_DEFAULTS[key]): vol.All(
-                vol.Coerce(int), vol.Range(min=minimum, max=maximum)
-            ) for key, (minimum, maximum) in OUTLET_RANGES.items()},
-        })
-        return self.async_show_form(
-            step_id="outlet", data_schema=self.add_suggested_values_to_schema(schema, values),
-            errors=errors,
-        )

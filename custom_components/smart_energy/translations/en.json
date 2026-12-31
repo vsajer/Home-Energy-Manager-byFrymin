@@ -226,50 +226,10 @@
         "data_description": {
           "control_source": "Enable after verifying the ATS positions and that transfer hardware interlocks the two sources."
         }
-      },
-      "init": {
-        "title": "Controller settings",
-        "menu_options": {
-          "operating": "Limits, priorities and enable controls",
-          "add_outlet": "Add a solar outlet",
-          "edit_outlet": "Edit an outlet",
-          "remove_outlet": "Remove an outlet"
-        }
-      },
-      "outlet": {
-        "title": "Solar outlet",
-        "description": "Select an outlet on EPS. Enter the appliance load and how long the outlet should stay on or off.",
-        "data": {
-          "entity": "Outlet",
-          "enabled": "Include in automatic control",
-          "priority": "Outlet priority (-5 to +5)",
-          "watts": "Estimated appliance power (W)",
-          "power_sensor": "Live power sensor",
-          "min_on_s": "Minimum on time (s)",
-          "min_off_s": "Minimum off time (s)",
-          "restart_after_overload": "Automatic restart after overload shedding",
-          "protection_only": "EPS protection only, no automatic start",
-          "indicator_w": "Indicator power threshold (W)",
-          "indicator_hold_s": "Indicator afterglow (s)"
-        }
-      },
-      "edit_outlet": {
-        "title": "Edit an outlet",
-        "data": {
-          "entity": "Outlet"
-        }
-      },
-      "remove_outlet": {
-        "title": "Remove an outlet",
-        "data": {
-          "entity": "Outlet"
-        }
       }
     },
     "error": {
       "source_requires_ev": "Enable charging control before enabling source switching.",
-      "outlet_reserved": "This switch is already an outlet or is reserved for EV or source control.",
-      "invalid_outlet_meter": "Select a dedicated power sensor in W or kW.",
       "invalid_limits": "Check the relationship between the configured limits."
     }
   }

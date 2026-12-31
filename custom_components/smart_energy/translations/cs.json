@@ -226,50 +226,10 @@
         "data_description": {
           "control_source": "Zapni až po ověření poloh ATS přepínače a hardwarového blokování obou zdrojů proti propojení."
         }
-      },
-      "init": {
-        "title": "Nastavení regulátoru",
-        "menu_options": {
-          "operating": "Limity, priority a aktivace",
-          "add_outlet": "Přidat solární zásuvku",
-          "edit_outlet": "Upravit zásuvku",
-          "remove_outlet": "Odebrat zásuvku"
-        }
-      },
-      "outlet": {
-        "title": "Solární zásuvka",
-        "description": "Vyber zásuvku na EPS. Nastav příkon připojeného spotřebiče a dobu, po kterou má zásuvka zůstat zapnutá nebo vypnutá.",
-        "data": {
-          "entity": "Zásuvka",
-          "enabled": "Zařadit do automatického řízení",
-          "priority": "Priorita zásuvky (−5 až +5)",
-          "watts": "Orientační příkon spotřebiče (W)",
-          "power_sensor": "Senzor aktuálního příkonu",
-          "min_on_s": "Minimální doba zapnutí (s)",
-          "min_off_s": "Minimální doba vypnutí (s)",
-          "restart_after_overload": "Automatický návrat po odstavení přetížením",
-          "protection_only": "Pouze ochrana EPS, bez automatického zapnutí",
-          "indicator_w": "Příkon pro rozsvícení (W)",
-          "indicator_hold_s": "Dosvit ikony (s)"
-        }
-      },
-      "edit_outlet": {
-        "title": "Upravit zásuvku",
-        "data": {
-          "entity": "Zásuvka"
-        }
-      },
-      "remove_outlet": {
-        "title": "Odebrat zásuvku",
-        "data": {
-          "entity": "Zásuvka"
-        }
       }
     },
     "error": {
       "source_requires_ev": "Pro přepínání přes IN Grid relé musí být povoleno řízení nabíjení.",
-      "outlet_reserved": "Zásuvka už je přidaná nebo slouží k řízení nabíječky či ATS.",
-      "invalid_outlet_meter": "Vyber samostatný senzor příkonu ve W nebo kW.",
       "invalid_limits": "Zkontroluj vztah limitů a rozsahů."
     }
   }
