@@ -2570,6 +2570,8 @@ class SmartEnergyHeatingZones extends HeatingPart {
         .zone-tile em[data-level=mid] { color:#ffc45e; } .zone-tile em[data-level=bad] { color:#fff; background:#d9331a; border-radius:6px; padding:0 5px; }
         .zone-advice { justify-content:center !important; border-radius:7px; font-size:12.5px; font-weight:700; border:1px solid #ffffff33; color:#c5d4e2; }
         .zone-advice[data-kind=vent] { background:#1597ff; border-color:#1597ff; color:#fff; } .zone-advice[data-kind=airing] { background:#06294a; color:#fff; } .zone-advice[data-kind=close] { background:#0f7a45; border-color:#0f7a45; color:#fff; }
+        .zone-head { display:flex; align-items:center; gap:2px; font-style:normal; font-size:12px; font-weight:700; color:#8fa3b6; } .zone-head ha-icon { --mdc-icon-size:19px; }
+        .zone-head[data-state=on] { color:#ff9d45; } .zone-head[data-state=mute] { color:#ff6a52; }
         .zone-dryer { display:grid; place-items:center; width:22px; height:22px; color:#8fa3b6; } .zone-dryer ha-icon { --mdc-icon-size:21px; }
         .zone-dryer[data-state=on] { color:#ffdd33; } .zone-dryer[data-state=on] ha-icon { animation:zone-spin 1.6s linear infinite; }
         .zone-dryer[data-state=full] { color:#fff; background:#e0311a; border-radius:50%; animation:zone-blink 1s ease-in-out infinite; } .zone-dryer[data-state=full] ha-icon { --mdc-icon-size:15px; }
@@ -2650,7 +2652,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
     return at.toDateString() === new Date().toDateString() ? at.toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" }) : `${at.getDate()}. ${at.getMonth() + 1}.`;
   }
 
-  tile({ id, name, temperature, humidity, window, air, airings, dryer }) {
+  tile({ id, name, temperature, humidity, window, air, airings, dryer, heating }) {
     const tile = make("button", { type:"button", className:"zone-tile" });
     tile.setAttribute("aria-expanded", String(id === this.chosen));
     tile.toggleAttribute("data-open", window === "open");
@@ -2658,6 +2660,17 @@ class SmartEnergyHeatingZones extends HeatingPart {
     if (level) tile.style.setProperty("--c", { bad:"#ff4b2b", mid:"#ffc45e", ok:"#3ecf6a" }[level]);
     const { airing_time:aired = true, dryer_icon:marked = true, advice:advised = true } = this.options ?? {};
     const head = make("span", {}, make("b", { textContent:name }), make("small", { textContent:aired ? this.lastAiring(airings) : "" }));
+    if (heating) {
+      // What the radiator heads of the zone do; a valve also tells the setpoint it has been given.
+      const { setpoints } = heating, silent = setpoints && !setpoints.length;
+      const warms = heating.runs && heating.on && !heating.window && (setpoints ? heating.text === "Přitápí." : Boolean(heating.active));
+      const state = silent ? "mute" : warms ? "on" : "off", icon = make("ha-icon");
+      icon.setAttribute("icon", "mdi:radiator");
+      const told = setpoints?.length ? [...new Set(setpoints)].map((value) => number(value)).join("/") + "°" : "";
+      const mark = make("i", { className:"zone-head", title:silent ? "Hlavice neodpovídá" : `Hlavice: ${heating.text}${told ? ` Nastaveno ${told}.` : ""}` }, icon, told);
+      mark.dataset.state = state;
+      head.append(mark);
+    }
     if (dryer && marked) {
       const drying = drawing(dryer), state = dryer.full ? "full" : drying ? "on" : "off", icon = make("ha-icon");
       icon.setAttribute("icon", dryer.full ? "mdi:cup-water" : "mdi:fan");
