@@ -1,5 +1,10 @@
 # Změny
 
+## 6.9.1
+
+- **Karta TH zóny:** zadaný počet sloupců se teď vejde, dlaždice se kvůli němu mohou zúžit (dřív se při šesti zónách šestá zalomila a byla schovaná).
+- **Po aktualizaci:** stránka, která zůstala otevřená na staré verzi, to sama řekne a nabídne obnovení.
+
 ## 6.9.0
 
 - **Koupelnový ventilátor a odsavač v TH zóně:** u spotřebiče tohoto typu se vybírá TH zóna jako „Pravidlo 1“, stejně jako u odvlhčovače nebo rekuperace.
