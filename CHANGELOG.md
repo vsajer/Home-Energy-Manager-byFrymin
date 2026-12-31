@@ -1,5 +1,15 @@
 # Změny
 
+## 5.5.0
+
+- **Vlhkost v TH zónách:** voda ve vzduchu uvnitř a venku, rada kdy a jak dlouho větrat a posledních pět větrání.
+- **Odvlhčovač v zóně:** cílová vlhkost, chování ze slunce a v drahém proudu, nesuší při otevřeném okně, teplu venku nebo plné nádobce, hlídá plíseň. Spínání je vypnuté, dokud ho v zóně nezaškrtneš; pak se pravidla spotřebiče nepoužijí.
+- **Dlaždice a karta zóny:** teplota, vlhkost, rada k oknu, stav odvlhčovače, topení a program dne.
+- **Nastavení integrace** jen zapíná a vypíná řízení HEM, ostatní je v panelu.
+- **Pohyb v domě** vrátí režim PRYČ zpět na DOMA.
+- **Grafy** po klepnutí na hodnotu.
+- **Měnič** má na obrázku kulatý znak.
+
 ## 5.4.1
 
 - **Pohyb v domě:** na kartě TH zóny lze vybrat čidlo celého domu (jinak se bere ze všech zón), dobu bez pohybu a zapnout přepnutí prázdného domu na PRYČ.
