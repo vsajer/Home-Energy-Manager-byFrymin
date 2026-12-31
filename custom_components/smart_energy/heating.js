@@ -2995,7 +2995,7 @@ class SmartEnergyZoneRule extends HeatingPart {
   headSettings(zone, index) {
     const hass = document.querySelector("home-assistant")?.hass ?? this.hass;
     const line = (label, ...elements) => make("div", { className:"plan-device" }, make("b", { textContent:label }), ...elements);
-    const rows = [make("h4", { textContent:"Nastavení hlavice" })];
+    const rows = [];
     if (zone) {
       const box = make("input", { type:"checkbox", checked:Boolean(zone.window_heads) });
       box.addEventListener("change", (event) => {
@@ -3116,12 +3116,13 @@ class SmartEnergyZoneRule extends HeatingPart {
       });
       rows.push(make("p", { className:"hint" }, heats ? "Teplotu, program a okna nastavíš v " : "Cíl, chování ze slunce a v NT a VT a ochrany nastavíš v ", link, "."));
     }
-    if (heats) rows.push(...this.headSettings(zone, index));
     const what = heats ? "topení" : cools ? "klimatizace" : "vlhkosti";
     const summary = !zone ? `Pravidlo 1: Regulátor ${what}, vyber TH zónu.`
       : `Pravidlo 1: Regulátor ${what} podle TH zóny ${name}, ${cools ? "chlaď na" : "drž"} ${number(zone[goal])} ${heats || cools ? "°C" : "%"}${on ? "" : " (vypnutý)"}.`;
     const open = this.querySelector("details")?.open ?? true;
-    this.replaceChildren(make("style", { textContent:ruleStyles }), make("details", { className:"zone-rule", open }, make("summary", { textContent:summary }), ...rows), make("p", { className:"message heat-message", role:"status" }));
+    this.replaceChildren(make("style", { textContent:ruleStyles }), make("details", { className:"zone-rule", open }, make("summary", { textContent:summary }), ...rows),
+      ...heats ? [make("details", { className:"zone-rule head-settings", open:this.querySelector(".head-settings")?.open ?? true }, make("summary", { textContent:"Nastavení hlavice" }), ...this.headSettings(zone, index))] : [],
+      make("p", { className:"message heat-message", role:"status" }));
   }
 }
 

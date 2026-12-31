@@ -1174,7 +1174,8 @@ export class ApplianceEditor {
     this.typeBox.replaceChildren();
     this.typeBox.hidden = Boolean(this.isLinkedBoiler());
     this.typeFields(this.typeBox);
-    this.sentenceBox.before(this.typeBox);
+    // The type comes first: it says what the rest of the form is about.
+    (this.form.querySelector(".appliance-quick") ?? this.sentenceBox).before(this.typeBox);
   }
 
   applyType(kind) {
