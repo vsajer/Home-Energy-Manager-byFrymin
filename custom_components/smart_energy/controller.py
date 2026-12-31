@@ -23,6 +23,7 @@ from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, SOURCE_ROLES, notify_target
 from .departure import plan_departure
 from . import water_rules
 from .device_rules import decide
+from .zone_dryer import ZoneDryers
 from .history import CHARGING_MIN_W, source_category, counts_hours, run_limits
 from .entity_roles import quantity_value, vehicle_climate_active
 from .indicator import Indicator
@@ -75,6 +76,7 @@ class EnergyController:
         self.outlet_settings = self._allowed_outlets(entry.options.get("outlets", []))
         self.listeners = []
         self.diagnostics = {"ev": {}, "boiler": {}, "outlets": {}, "heating": {}}
+        self.dryers = ZoneDryers(hass, self)
         self._unsubscribe_states = None
         self._unsubscribe_tick = None
         self._unsubscribe_indicator = None
@@ -1440,6 +1442,7 @@ class EnergyController:
         recovering = self._check_eps_recovery(data.eps_w, alarm, clock)
         eps_hold = alarm == "unknown" or data.eps_w is None or recovering
         appliance = await self._appliance_actions(outlets, data, eps_hold or hard_overload)
+        await self.dryers.run(outlets, data, eps_hold or hard_overload)
         vehicle_soc = self._read_wallbox_measurement("ev_soc", "percent", fresh=True)
         current_a = self._read_wallbox_measurement("current", "setpoint")
         temp = self._measurement("inverter_temperature", "temperature", fresh=True)
@@ -2172,6 +2175,7 @@ class EnergyController:
         now = dt_util.utcnow()
         local_now = dt_util.as_local(now)
         restart_blocked = set(self.entry.options.get("outlet_restart_blocked", []))
+        dried = self.dryers.taken()
         outlets = []
         for item in self.outlet_settings:
             state = self.hass.states.get(item["entity"])
@@ -2195,6 +2199,11 @@ class EnergyController:
                 # ON/OFF from the list: the budget plan must not switch it, protections still do.
                 automation = {**automation, "mode": "rules"}
                 item = {**item, "enabled": True, "protection_only": False, "automation": automation}
+            if item["entity"] in dried and item.get("priority") != 3:
+                # A TH zone switches it; of the appliance only the overload protection and ON or OFF stay.
+                automation = {**{key: automation[key] for key in ("name", "icon", "overload", "estimate_w", "override")
+                                 if key in automation}, "mode": "zone", "solar_only": False}
+                item = {**item, "enabled": True, "protection_only": True, "automation": automation}
             blocked = bool(automation.get("blocks") and self._appliance_blocks(automation, local_now)
                            or self._window_open(automation))
             age = (now - state.last_changed).total_seconds() if state else 0
@@ -2273,7 +2282,7 @@ class EnergyController:
         candidates = []
         for item in outlets:
             config = item.automation
-            if not config:
+            if not config or config["mode"] == "zone":
                 continue
             mode = config["mode"]
             run = self._appliance_runs.get(item.entity)
@@ -2871,6 +2880,7 @@ class EnergyController:
                 "enabled": item.enabled and item.priority != 3, "on": plugged[item.entity], "target_on": item.entity in plan.targets,
                 "always_on": item.priority == 3,
                 "protection_only": item.enabled and item.priority != 3 and item.protection_only,
+                "zone": dried[item.entity]["id"] if item.entity in (dried := self.dryers.taken()) else None,
                 "decision": reason if item.entity in (plan.turn_off, plan.turn_on) else None,
                 "statistics": used[item.entity],
                 "restart_blocked": item.restart_blocked,

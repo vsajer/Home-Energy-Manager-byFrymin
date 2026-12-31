@@ -13,6 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from .drying import SHORT_SECONDS, absolute, advice
 from .heating import CONDITIONS, Pace, clean_thermostat, early_start, holiday, lowered, program_at, reading, wanted
 from .heating_control import Pulse, Regulation, ahead, share
 from .room_heads import RoomHeads
@@ -38,6 +39,7 @@ class HeatingThermostat:
         self.pulse = Pulse()
         self.pace = Pace()
         self.heads = RoomHeads(hass, entry, self)
+        self.airings, self._opened = {}, {}  # past airings of the zones and the windows open now
         self._forecast, self._forecast_at, self._forecast_asked = [], None, None
         self.published = {"enabled": False}
         self.warnings = []
@@ -54,7 +56,8 @@ class HeatingThermostat:
         self._demand = False
         self._closed = False
 
-    def load(self, data, heads=None, pace=None):
+    def load(self, data, heads=None, pace=None, airings=None):
+        self.airings = airings or {}
         self.regulation = Regulation(data)
         self.pace = Pace(pace)
         self.heads.load(heads)
@@ -318,6 +321,41 @@ class HeatingThermostat:
     def aired(self, entity):
         return self._open(entity) is not None
 
+    def _air(self, zone, temperature, humidity):
+        """Water in the air of a room, what to do with its window and the last airings."""
+        now = dt_util.utcnow()
+        state = self.hass.states.get(zone["window"]) if zone["window"] else None
+        history = self.airings.get(zone["id"], [])
+        opened = self._opened.get(zone["id"])
+        window_open = state is not None and state.state == "on"
+        if window_open and not opened:
+            self._opened[zone["id"]] = (state.last_changed, humidity)
+        elif state is not None and state.state == "off" and opened:
+            del self._opened[zone["id"]]
+            seconds = round((state.last_changed - opened[0]).total_seconds())
+            if seconds >= 30:
+                history = self.airings[zone["id"]] = [
+                    {"at": round(opened[0].timestamp()), "seconds": seconds, "before": opened[1], "after": humidity}, *history][:5]
+                self.monitor.save_soon()
+        # The sensor is slow, so what the airing has done shows only some minutes after the window is shut.
+        if history and state is not None and state.state == "off" and now.timestamp() - history[0]["at"] - history[0]["seconds"] < 600 \
+                and history[0]["after"] != humidity:
+            history[0]["after"] = humidity
+            self.monitor.save_soon()
+        last = next((found for found in history if found["seconds"] >= SHORT_SECONDS), None)
+        outdoor = self._outside(now.timestamp())
+        inside, outside = absolute(temperature, humidity), absolute(outdoor, self._outside_humidity())
+        found = advice(
+            inside=inside, outside=outside, humidity=humidity, window_open=window_open,
+            opened_for=(now - state.last_changed).total_seconds() if window_open else 0,
+            since_aired=now.timestamp() - last["at"] - last["seconds"] if last else None, outdoor_temperature=outdoor,
+        ) if state is not None else None
+        dryers = getattr(self.controller, "dryers", None)
+        dryer = dryers.published.get(zone["id"]) if dryers else None
+        return {**({"absolute": inside, "outside_absolute": outside} if inside is not None else {}),
+                **({"air": found} if found else {}), **({"airings": history} if history else {}),
+                **({"dryer": dryer} if dryer else {})}
+
     def rooms(self):
         """What the rooms measure, for the rules of the appliances; "*" stands for every window of the house."""
         control, result = self.monitor.settings["control"], []
@@ -328,10 +366,13 @@ class HeatingThermostat:
         for index, zone in enumerate(control["zones"]):
             state = self.hass.states.get(zone["humidity"]) if zone["humidity"] else None
             measured = self.hass.states.get(zone["temperature"]) if zone["temperature"] else None
+            humidity = reading(state.state, state.attributes.get("unit_of_measurement"), "%") if state is not None else None
+            temperature = self._temperature(zone["temperature"])[0] if zone["temperature"] else None
             result.append({
+                **self._air(zone, temperature, humidity),
                 "id": zone["id"], "name": zone["name"] or measured and measured.attributes.get("friendly_name") or self._name(zone["window"]) or f"TH zóna {index + 1}",
-                "temperature": self._temperature(zone["temperature"])[0] if zone["temperature"] else None,
-                "humidity": reading(state.state, state.attributes.get("unit_of_measurement"), "%") if state is not None else None,
+                "temperature": temperature,
+                "humidity": humidity,
                 "window": window(zone["window"]),
                 **({"motion": "away" if self.absent(zone) else "here"} if zone["motion"] else {}),
                 **({"heating": self.heads.published[zone["id"]]} if zone["id"] in self.heads.published else {})})

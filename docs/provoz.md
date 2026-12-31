@@ -77,6 +77,22 @@ U klimatizace auta se ukáže vločka, když na autě může být námraza: venk
 - V Událostech topení je začátek i konec topení a ohřevu vody, u konce i jak dlouho běžely.
 - Události posílá HEM na sběrnici jako `smart_energy_heating_message` s poli `kind` a `text`. Dokud není načtená stará integrace, posílá je i pod jejím názvem `ems_esp_boiler_monitor_message`, takže tvoje automatizace fungují dál.
 
+## Vlhkost v TH zónách
+
+Zóna s teploměrem a vlhkoměrem počítá, kolik gramů vody je v m³ vzduchu uvnitř a venku (venkovní čidlo nebo počasí), a radí s oknem: **Vyvětrej** (3 až 10 minut podle teploty venku), **ještě N min**, **Zavři okno**, **Teď nevětrej** nebo kdy se zeptá znovu. Posledních pět větrání si zapamatuje.
+
+Odvlhčovač vybereš v nastavení zóny. Po zaškrtnutí **HEM ho spíná podle této zóny** rozhoduje jen zóna:
+
+- cílová vlhkost, případně jiná v jednom denním okně,
+- ze slunce suší níž, v drahém proudu až od nastavené meze,
+- nesuší při otevřeném okně, teplu venku nebo plné nádobce (čidlo je nepovinné),
+- nad mezí proti plísni suší i v drahém proudu,
+- mezi přepnutími nechá 10 minut; otevřené okno a plná nádobka vypnou hned.
+
+Pravidla u spotřebiče se po tu dobu nepoužívají, zůstávají uložená a po odškrtnutí zase platí. Ochrana při přetížení a ruční ON/OFF platí dál. Jiný regulátor téhož odvlhčovače v Home Assistantu je potřeba vypnout.
+
+Dlaždice zón ukazují teplotu, vlhkost, radu a stav odvlhčovače; po klepnutí se otevře karta zóny.
+
 ## Nabíjení a příprava auta
 
 Wallbox podporuje solární nabíjení, nízký tarif a tlačítko ON pro nabíjení hned. Při zapnutém Soláru i NT má přednost potvrzený stabilní solární přebytek. Při jeho nedostatku může HEM použít síť po 10 minutách potvrzeného nízkého tarifu. Pro síťový provoz přiřaď čerstvé měření zatížené fáze v A. Pro tři fáze přiřaď všechny tři. Proudový limit se vztahuje na každou přiřazenou fázi.

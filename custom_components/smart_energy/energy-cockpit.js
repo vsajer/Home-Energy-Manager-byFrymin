@@ -68,7 +68,7 @@ const skinStyles = skin === "classic" ? "" : `<style>
   .garage, .diagram, .tank-view, .stats > div, .usage li, .day-tile, .news, .rules-panel,
   .detail-dialog dl > div, .card-button:not([aria-pressed="true"]),
   /* The boxes inside the windows: of the heating, of the rules and of the figures. */
-  .heat-box, .heat-part, .heat-readings button, .zone-card, .heat-preview, .heat-sky, .heat-plans-box, .heat-room-heat,
+  .heat-box, .heat-part, .heat-readings button, .zone-detail, .heat-preview, .heat-sky, .heat-plans-box, .heat-room-heat,
   .heat-house-windows, .device-controls, .detail-rules, .detail-rules li, .rules-panel li, .mode-panel, .usage .system div,
   .detail-dialog details.fold, .detail-dialog details.settings-group, .mode-button:not([aria-pressed="true"]),
   dialog button:not([aria-pressed="true"]):not([role="switch"]):not(.plan-round):not(.combo-list button) {

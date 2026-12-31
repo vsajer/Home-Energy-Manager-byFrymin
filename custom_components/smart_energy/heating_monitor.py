@@ -81,7 +81,7 @@ class HeatingMonitor:
         self.counters = HeatingCounters(data.get("counters"))
         self.messages = data.get("messages") or []
         self.memory = data.get("memory") or {}
-        self.thermostat.load(data.get("control"), data.get("heads"), data.get("pace"))
+        self.thermostat.load(data.get("control"), data.get("heads"), data.get("pace"), data.get("airings"))
         try:
             from homeassistant.components.energy.data import async_get_manager
             self._energy = await async_get_manager(self.hass)
@@ -91,7 +91,7 @@ class HeatingMonitor:
     def _snapshot(self):
         return {"counters": self.counters.data, "messages": self.messages, "memory": self.memory,
                 "control": self.thermostat.regulation.snapshot(), "heads": self.thermostat.heads.snapshot(),
-                "pace": self.thermostat.pace.rates}
+                "pace": self.thermostat.pace.rates, "airings": self.thermostat.airings}
 
     def save_soon(self):
         self.store.async_delay_save(self._snapshot, 1)

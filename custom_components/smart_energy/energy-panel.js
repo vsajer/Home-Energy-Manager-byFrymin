@@ -222,6 +222,8 @@ const layout = `
     .sentence-chip { border:1px solid var(--energy-line); border-radius:10px; padding:4px 6px; }
     .appliance-sentences .sentence-rule :is(input, select) { width:auto; max-width:100%; min-width:0; }
     .appliance-sentences .sentence-rule input[type="number"] { width:90px; }
+    .zone-note:empty { display:none; }
+    .outlet-form[data-zone] :is(.appliance-rules, .appliance-quick), .outlet-form[data-zone] .appliance-sentences > :not(.overload-rule) { display:none; }
     .appliance-rule-part { margin:12px 0; border-top:1px solid var(--energy-line); }
     .appliance-rule-part h4 { margin:8px 0; }
     .appliance-test { margin:8px 0; padding:8px; border-radius:8px; background:var(--energy-tint); }
@@ -691,6 +693,7 @@ const layout = `
           </div>
           <div class="appliance-quick buttons"></div>
           <p class="hint appliance-readings" hidden></p>
+          <p class="hint zone-note"></p>
           <div class="outlet-rules">
           <div class="appliance-sentences" hidden></div>
           <section class="appliance-rules">
@@ -1702,6 +1705,10 @@ class SmartEnergyPanel extends HTMLElement {
       const mode = fields.priority === 3 ? "monitor" :
         fields.automation?.mode ?? (selected ? fields.enabled ? fields.protection_only ? "protection" : "solar" : "manual" : "monitor");
       this.applianceEditor.load(fields.automation);
+      // A dehumidifier that a TH zone switches has no rules of its own, only what happens in an overload.
+      const zone = (this.heatingNow?.rooms ?? []).find((room) => room.dryer?.controlled && room.dryer.entity === entity);
+      this.form.toggleAttribute("data-zone", Boolean(zone));
+      this.form.querySelector(".zone-note").textContent = zone ? `Sušení řídí TH zóna ${zone.name}. Pravidla tady neplatí, nastavuje se v zóně.` : "";
       this.outletToggle.select(mode);
       this.updateOutletMode();
       this.lastSuggestion = null;

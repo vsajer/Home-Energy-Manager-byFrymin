@@ -198,6 +198,27 @@ ZONE_OUTPUTS = {"": (), "switch": ("switch", "input_boolean"), "pwm": ("switch",
 ZONE = {"temperature": ("sensor", "climate"), "humidity": ("sensor",), "window": ("binary_sensor",), "motion": ("binary_sensor",)}
 
 
+DRYERS = ("switch", "input_boolean", "humidifier", "fan")
+
+
+def _clean_dryer(item, zone):
+    """The dehumidifier of a zone and when it runs; HEM switches it only when chosen so."""
+    zone["dryer"] = _entity(item["dryer"], DRYERS) if item.get("dryer") else ""
+    for key, default in (("dry", False), ("dry_window", True)):
+        zone[key] = item.get(key, default)
+        if type(zone[key]) is not bool:
+            raise ValueError("Neplatná volba: odvlhčování TH zóny.")
+    zone["dry_target"] = _number(item.get("dry_target", 60), 35, 80, "cílová vlhkost")
+    zone["dry_solar"] = _number(item.get("dry_solar", 50), 35, 80, "vlhkost ze slunce")
+    zone["dry_vt"] = _number(item.get("dry_vt", 65), 35, 90, "vlhkost v drahém proudu")
+    # Zero switches the protection off.
+    zone["dry_outdoor"] = _number(item.get("dry_outdoor", 14), 0, 30, "venkovní teplota")
+    zone["dry_mould"] = _number(item.get("dry_mould", 70), 0, 90, "mez proti plísni")
+    zone["dry_hand"] = _choice(item.get("dry_hand", ""), ("", "on", "off"), "ruční ovládání odvlhčovače")
+    zone["dry_tank"] = _entity(item["dry_tank"], ("binary_sensor",)) if item.get("dry_tank") else ""
+    zone["dry_program"] = {"rows": clean_program(item.get("dry_program"), 35, 80)["rows"]}
+
+
 def clean_zones(raw):
     """The rooms of the house, filled in one by one, so any part may still be missing."""
     zones = raw.get("zones")
@@ -234,6 +255,10 @@ def clean_zones(raw):
         zone["program"] = {"rows": clean_program(item.get("program"))["rows"]}
         # Motion lowers the boiler's target too, or only the room with its heads.
         zone["motion_boiler"] = item.get("motion_boiler", True) is not False
+        _clean_dryer(item, zone)
+        if zone["dryer"] and zone["dryer"] in taken:
+            raise ValueError("Jeden odvlhčovač nemůže být ve dvou TH zónách.")
+        taken.add(zone["dryer"])
         result.append({**zone, **{key: _entity(item[key], domains) if item.get(key) else "" for key, domains in ZONE.items()}})
     return result
 

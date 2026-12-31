@@ -794,7 +794,7 @@ export class SentenceEditor {
   // What happens in an overload reads like one more rule; it always wins over the rules above.
   overloadRule(model) {
     const choices = { first: "vypnout první", normal: "vypnout jako další", never: "nevypínat" };
-    const item = create("details", { className: "sentence-rule", open: Boolean(this.overloadOpen) });
+    const item = create("details", { className: "sentence-rule overload-rule", open: Boolean(this.overloadOpen) });
     const summary = create("summary");
     const describe = () => { summary.textContent = "Při přetížení: " + choices[model.overload ?? "normal"] + "."; };
     describe();

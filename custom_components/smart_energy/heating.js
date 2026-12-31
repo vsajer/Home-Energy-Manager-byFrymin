@@ -981,7 +981,15 @@ class SmartEnergyHeatingSettings extends HeatingPart {
 
   changed(input) {
     if (!this.state) return;
-    const { flag, text, task, control, sky, room, row } = input.dataset;
+    const { flag, text, task, control, sky, room, row, dry } = input.dataset;
+    if (dry) {
+      const [index, key] = dry.split(":");
+      return this.save((settings) => {
+        const zone = settings.control.zones[index], old = zone.dry_program.rows[0] ?? { days:[0, 1, 2, 3, 4, 5, 6], from:"06:00", to:"21:00", target:zone.dry_target };
+        const next = { ...old, [key]:key === "target" ? Number(input.value) : input.value.slice(0, 5) };
+        zone.dry_program.rows = input.value === "" ? [] : [next];
+      });
+    }
     if (room) {
       const [index, key] = room.split(":");
       if (input.type === "number" && input.value === "") return this.show();
@@ -1256,6 +1264,45 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     return box;
   }
 
+  // The dehumidifier of one zone: the zone alone says when it runs.
+  roomDry(zone, index) {
+    const line = (label, element) => make("label", { className:"form-row" }, make("span", { textContent:label }), element);
+    const amount = (key, label, min, max) => {
+      const input = make("input", { type:"number", min, max, step:1, value:zone[key] });
+      input.dataset.room = index + ":" + key;
+      return line(label, input);
+    };
+    const tick = (key, label) => {
+      const input = make("input", { type:"checkbox", checked:zone[key] });
+      input.dataset.room = index + ":" + key;
+      return line(label, input);
+    };
+    const day = zone.dry_program.rows[0];
+    const part = (key, type, label, value) => {
+      const input = make("input", { type, value, ...type === "number" ? { min:35, max:80, step:1 } : {} });
+      input.dataset.dry = index + ":" + key;
+      return line(label, input);
+    };
+    const own = (id) => this.hass.entities?.[id]?.platform !== "smart_energy";
+    const taken = this.state.settings.control.zones.filter((_other, order) => order !== index).map((other) => other.dryer);
+    const pick = (key, label, fits) => this.entityRow({ label, id:zone[key], fits, clear:zone[key] && "Bez entity",
+      choose:(entity) => this.save((settings) => { settings.control.zones[index][key] = entity ?? ""; }) });
+    const box = make("div", { className:"heat-room-heat" }, make("h3", { textContent:"Vlhkost a odvlhčovač" }),
+      make("div", { className:"entity-lines" },
+        pick("dryer", "Odvlhčovač", (state) => ["switch", "input_boolean", "humidifier", "fan"].includes(state.entity_id.split(".")[0]) && own(state.entity_id) && !taken.includes(state.entity_id)),
+        ...zone.dryer ? [pick("dry_tank", "Plná nádobka", (state) => state.entity_id.startsWith("binary_sensor.") && own(state.entity_id))] : []));
+    if (!zone.dryer) return box;
+    box.append(make("div", { className:"form-grid" }, tick("dry", "HEM ho spíná podle této zóny")));
+    if (!zone.dry) return box;
+    box.append(make("p", { className:"hint", textContent:"Pravidla spotřebiče pro něj teď neplatí, zůstává přetížení a ruční ON/OFF. Jiný regulátor téhož odvlhčovače v Home Assistantu vypni, jinak se budou přetahovat." }),
+      make("div", { className:"form-grid" }, amount("dry_target", "Cílová vlhkost (%)", 35, 80),
+        part("from", "time", "Jiný cíl od", day?.from ?? ""), part("to", "time", "do", day?.to ?? ""), part("target", "number", "Cíl v tomto čase (%)", day?.target ?? ""),
+        amount("dry_solar", "Ze slunce sušit do (%)", 35, 80), amount("dry_vt", "V drahém proudu až od (%)", 35, 90),
+        tick("dry_window", "Nesušit při otevřeném okně"), amount("dry_outdoor", "Nesušit, když je venku aspoň (°C, 0 = vždy)", 0, 30),
+        amount("dry_mould", "Proti plísni sušit vždy od (%, 0 = vypnuto)", 0, 90)));
+    return box;
+  }
+
   showMotion() {
     const box = this.find(".heat-house-motion"), house = this.hass.states["sensor.smart_energy_heating"]?.attributes.control?.house;
     const empty = house === "empty";
@@ -1380,7 +1427,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             make("p", { className:"hint", textContent:"V noci, když program drží základní teplotu, se pohyb nepočítá." })] : [],
           make("div", { className:"entity-lines" }, row("window", "Okno")),
           ...zone.window ? [...zone.output ? [tick("window_heads", "Okno zavře hlavice v této zóně")] : [], tick("window_boiler", "Okno blokuje kotel")] : [],
-          this.roomHeat(zone, index),
+          this.roomHeat(zone, index), this.roomDry(zone, index),
           make("div", { className:"buttons" }, remove));
         return box;
       }));
@@ -2327,15 +2374,30 @@ class SmartEnergyHeatingZones extends HeatingPart {
     this.built = true;
     this.innerHTML = `<style>
         smart-energy-heating-zones { display:block; }
-        .zone-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); align-items:start; gap:8px; margin-top:12px; }
-        .zone-card { min-width:0; padding:9px 12px; border:1px solid #6d94b544; border-radius:14px; background:linear-gradient(150deg,#22405a,#0e1f2f 70%); }
-        .zone-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; } .zone-head b { min-width:0; overflow-wrap:anywhere; }
-        .zone-head strong { font-size:18px; white-space:nowrap; font-variant-numeric:tabular-nums; }
-        .zone-facts { display:flex; flex-wrap:wrap; gap:2px 12px; margin-top:4px; font-size:12px; color:#b8cbdc; } .zone-facts span { display:flex; align-items:center; gap:4px; }
-        .zone-facts ha-icon { --mdc-icon-size:14px; color:#8fc3e8; } .zone-card [data-history] { cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px; } .zone-facts [data-open], .zone-facts [data-open] ha-icon { color:#ffc45e; }
-        .zone-card .heat-aim { gap:10px; margin:8px 0; } .zone-card .heat-aim b { min-width:74px; font-size:20px; } .zone-card .heat-aim button { width:36px; height:36px; min-height:0; padding:0; font-size:18px; }
-        .zone-card .heat-modes button { min-height:34px; } .zone-card .heat-modes button.window[aria-pressed=true] { background:#8a5310; border-color:#ffc45e; } .zone-card p { margin:8px 0 0; font-size:12px; color:#b8cbdc; }
-      </style><div class="zone-cards"></div><smart-energy-history hidden></smart-energy-history><p class="hint zone-none" hidden>Zatím tu není žádná TH zóna. Přidej ji tlačítkem níže.</p><p class="message heat-message" role="status"></p>`;
+        .zone-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; margin-top:12px; }
+        button.zone-tile { display:grid; grid-template-rows:24px 36px 20px; gap:3px; min-width:0; padding:7px 8px; text-align:left; color:#fff; font:inherit; cursor:pointer; border:2px solid #ffffff22; border-bottom:5px solid var(--c,#46586c); border-radius:13px; background:#141b26; }
+        button.zone-tile[data-open] { background:linear-gradient(160deg,#1597ff,#0758ad); border-color:#8fd2ff; border-bottom-color:var(--c,#46586c); box-shadow:0 0 14px #1597ffaa; }
+        button.zone-tile[aria-expanded=true] { outline:2px solid #fff; }
+        .zone-tile > span { display:flex; align-items:center; justify-content:space-between; gap:5px; min-width:0; white-space:nowrap; }
+        .zone-tile b { overflow:hidden; text-overflow:ellipsis; } .zone-tile small { margin-left:auto; font-size:11px; color:#c5d4e2; } .zone-tile strong { font-size:26px; } .zone-tile em { font-style:normal; font-size:18px; font-weight:700; }
+        .zone-tile em[data-level=mid] { color:#ffc45e; } .zone-tile em[data-level=bad] { color:#fff; background:#d9331a; border-radius:6px; padding:0 5px; }
+        .zone-advice { justify-content:center !important; border-radius:7px; font-size:12.5px; font-weight:700; border:1px solid #ffffff33; color:#c5d4e2; }
+        .zone-advice[data-kind=vent] { background:#1597ff; border-color:#1597ff; color:#fff; } .zone-advice[data-kind=airing] { background:#06294a; color:#fff; } .zone-advice[data-kind=close] { background:#0f7a45; border-color:#0f7a45; color:#fff; }
+        .zone-dryer { display:grid; place-items:center; width:22px; height:22px; color:#8fa3b6; } .zone-dryer ha-icon { --mdc-icon-size:21px; }
+        .zone-dryer[data-state=on] { color:#ffdd33; } .zone-dryer[data-state=on] ha-icon { animation:zone-spin 1.6s linear infinite; }
+        .zone-dryer[data-state=full] { color:#fff; background:#e0311a; border-radius:50%; animation:zone-blink 1s ease-in-out infinite; } .zone-dryer[data-state=full] ha-icon { --mdc-icon-size:15px; }
+        @keyframes zone-spin { to { rotate:360deg; } } @keyframes zone-blink { 50% { scale:1.18; } }
+        .zone-detail:empty { display:none; } .zone-detail { margin-top:10px; padding:12px; border:1px solid #6d94b566; border-radius:16px; background:linear-gradient(150deg,#1b2f45,#0e1826 70%); }
+        .zone-detail h4 { margin:12px 0 6px; font-size:12px; text-transform:uppercase; color:#8fa3b6; }
+        .zone-values { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; text-align:center; } .zone-values div { padding:8px; border-radius:12px; background:#ffffff0d; } .zone-values strong { display:block; font-size:24px; } .zone-values small { font-size:11.5px; color:#a9bccd; }
+        .zone-detail [data-history] { cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px; }
+        .zone-banner { margin-top:10px; padding:10px 12px; border-radius:12px; background:#ffffff0d; } .zone-banner b { display:block; font-size:18px; } .zone-banner small { color:#d6e6f5; } .zone-banner[data-kind=vent] { background:linear-gradient(160deg,#1597ff,#0758ad); } .zone-banner[data-kind=close] { background:#0f7a45; }
+        .zone-detail .heat-aim { gap:10px; margin:8px 0; } .zone-detail .heat-aim b { min-width:74px; font-size:20px; } .zone-detail .heat-aim button { width:36px; height:36px; min-height:0; padding:0; font-size:18px; }
+        .zone-detail .heat-modes button { min-height:34px; } .zone-detail .heat-modes button.window[aria-pressed=true] { background:#8a5310; border-color:#ffc45e; } .zone-detail p { margin:8px 0 0; font-size:12px; color:#b8cbdc; }
+        .zone-bar { display:flex; align-items:center; gap:8px; margin-top:6px; } .zone-bar > em { width:62px; font-style:normal; font-size:12px; color:#a9bccd; } .zone-bar > div { flex:1; display:flex; height:28px; overflow:hidden; border-radius:8px; }
+        .zone-bar span { display:flex; align-items:center; justify-content:center; overflow:hidden; font-size:11.5px; font-weight:700; background:#1f6f96; border-right:1px solid #0e1826; } .zone-bar[data-warm] span { background:#8a5026; }
+        .zone-airings { margin:0; padding:0; list-style:none; } .zone-airings li { display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-top:1px solid #ffffff17; font-size:13px; }
+      </style><div class="zone-cards"></div><div class="zone-detail"></div><smart-energy-history hidden></smart-energy-history><p class="hint zone-none" hidden>Zatím tu není žádná TH zóna. Přidej ji tlačítkem níže.</p><p class="message heat-message" role="status"></p>`;
   }
 
   update(hass, data) {
@@ -2350,41 +2412,121 @@ class SmartEnergyHeatingZones extends HeatingPart {
     const zones = (this.data?.rooms ?? []).filter(({ id }) => id !== "*").sort((a, b) => Boolean(b.heating) - Boolean(a.heating));
     const thermostats = Object.values(this.hass.states).filter((state) => state.attributes.zone && state.entity_id.startsWith("climate."));
     const own = (id) => thermostats.find((state) => state.attributes.zone === id)?.entity_id;
-    const sensors = this.getRootNode().querySelector("smart-energy-heating-settings[data-zones]")?.state?.settings.control.zones ?? [];
-    const key = JSON.stringify([zones, zones.map(({ id }) => own(id)), sensors]);
+    const sensors = this.settingsPart()?.state?.settings.control.zones ?? [];
+    const key = JSON.stringify([zones, zones.map(({ id }) => own(id)), sensors, this.chosen]);
     if (key === this.drawn) return;
     this.drawn = key;
     const active = this.getRootNode().activeElement, focused = [...this.querySelectorAll("button")].indexOf(active);
     this.find(".zone-none").hidden = zones.length > 0;
-    const cards = zones.map((zone) => this.card(zone, own(zone.id)));
-    this.find(".zone-cards").replaceChildren(...cards);
-    zones.forEach(({ id, name }, index) => {
-      const found = sensors.find((zone) => zone.id === id);
-      if (!found) return;
-      this.find("smart-energy-history").watch(this.hass, ["temperature", "humidity", "window", "motion"].map((kind) =>
-        [cards[index].querySelector(`[data-kind="${kind}"]`), found[kind], `${name} · ${{ temperature:"teplota", humidity:"vlhkost", window:"okno", motion:"pohyb" }[kind]}`]));
-    });
+    this.find(".zone-cards").replaceChildren(...zones.map((zone) => this.tile(zone)));
+    const zone = zones.find(({ id }) => id === this.chosen), found = sensors.find(({ id }) => id === this.chosen);
+    this.find(".zone-detail").replaceChildren(...zone ? this.detail(zone, own(zone.id), found) : []);
+    if (zone && found) {
+      this.find("smart-energy-history").watch(this.hass, ["temperature", "humidity"].map((kind) =>
+        [this.find(`.zone-detail [data-kind="${kind}"]`), found[kind], `${zone.name} · ${kind === "temperature" ? "teplota" : "vlhkost"}`]));
+    }
     if (focused >= 0) this.querySelectorAll("button")[focused]?.focus();
   }
 
-  card({ name, temperature, humidity, window, motion, heating }, entity) {
-    const fact = (kind, icon, text, open) => {
-      const image = make("ha-icon"), line = make("span", {}, image, text);
-      image.setAttribute("icon", icon);
-      line.dataset.kind = kind;
-      line.toggleAttribute("data-open", open === true);
-      return line;
+  settingsPart() {
+    return this.getRootNode().querySelector("smart-energy-heating-settings[data-zones]");
+  }
+
+  adviceText(air) {
+    if (!air) return "";
+    if (air.kind !== "later") return air.text;
+    return "znovu " + new Date(Date.now() + air.wait * 1000).toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" });
+  }
+
+  lastAiring(airings) {
+    const found = airings?.[0];
+    if (!found) return "";
+    const at = new Date(found.at * 1000);
+    return at.toDateString() === new Date().toDateString() ? at.toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" }) : `${at.getDate()}. ${at.getMonth() + 1}.`;
+  }
+
+  tile({ id, name, temperature, humidity, window, air, airings, dryer }) {
+    const tile = make("button", { type:"button", className:"zone-tile" });
+    tile.setAttribute("aria-expanded", String(id === this.chosen));
+    tile.toggleAttribute("data-open", window === "open");
+    const level = known(humidity) ? humidity >= 70 ? "bad" : humidity >= 65 ? "mid" : "ok" : "";
+    if (level) tile.style.setProperty("--c", { bad:"#ff4b2b", mid:"#ffc45e", ok:"#3ecf6a" }[level]);
+    const head = make("span", {}, make("b", { textContent:name }), make("small", { textContent:this.lastAiring(airings) }));
+    if (dryer) {
+      const state = dryer.full ? "full" : dryer.on ? "on" : "off", icon = make("ha-icon");
+      icon.setAttribute("icon", dryer.full ? "mdi:cup-water" : "mdi:fan");
+      const mark = make("i", { className:"zone-dryer", title:dryer.full ? "Plná nádobka" : dryer.on ? "Odvlhčovač suší" : "Odvlhčovač stojí" }, icon);
+      mark.dataset.state = state;
+      head.append(mark);
+    }
+    const percent = make("em", { textContent:known(humidity) ? number(humidity, 0) + " %" : "" });
+    percent.dataset.level = level;
+    const advice = make("span", { className:"zone-advice", textContent:this.adviceText(air) || (window === "open" ? "okno otevřené" : window ? "okno zavřené" : "—") });
+    advice.dataset.kind = air?.kind ?? "";
+    tile.append(head, make("span", {}, make("strong", { textContent:known(temperature) ? number(temperature) + "°" : "—" }), percent), advice);
+    tile.addEventListener("click", () => { this.chosen = this.chosen === id ? null : id; this.live(); });
+    return tile;
+  }
+
+  detail(zone, entity, settings) {
+    const { id, name, temperature, humidity, window, motion, heating, air, airings, dryer, absolute, outside_absolute:outside } = zone;
+    const value = (kind, text, label) => {
+      const strong = make("strong", { textContent:text });
+      if (kind) strong.dataset.kind = kind;
+      return make("div", {}, strong, make("small", { textContent:label }));
     };
-    const temperatureOf = (value) => {
-      const element = make("strong", { textContent:known(value) ? number(value) + " °C" : "—" });
-      element.dataset.kind = "temperature";
-      return element;
-    };
-    const card = make("section", { className:"zone-card", ariaLabel:name }, make("div", { className:"zone-head" }, make("b", { textContent:name }), temperatureOf(temperature)),
-      make("div", { className:"zone-facts" }, ...known(humidity) ? [fact("humidity", "mdi:water-percent", number(humidity, 0) + " %")] : [],
-        ...window ? [window === "open" ? fact("window", "mdi:window-open-variant", "okno otevřené", true) : fact("window", "mdi:window-closed-variant", "okno zavřené")] : [],
-        ...motion ? [motion === "away" ? fact("motion", "mdi:motion-sensor-off", "bez pohybu") : fact("motion", "mdi:motion-sensor", "někdo doma")] : []));
-    if (!heating) return card;
+    const parts = [make("b", { textContent:name }), make("div", { className:"zone-values" },
+      value("temperature", known(temperature) ? number(temperature) + " °C" : "—", "teplota"),
+      value("humidity", known(humidity) ? number(humidity, 0) + " %" : "—", "vlhkost"),
+      value("", known(absolute) ? number(absolute) : "—", known(outside) ? `g vody v m³ · venku ${number(outside)}` : "g vody v m³"))];
+    if (air) {
+      const why = !known(outside) || !known(absolute) ? "" : air.kind === "no" ? "Venku není vzduch dost suchý." : `Venku je v m³ o ${number(absolute - outside)} g vody méně.`;
+      const banner = make("div", { className:"zone-banner" }, make("b", { textContent:air.kind === "vent" ? air.text + ", okno dokořán" : this.adviceText(air) }), make("small", { textContent:why }));
+      banner.dataset.kind = air.kind;
+      parts.push(banner);
+    }
+    const state = [window === "open" ? "okno otevřené" : window ? "okno zavřené" : "", motion === "away" ? "bez pohybu" : motion ? "někdo doma" : ""].filter(Boolean).join(" · ");
+    if (heating) parts.push(make("h4", { textContent:"Topení" + (state ? " · " + state : "") }), ...this.heatControls(name, heating, entity, motion));
+    else if (state) parts.push(make("p", { textContent:state }));
+    if (settings) {
+      const bar = (label, rows, base, unit, warm) => {
+        const track = make("div", {}, ...dayParts(rows, base, today()).map((part) => {
+          const cell = make("span", { textContent:number(part.target) + unit, title:`${clock(part.from)}–${part.to === 1440 ? "24:00" : clock(part.to)}` });
+          cell.style.width = (part.to - part.from) / 14.4 + "%";
+          return cell;
+        }));
+        const line = make("div", { className:"zone-bar" }, make("em", { textContent:label }), track);
+        line.toggleAttribute("data-warm", warm);
+        return line;
+      };
+      const bars = [...heating ? [bar("Teplota", settings.program.rows, settings.target, "°", true)] : [],
+        ...settings.dry ? [bar("Vlhkost", settings.dry_program.rows, settings.dry_target, " %", false)] : []];
+      if (bars.length) parts.push(make("h4", { textContent:"Program dnes" }), ...bars);
+    }
+    if (dryer) parts.push(make("h4", { textContent:"Odvlhčovač" }), ...this.dryerControls(id, dryer));
+    if (airings?.length) {
+      parts.push(make("h4", { textContent:"Poslední větrání" }), make("ul", { className:"zone-airings" }, ...airings.map((found) => make("li", {},
+        make("span", { textContent:new Date(found.at * 1000).toLocaleString("cs-CZ", { day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit" }) }),
+        make("span", { textContent:found.seconds < 60 ? found.seconds + " s" : Math.round(found.seconds / 60) + " min" }),
+        make("span", { textContent:known(found.before) && known(found.after) ? `${number(found.before, 0)} → ${number(found.after, 0)} %` : "" }),
+        make("b", { textContent:found.seconds < 180 ? "krátké" : found.seconds > 900 ? "moc dlouhé" : "v pořádku" })))));
+    }
+    return parts;
+  }
+
+  dryerControls(id, dryer) {
+    const now = [dryer.on === null ? "nedostupný" : dryer.on ? "Běží" : "Stojí", known(dryer.watts) ? `${number(dryer.watts, 0)} W` : ""].filter(Boolean).join(" · ");
+    const part = this.settingsPart();
+    const buttons = [["on", "ON"], ["", "AUTO"], ["off", "OFF"]].map(([hand, text]) => {
+      const button = make("button", { type:"button", className:"action", textContent:text, disabled:!dryer.controlled || !part?.state });
+      button.setAttribute("aria-pressed", String(dryer.hand === hand));
+      button.addEventListener("click", () => part.save(({ control }) => { control.zones.find((zone) => zone.id === id).dry_hand = hand; }));
+      return button;
+    });
+    return [make("div", { className:"heat-modes", role:"group" }, ...buttons), make("p", { textContent:`${now}. ${dryer.reason}` })];
+  }
+
+  heatControls(name, heating, entity, motion) {
     const press = (text, label, service, data, pressed) => {
       const button = make("button", { type:"button", className:"action", textContent:text, title:label, disabled:!entity });
       button.setAttribute("aria-label", `${name}: ${label}`);
@@ -2406,13 +2548,12 @@ class SmartEnergyHeatingZones extends HeatingPart {
     const when = until && new Date(until).toLocaleString("cs-CZ", { weekday:"short", hour:"2-digit", minute:"2-digit" });
     const plan = mode === "away" ? motion === "away" ? "bez pohybu" : "nikdo doma" : mode === "hand" ? "ručně" + (when ? ` do ${when}` : "") : mode === "home" && when ? `do ${when}, pak ${number(next)}\u00a0°C` : "";
     const told = setpoints?.length ? `Hlavicím posílá ${[...new Set(setpoints)].map((value) => number(value)).join(" a ")}\u00a0°C.` : known(share) ? `Výkon ${share} %.` : "";
-    card.append(make("div", { className:"heat-aim" }, step("−", "Ubrat půl stupně", -.5), make("b", { textContent:heating.on ? number(heating.target) + " °C" : "OFF" }), step("+", "Přidat půl stupně", .5)),
+    return [make("div", { className:"heat-aim" }, step("−", "Ubrat půl stupně", -.5), make("b", { textContent:heating.on ? number(heating.target) + " °C" : "OFF" }), step("+", "Přidat půl stupně", .5)),
       make("div", { className:"heat-modes", role:"group" }, press("DOMA", "Topit podle programu zóny", "set_preset_mode", { preset_mode:"home" }, mode === "home" && !heating.window),
         shows("PRYČ", "Nikdo doma nebo bez pohybu v místnosti", mode === "away" && !heating.window, "action"),
         shows("OKNO", heating.window ? "Okno je otevřené." : "Okno je zavřené.", heating.window === true, "action window"),
         press("OFF", "Netopit, hlídat jen mráz", "set_hvac_mode", { hvac_mode:"off" }, mode === "off")),
-      make("p", { textContent:[plan && plan[0].toUpperCase() + plan.slice(1) + ".", heating.text, told].filter(Boolean).join(" ") }));
-    return card;
+      make("p", { textContent:[plan && plan[0].toUpperCase() + plan.slice(1) + ".", heating.text, told].filter(Boolean).join(" ") })];
   }
 }
 
