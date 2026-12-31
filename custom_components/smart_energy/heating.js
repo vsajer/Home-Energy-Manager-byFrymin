@@ -910,7 +910,9 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <div class="heat-house-windows heat-house-motion" role="status"><ha-icon></ha-icon><b>Pohyb v domě</b><span></span></div>
           <div class="entity-lines heat-house-sensor"></div>
           <div class="form-grid">${field("Dům je prázdný po době bez pohybu (min)", '<input type="number" min="5" max="720" step="5" data-control="house_motion_delay">')}
-            ${field("Prázdný dům přepnout na PRYČ", '<input type="checkbox" data-control="house_motion_away">')}</div>
+            ${field("Prázdný dům přepnout na PRYČ", '<input type="checkbox" data-control="house_motion_away">')}
+            ${field("Pohyb vrátí PRYČ na DOMA", '<input type="checkbox" data-control="away_return">')}
+            ${field("Vrátit nejdřív po (min)", '<input type="number" min="0" max="240" step="1" data-control="away_return_after">')}</div>
           <p class="hint">Bez vlastního čidla bere HEM dům jako prázdný, až když se nehýbe nic v žádné TH zóně. V noci (základní teplota) se pohyb nepočítá.</p></div>
         <details class="fold heat-meter"><summary>Plynoměr</summary>
           <p class="hint">Máš-li v Home Assistantu stav plynoměru, vyber ho. Když ho nemáš, stačí jazýčkový kontakt na plynoměru: HEM počítá jeho sepnutí sám

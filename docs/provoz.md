@@ -58,6 +58,7 @@ U klimatizace auta se ukáže vločka, když na autě může být námraza: venk
 - **PRYČ** není vlastní teplota, ale posun dolů od teploty DOMA podle programu (např. −0,3 °C), nikdy nahoru.
 - **Pohyb v zóně:** zóně můžeš přidat čidlo pohybu a prodlevu v minutách. Po té době bez pohybu je zóna v režimu PRYČ a zóny v průměru domu sníží i cíl kotle svým dílem. V noci, kdy program drží základní teplotu, se pohyb nepočítá, aby spícím teplota neklesla ještě níž. U zóny lze volbu **Pohyb ovlivní i kotel** vypnout: pak se ztlumí jen její hlavice.
 - **Pohyb v domě:** na kartě **TH zóny** můžeš vybrat čidlo pro celý dům (jinak se bere ze všech zón) a dobu, po které je dům prázdný. Se zapnutým přepnutím na PRYČ se pak ztlumí celý dům.
+- **Návrat z PRYČ:** když se po zmáčknutí PRYČ za nastavenou dobu (výchozí 15 minut) něco nově pohne, topení se samo vrátí na DOMA. Pohyb při odchodu se tak nepočítá. Dá se vypnout.
 - **OKNO:** při otevřeném okně se netopí naplno, drží se jen nastavená teplota pro okno (např. 16 °C). Tlačítko ukazuje **OKNO** nebo **OKNA** a počet otevřených.
 - **Dovolená:** v části **Stupně a časový program** vyplň od, do a teplotu. Po dobu dovolené platí ta teplota.
 - **Předstih:** HEM začne měnit teplotu dřív, aby byla v čas z programu hotová, nahoru i dolů. Jak rychle se dům ohřívá a chladne, si měří sám. Dá se vypnout.

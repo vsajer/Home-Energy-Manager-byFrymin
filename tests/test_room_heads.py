@@ -272,3 +272,22 @@ def test_a_still_room_at_night_keeps_its_temperature(flat):
     flat.house.set("binary_sensor.kitchen_motion", "off")
     flat.house.run(900)
     assert flat.shown["target"] == 23 and flat.shown["mode"] == "home"
+
+
+def test_motion_brings_the_house_back_from_away(flat):
+    flat.start({**VALVE, "motion": "binary_sensor.kitchen_motion"}, away_offset=-.5, away_return_after=10)
+    thermostat = flat.house.monitor.thermostat
+    flat.house.run()
+    # The stubbed Home Assistant does not keep what is saved by itself.
+    thermostat.hass.config_entries.async_update_entry = lambda entry, options: entry.options.update(options) or True
+    finish(thermostat.async_set_mode("away"))
+    assert thermostat.mode() == "away"
+    # The motion of leaving does not count, however long it lasts.
+    flat.house.set("binary_sensor.kitchen_motion", "on")
+    flat.house.run(900)
+    assert thermostat.mode() == "away"
+    flat.house.set("binary_sensor.kitchen_motion", "off")
+    flat.house.run(60)
+    flat.house.set("binary_sensor.kitchen_motion", "on")
+    flat.house.run(60)
+    assert thermostat.mode() == "home"

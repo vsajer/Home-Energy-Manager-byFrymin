@@ -273,11 +273,33 @@ class HeatingThermostat:
         return state is not None and state.state == "off" and (
             dt_util.utcnow() - state.last_changed).total_seconds() >= zone["motion_delay"] * 60
 
+    def motion_sensors(self):
+        """The sensor of the whole house, or else those of the zones."""
+        control = self.control
+        return [control["house_motion"]] if control["house_motion"] else [
+            zone["motion"] for zone in control["zones"] if zone["motion"]]
+
+    def came_home(self):
+        """End being away once something starts to move; True when it did."""
+        stored, control = self.stored, self.control
+        if not (control["enabled"] and control["away_return"] and stored["on"] and stored["hold"]):
+            return False
+        after = stored["at"] + control["away_return_after"] * 60
+        if not any((state := self.hass.states.get(entity)) is not None and state.state == "on"
+                   and state.last_changed.timestamp() >= after for entity in self.motion_sensors()):
+            return False
+        back = ({"at": 0} if self.programmed or holiday(control, dt_util.now())
+                else {"at": round(dt_util.utcnow().timestamp()), "target": control["home"]})
+        settings = clean_thermostat({**stored, **back, "hold": False})
+        if self.hass.config_entries.async_update_entry(
+                self.entry, options={**self.entry.options, "heating_thermostat": settings}):
+            self.controller.audit.record("automatic", "heating_target", CLIMATE, details=settings)
+        return True
+
     def house_empty(self):
         """True when nothing moves anywhere, False when something does, None without a sensor that answers."""
         control = self.control
-        sensors = [control["house_motion"]] if control["house_motion"] else [zone["motion"] for zone in control["zones"] if zone["motion"]]
-        known = [entity for entity in sensors
+        known = [entity for entity in self.motion_sensors()
                  if (state := self.hass.states.get(entity)) is not None and state.state in ("on", "off")]
         if not known:
             return None
@@ -380,6 +402,7 @@ class HeatingThermostat:
                               "outside_humidity": self._outside_humidity()}
             return
         self._started = self._started or now
+        self.came_home()
         stored, aim = self.stored, self.aim()
         alone = control["output"] == "pwm"
         shown = {"enabled": True, "entity": CLIMATE, "output": control["output"], **NO_PULSE, "on": stored["on"], "target": aim["target"],
