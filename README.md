@@ -1,6 +1,7 @@
 # Home Energy Manager by Frymin
 
 [![Release](https://img.shields.io/github/v/release/vsajer/Home-Energy-Manager-byFrymin)](https://github.com/vsajer/Home-Energy-Manager-byFrymin/releases/latest)
+[![Stažení](https://img.shields.io/github/downloads/vsajer/Home-Energy-Manager-byFrymin/total?label=sta%C5%BEen%C3%AD)](https://github.com/vsajer/Home-Energy-Manager-byFrymin/releases)
 [![CI](https://github.com/vsajer/Home-Energy-Manager-byFrymin/actions/workflows/ci.yml/badge.svg)](https://github.com/vsajer/Home-Energy-Manager-byFrymin/actions/workflows/ci.yml)
 [![HACS](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
