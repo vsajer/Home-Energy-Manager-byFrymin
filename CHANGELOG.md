@@ -1,5 +1,10 @@
 # Změny
 
+## 6.0.1
+
+- **Oprava karty „HEM · TH zóny“:** na přehledu už neskončí hláškou „Chyba nastavení“.
+- **Časová osa zón po blocích:** každá zóna má pohromadě název, teplotu a vlhkost, osy, odvlhčovač a klimatizaci a pravidla pro SOLAR, NT a VT, která jde rovnou upravit.
+
 ## 6.0.0
 
 - **Časová osa zón:** pod teplotou má každá zóna s odvlhčovačem osu vlhkosti a zóna s klimatizací osu klimatizace; nahoře je pruh s VT a NT.

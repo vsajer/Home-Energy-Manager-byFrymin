@@ -1,8 +1,8 @@
 // The heating: its picture, the detail behind the card, the settings tab and the gas price list.
 // The elements are rendered into the panel's own tree, so the panel's styles apply.
 
-import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.0.0";
-import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.0.0";
+import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.0.1";
+import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.0.1";
 
 const number = (value, digits = 1) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
 const known = Number.isFinite;
@@ -575,7 +575,21 @@ const planStyles = `.plans { --plan-line:color-mix(in srgb,currentColor 16%,tran
         .plan-edit { margin-top:14px; } .plan-edit > p { margin:10px 0 0; } .plan-edit .heat-window { margin-top:4px; }
         .plan-base { display:grid; grid-template-columns:minmax(0,1fr) 90px; align-items:center; gap:10px; margin-top:12px; font-size:13px; } .plan-base input { width:100%; box-sizing:border-box; min-width:0; }
         .plan-day { display:flex; flex-wrap:wrap; align-items:center; gap:5px 4px; } .plan-day > span, .plan-edit h4 { font-size:12px; font-weight:400; opacity:.75; } .plan-edit h4 { margin:14px 0 0; }
-        .plan-day .action[aria-pressed=true] { background:var(--plan-accent); }`;
+        .plan-day .action[aria-pressed=true] { background:var(--plan-accent); }
+        .plans { isolation:isolate; } .plans[data-zoned] > .plan-scale { padding-inline:122px 82px; }
+        .plan-zone { padding:12px 0; border-top:1px solid var(--plan-line); } .plan-zone-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:0 16px 6px; } .plan-zone-head > b { font-size:16px; }
+        .plan-zone .plan { display:grid; grid-template-columns:98px minmax(0,1fr) 58px; column-gap:8px; align-items:center; padding-block:4px; border:0; }
+        .plan-zone .plan-head { display:contents; } .plan-zone .plan-head > b { grid-area:1/1; font-size:12.5px; } .plan-zone .plan-bar { grid-area:1/2; height:38px; }
+        .plan-zone .plan-tools { grid-area:1/3; display:flex; justify-content:flex-end; gap:6px; } .plan-zone .plan-edit { grid-column:1/-1; } .plan-zone .plan-now { top:-4px; bottom:-4px; }
+        .plan-state:empty, .plan-facts:empty { display:none; } .plan-state { border-color:#ffdd33; background:#6b5200; color:#fff; }
+        .plan-devices { display:block; padding:0 16px; } .plan-devices:empty { display:none; } .plan-devices h4, .plan-power h4 { margin:10px 0 6px; font-size:12px; text-transform:uppercase; opacity:.7; }
+        .plan-device { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-top:6px; font-size:12.5px; } .plan-device > b { width:98px; font-size:13px; }
+        .plan-device .heat-modes { display:flex; flex-wrap:wrap; gap:4px; } .plan-device .action { min-height:30px; padding-block:2px; } .plan-device p { margin:0; opacity:.75; } .plan-device .heat-aim { margin:0; gap:8px; } .plan-device .heat-aim button { width:32px; min-height:30px; padding:0; }
+        .plan-power { display:grid; grid-template-columns:98px repeat(3,minmax(0,1fr)); gap:5px; align-items:center; margin:0 16px; font-size:12.5px; } .plan-power h4 { grid-column:1/-1; margin-bottom:0; }
+        .plan-power > i { font-style:normal; font-weight:700; text-align:center; color:#fff; border-radius:7px; padding:3px; background:#b98a00; } .plan-power > i[data-kind=nt] { background:#1f6f96; } .plan-power > i[data-kind=vt] { background:#7a3326; }
+        .plan-power > span { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:4px; min-height:32px; padding:2px 4px; border:1px solid var(--plan-line); border-radius:9px; text-align:center; } .plan-power input { width:54px; min-height:26px; padding:2px 4px; box-sizing:border-box; }
+        .plan-power > p { grid-column:1/-1; margin:2px 0 0; font-size:11.5px; opacity:.7; }
+        @media (max-width:560px) { .plans[data-zoned] > .plan-scale { padding-inline:88px 82px; } .plan-zone .plan { grid-template-columns:64px minmax(0,1fr) 58px; } .plan-power { grid-template-columns:64px repeat(3,minmax(0,1fr)); font-size:11.5px; } .plan-device > b { width:auto; } }`;
 
 // Without a time in the program the house keeps the temperature of DOMA all day.
 const homeBase = ({ program, sleep, home }) => program.rows.length ? { base:sleep, setBase:({ control }, value) => { control.sleep = value; } }
@@ -756,9 +770,11 @@ class HeatingPart extends HTMLElement {
       if (day === today()) bar.append(make("div", { className:"plan-now" }));
       const chip = make("span", { className:"plan-chip" });
       chip.dataset.planRoom = key;
-      const head = make("div", { className:"plan-head" }, make("b", { textContent:title }), chip,
-        ...plan.toggle ? [round(plan.off ? "mdi:play" : "mdi:pause", plan.off ? "Zapnout program" : "Pozastavit program", plan.toggle)] : [],
-        round(view.open ? "mdi:chevron-down" : "mdi:chevron-left", view.open ? "Zavřít úpravy" : "Upravit časy", () => { Object.assign(view, { open:!view.open, day:null, part:null }); redraw(); }));
+      const tools = [...plan.toggle ? [round(plan.off ? "mdi:play" : "mdi:pause", plan.off ? "Zapnout program" : "Pozastavit program", plan.toggle)] : [],
+        round(view.open ? "mdi:chevron-down" : "mdi:chevron-left", view.open ? "Zavřít úpravy" : "Upravit časy", () => { Object.assign(view, { open:!view.open, day:null, part:null }); redraw(); })];
+      // Inside the block of a zone the row says only what it sets.
+      const head = make("div", { className:"plan-head" }, ...plan.zone ? [make("b", { textContent:one }), make("span", { className:"plan-tools" }, ...tools)]
+        : [make("b", { textContent:title }), chip, ...tools]);
       const box = make("div", { className:"plan" }, head, bar);
       box.dataset.kind = plan.kind ?? "heat";
       box.toggleAttribute("data-off", Boolean(plan.off));
@@ -806,12 +822,40 @@ class HeatingPart extends HTMLElement {
       const label = make("span", { textContent:String(hour % 24).padStart(2, "0") + ":00" });
       label.style.left = hour / .24 + "%";
       return label;
-    }))), ...boxes);
+    }))), ...this.zoneBlocks(plans, boxes));
     host.classList.add("plans");
+    host.toggleAttribute("data-zoned", plans.some((plan) => plan.zone));
     this.livePlans();
   }
 
+  // The rows of one zone stand together: its name and readings above, its devices below.
+  zoneBlocks(plans, boxes) {
+    const blocks = [];
+    let last = null;
+    plans.forEach(({ zone }, index) => {
+      if (!zone) {
+        blocks.push(boxes[index]);
+        return;
+      }
+      if (last?.zone.id !== zone.id) {
+        const part = (className) => {
+          const element = make("span", { className });
+          element.dataset.planZone = zone.id;
+          return element;
+        };
+        const element = make("div", { className:"plan-zone" }, make("div", { className:"plan-zone-head" }, make("b", { textContent:zone.name }), part("plan-chip plan-facts"), part("plan-chip plan-state")));
+        last = { zone, element };
+        blocks.push(element);
+      }
+      last.element.append(boxes[index]);
+      if (plans[index + 1]?.zone?.id !== zone.id) last.element.append(...zone.foot());
+    });
+    this.planZones = Object.fromEntries(plans.flatMap(({ zone }) => zone ? [[zone.id, zone]] : []));
+    return blocks;
+  }
+
   livePlans() {
+    this.all("[data-plan-zone]").forEach((element) => this.planZones?.[element.dataset.planZone]?.live(element));
     const now = new Date(), left = (now.getHours() * 60 + now.getMinutes()) / 14.4 + "%";
     this.all(".plan-now").forEach((line) => { line.style.left = left; });
     this.all("[data-plan-room]").forEach((chip) => {
@@ -877,6 +921,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         .heat-power { display:grid; grid-template-columns:auto 1fr; gap:8px; align-items:center; margin:0 14px 8px; font-size:12px; } .heat-power[hidden] { display:none; }
         .heat-power > div { position:relative; height:18px; } .heat-power span { position:absolute; top:0; bottom:0; display:flex; align-items:center; justify-content:center; overflow:hidden; font-weight:700; color:#fff; border-radius:4px; }
         .heat-power span[data-kind=nt] { background:#1f6f96; } .heat-power span[data-kind=vt] { background:#7a3326; }
+        .heat-plans-box:has(.plans[data-zoned]) .heat-power { grid-template-columns:98px 1fr; margin:0 82px 8px 16px; }
+        @media (max-width:560px) { .heat-plans-box:has(.plans[data-zoned]) .heat-power { grid-template-columns:64px 1fr; } }
         .heat-plans .plan[data-kind=dry] { --plan-accent:#19b5e0; } .heat-plans .plan[data-kind=cool] { --plan-accent:#7fa8ff; }
         .heat-room-heat { margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; } .heat-room-heat h3 { margin:0 0 4px; font-size:14px; }
         .heat-room-heat[data-off] > :not(h3, .heat-room-output) { display:none; } .heat-room-now { font-weight:650; } .heat-room-now:empty { display:none; }
@@ -1356,6 +1402,63 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     return box;
   }
 
+  // What a zone on the time axis has besides its rows: readings, what runs now, the devices and the rules by the price of power.
+  planZone(zone, index, name, read) {
+    const found = () => this.hass.states["sensor.smart_energy_heating"]?.attributes.rooms?.find((room) => room.id === zone.id) ?? {};
+    const facts = () => [["temperature", " °C", 1], ["humidity", " %", 0]].flatMap(([key, unit, digits]) => zone[key] && known(read[key]()) ? [number(read[key](), digits) + unit] : []).join(" · ");
+    const running = () => {
+      const { dryer, ac, heating } = found(), mode = ac && this.hass.states[ac.entity]?.state;
+      return [drawing(dryer ?? {}) ? "suší" : "", { cool:"chladí", dry:"suší", heat:"topí" }[mode] ?? "", heating?.share ? "topí" : ""].filter(Boolean).join(" · ");
+    };
+    const devices = () => {
+      const { dryer, ac } = found(), lines = [];
+      if (zone.dryer && dryer) {
+        const buttons = [["on", "ON"], ["", "AUTO"], ["off", "OFF"]].map(([hand, text]) => {
+          const button = make("button", { type:"button", className:"action", textContent:text, disabled:!dryer.controlled });
+          button.setAttribute("aria-pressed", String(dryer.hand === hand));
+          button.addEventListener("click", () => this.save(({ control }) => { control.zones[index].dry_hand = hand; }));
+          return button;
+        });
+        lines.push(make("div", { className:"plan-device" }, make("b", { textContent:"Odvlhčovač" }), make("div", { className:"heat-modes", role:"group" }, ...buttons),
+          make("p", { textContent:[known(dryer.watts) ? number(dryer.watts, 0) + " W" : "", dryer.reason].filter(Boolean).join(" · ") })));
+      }
+      if (zone.ac && ac) lines.push(make("div", { className:"plan-device" }, make("b", { textContent:"Klimatizace" }), ...SmartEnergyHeatingZones.prototype.acControls.call(this, ac)));
+      return lines.length ? [make("h4", { textContent:"Zařízení v zóně" }), ...lines] : [];
+    };
+    const table = () => {
+      const dries = zone.dryer && zone.dry, cools = zone.ac && zone.ac_auto && zone.ac_cooling;
+      if (!dries && !cools) return [];
+      const field = (key, before, after, props) => {
+        const input = make("input", { type:"number", ...props, value:zone[key], ariaLabel:`${name}: ${before}` });
+        input.dataset.room = index + ":" + key;
+        return make("span", {}, before, input, after);
+      };
+      const cell = (text) => make("span", { textContent:text });
+      const head = (text, kind) => {
+        const element = make("i", { textContent:text });
+        element.dataset.kind = kind;
+        return element;
+      };
+      return [make("div", { className:"plan-power" }, make("h4", { textContent:"Kdy a jak smí běžet podle proudu" }), make("b"), head("☀ SOLAR", "solar"), head("NT", "nt"), head("VT", "vt"),
+        ...dries ? [make("b", { textContent:"Odvlhčovač" }), field("dry_solar", "suší do", "%", { min:35, max:80, step:1 }), cell("drží program"), field("dry_vt", "jen nad", "%", { min:35, max:90, step:1 })] : [],
+        ...cools ? [make("b", { textContent:"Klima chladí" }), field("ac_solar", "na", "°C", { min:18, max:30, step:.5 }), cell("drží program"), cell("jen od 28 °C")] : [],
+        ...dries && zone.dry_mould ? [make("p", { textContent:`Od ${zone.dry_mould} % suší vždy, i ve VT, kvůli plísni.` })] : [])];
+    };
+    return { id:zone.id, name, foot:() => {
+      const box = make("span", { className:"plan-devices" });
+      box.dataset.planZone = zone.id;
+      return [box, ...table()];
+    }, live:(element) => {
+      const { dryer, ac } = found();
+      const key = element.classList.contains("plan-facts") ? facts() : element.classList.contains("plan-state") ? running()
+        : JSON.stringify([dryer, ac, ac && this.hass.states[ac.entity]]);
+      if (element.dataset.now === key) return;
+      element.dataset.now = key;
+      if (element.classList.contains("plan-devices")) redrawn(element, () => element.replaceChildren(...devices()));
+      else element.textContent = key;
+    } };
+  }
+
   showMotion() {
     const box = this.find(".heat-house-motion"), house = this.hass.states["sensor.smart_energy_heating"]?.attributes.control?.house;
     const empty = house === "empty";
@@ -1427,16 +1530,20 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     this.find(".heat-home-now").textContent = home;
     // A field that is being filled in must not be replaced under the hand.
     const told = () => this.hass.states["sensor.smart_energy_heating"]?.attributes;
-    const plans = [...control.enabled && !this.hasAttribute("data-zones") ? [{ key:"home", title:"Dům", room:() => told()?.control?.room, rows:control.program.rows, ...homeBase(control),
+    const plans = [...control.enabled && !this.hasAttribute("data-zones") ? [{ key:"home", title:"Dům", zone:{ id:"home", name:"Dům", foot:() => [], live:(element) => {
+        const value = told()?.control?.room;
+        element.textContent = element.classList.contains("plan-facts") && known(value) ? number(value) + " °C" : "";
+      } }, rows:control.program.rows, ...homeBase(control),
       pick:(settings) => settings.control.program, prefix:"home/", off:control.program.rows.length > 0 && !control.program.enabled, toggle:control.program.rows.length && (() => this.save((settings) => { settings.control.program.enabled = !control.program.enabled; })) }] : [],
-    ...zones.flatMap((zone, index) => zone.output ? [{ key:zone.id, title:title(zone, index), room:() => reading(zone.temperature), rows:zone.program.rows, base:zone.target, setBase:(settings, value) => { settings.control.zones[index].target = value; },
-      pick:(settings) => settings.control.zones[index].program, prefix:index + "/" }] : []),
-    // Under its temperature each zone with a dehumidifier has the axis of humidity.
-    ...zones.flatMap((zone, index) => zone.dryer ? [{ key:zone.id + "-h", kind:"dry", title:title(zone, index) + " · vlhkost", room:() => percent(zone.humidity), rows:zone.dry_program.rows,
-      base:zone.dry_target, setBase:(settings, value) => { settings.control.zones[index].dry_target = value; }, pick:(settings) => settings.control.zones[index].dry_program, prefix:index + "h/" }] : []),
-    ...zones.flatMap((zone, index) => zone.ac && zone.ac_auto && zone.ac_cooling ? [{ key:zone.id + "-c", kind:"cool", title:title(zone, index) + " · klima", room:() => reading(zone.temperature), rows:zone.ac_program.rows,
-      base:zone.ac_cool, setBase:(settings, value) => { settings.control.zones[index].ac_cool = value; }, pick:(settings) => settings.control.zones[index].ac_program, prefix:index + "c/" }] : [])];
-    plans.sort((a, b) => a.title.localeCompare(b.title, "cs"));
+    ...zones.map((zone, index) => ({ zone, index, name:title(zone, index) })).sort((a, b) => a.name.localeCompare(b.name, "cs")).flatMap(({ zone, index, name }) => {
+      const block = this.planZone(zone, index, name, { temperature:() => reading(zone.temperature), humidity:() => percent(zone.humidity) });
+      return [...zone.output ? [{ zone:block, key:zone.id, title:name, rows:zone.program.rows, base:zone.target, setBase:(settings, value) => { settings.control.zones[index].target = value; },
+        pick:(settings) => settings.control.zones[index].program, prefix:index + "/" }] : [],
+      ...zone.dryer ? [{ zone:block, key:zone.id + "-h", kind:"dry", title:name + " · vlhkost", rows:zone.dry_program.rows,
+        base:zone.dry_target, setBase:(settings, value) => { settings.control.zones[index].dry_target = value; }, pick:(settings) => settings.control.zones[index].dry_program, prefix:index + "h/" }] : [],
+      ...zone.ac && zone.ac_auto && zone.ac_cooling ? [{ zone:block, key:zone.id + "-c", kind:"cool", title:name + " · chlazení", rows:zone.ac_program.rows,
+        base:zone.ac_cool, setBase:(settings, value) => { settings.control.zones[index].ac_cool = value; }, pick:(settings) => settings.control.zones[index].ac_program, prefix:index + "c/" }] : []];
+    })];
     this.drawPower();
     this.find(".heat-plans-box").hidden = !plans.length;
     this.drawPlans(this.find(".heat-plans"), plans);
