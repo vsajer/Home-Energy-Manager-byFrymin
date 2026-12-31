@@ -5,15 +5,15 @@ try:
 except ImportError:
     import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, OptionsFlowWithReload
+from homeassistant.config_entries import ConfigFlow, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
 from .const import (
-    CONTROL_DEFAULTS, CONTROL_RANGES, DOMAIN, ENTITY_DOMAINS, NAME, OPTIONAL_ENTITIES,
-    valid_control_limits,
+    DOMAIN, ENTITY_DOMAINS, NAME, OPTIONAL_ENTITIES,
 )
 from .entity_roles import ROLE_QUANTITIES, unit_factor
+from .panel_api import set_mode
 
 
 def entity_schema(values: dict):
@@ -25,13 +25,6 @@ def entity_schema(values: dict):
         )
         for key, domain in ENTITY_DOMAINS.items()
     })
-
-
-LIMITS = {
-    "phases": vol.All(vol.Coerce(int), vol.In((1, 3))),
-    **{key: vol.All(vol.Coerce(int), vol.Range(min=low, max=high))
-       for key, (low, high) in CONTROL_RANGES.items()},
-}
 
 
 class SmartConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -81,28 +74,18 @@ class SmartConfigFlow(ConfigFlow, domain=DOMAIN):
         return SmartOptionsFlow()
 
 
-class SmartOptionsFlow(OptionsFlowWithReload):
-    """Configure operating limits and which actuators are enabled."""
+class SmartOptionsFlow(OptionsFlow):
+    """Only the master switch; everything else is set in HEM's own panel."""
 
     async def async_step_init(self, user_input=None):
-        # The plugs are added and changed in HEM's own panel, so only the limits are left here.
-        self._saved = dict(self.config_entry.options)
-        return await self.async_step_operating()
-
-    async def async_step_operating(self, user_input=None):
         errors = {}
+        entry = self.config_entry
         if user_input is not None:
-            if not valid_control_limits(user_input):
-                errors["base"] = "invalid_limits"
-            elif not user_input["control_source"] or user_input["control_ev"]:
-                return self.async_create_entry(data={**self.config_entry.options, **user_input})
-            else:
-                errors["control_source"] = "source_requires_ev"
-
-        values = {**CONTROL_DEFAULTS, **self._saved, **(user_input or {})}
-        schema = vol.Schema({
-            vol.Required(key, default=values[key]): LIMITS.get(key, type(CONTROL_DEFAULTS[key]))
-            for key in CONTROL_DEFAULTS if key == "priority_solar_delay_s" or
-            not (key.startswith("priority_") or key.endswith("_priority"))
-        })
-        return self.async_show_form(step_id="operating", data_schema=schema, errors=errors)
+            # The same path as the switch in the panel, so a running controller lets go of what it holds.
+            problem = await set_mode(self.hass, entry, "interventions_active", user_input["interventions_active"])
+            if problem is None:
+                return self.async_create_entry(data=dict(entry.options))
+            errors["base"] = problem[0]
+        schema = vol.Schema({vol.Required("interventions_active",
+                                          default=entry.options.get("interventions_active", False)): bool})
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)

@@ -295,6 +295,27 @@ async def write_controls(hass, connection, msg):
         connection.send_result(msg["id"], {"values": _controls(entry), "ranges": CONTROL_RANGES})
 
 
+async def set_mode(hass, entry, key, enabled):
+    """Switch a part of the control on or off; (code, message) when that is not possible now."""
+    controller = entry.runtime_data
+    async with controller.action_lock:
+        if entry.state is not ConfigEntryState.LOADED or entry.runtime_data is not controller:
+            return "conflict", "Integrace se právě načítá."
+        if controller.departure and key in {"interventions_active", "control_source", "control_ev"}:
+            return "blocked", "Nejprve ukonči přípravu vozidla a počkej na potvrzení wallboxu."
+        options = {**entry.options, key: enabled}
+        if enabled and any(key in controls and not _controls(entry)[device]
+                           for device, controls in DEVICE_CONTROLS.items()):
+            return "blocked", "Toto zařízení je v nastavení systému vypnuté."
+        if key == "control_source" and enabled and (not options.get("control_ev") or not entry.data.get("source")):
+            return "blocked", "Automatika ATS vyžaduje přiřazený ATS a automatický wallbox."
+        if key == "control_ev" and not enabled:
+            options["control_source"] = False
+        if hass.config_entries.async_update_entry(entry, options=options):
+            controller.apply_controls(_controls(entry))
+            controller.audit.record("settings", "mode_change", details={key: enabled})
+
+
 @websocket_api.require_admin
 @websocket_api.websocket_command({
     "type": "smart_energy/mode/set", vol.Required("entry_id"): str, vol.Required("enabled"): bool,
@@ -305,28 +326,9 @@ async def write_controls(hass, connection, msg):
 async def write_mode(hass, connection, msg):
     if (entry := _loaded_entry(hass, connection, msg)) is None:
         return
-    controller = entry.runtime_data
-    async with controller.action_lock:
-        key, enabled = msg["key"], msg["enabled"]
-        if entry.state is not ConfigEntryState.LOADED or entry.runtime_data is not controller:
-            connection.send_error(msg["id"], "conflict", "Integrace se právě načítá.")
-            return
-        if controller.departure and key in {"interventions_active", "control_source", "control_ev"}:
-            connection.send_error(msg["id"], "blocked", "Nejprve ukonči přípravu vozidla a počkej na potvrzení wallboxu.")
-            return
-        options = {**entry.options, key: enabled}
-        if enabled and any(key in controls and not _controls(entry)[device]
-                           for device, controls in DEVICE_CONTROLS.items()):
-            connection.send_error(msg["id"], "blocked", "Toto zařízení je v nastavení systému vypnuté.")
-            return
-        if key == "control_source" and enabled and (not options.get("control_ev") or not entry.data.get("source")):
-            connection.send_error(msg["id"], "blocked", "Automatika ATS vyžaduje přiřazený ATS a automatický wallbox.")
-            return
-        if key == "control_ev" and not enabled:
-            options["control_source"] = False
-        if hass.config_entries.async_update_entry(entry, options=options):
-            controller.apply_controls(_controls(entry))
-            controller.audit.record("settings", "mode_change", details={key: enabled})
+    if problem := await set_mode(hass, entry, msg["key"], msg["enabled"]):
+        connection.send_error(msg["id"], *problem)
+    else:
         connection.send_result(msg["id"])
 
 
