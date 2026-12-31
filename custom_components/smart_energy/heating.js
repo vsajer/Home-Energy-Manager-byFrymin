@@ -1406,7 +1406,6 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       return line(label, element);
     };
     const tick = (key, label) => input(key, label, { type:"checkbox" });
-    const amount = (key, label) => input(key, label, { type:"number", min:18, max:30, step:.5 });
     const box = make("div", {}, make("div", { className:"entity-lines" }, this.entityRow({ label:"Klimatizace", id:zone.ac, clear:zone.ac && "Bez entity",
       fits:(state) => state.entity_id.startsWith("climate.") && this.hass.entities?.[state.entity_id]?.platform !== "smart_energy"
         && (state.attributes.hvac_modes ?? []).some((mode) => mode === "cool" || mode === "dry"),
@@ -1414,9 +1413,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     if (!zone.ac) return box;
     box.append(make("div", { className:"form-grid" }, tick("ac_auto", "HEM ji spíná podle této zóny")));
     if (!zone.ac_auto) return box;
-    box.append(make("div", { className:"form-grid" }, tick("ac_cooling", "Smí chladit"), tick("ac_drying", "Smí sušit, když zóna nemá spínaný odvlhčovač"),
-      amount("ac_cool", "Chladit na (°C)"), amount("ac_solar", "Ze slunce chladit na (°C)")),
-      make("p", { className:"hint", textContent:"V drahém proudu chladí až od 28 °C. Při otevřeném okně zóny se vypne. Co zapneš ručně, HEM nevypíná. Topení klimatizací HEM sám neřídí." }));
+    box.append(make("div", { className:"form-grid" }, tick("ac_cooling", "Smí chladit"), tick("ac_drying", "Smí sušit, když zóna nemá spínaný odvlhčovač")),
+      make("p", { className:"hint", textContent:"Teplotu a chování podle proudu nastavíš nahoře na časové ose. Při otevřeném okně zóny se vypne. Co zapneš ručně, HEM nevypíná. Topení klimatizací HEM sám neřídí." }));
     return box;
   }
 
@@ -1445,11 +1443,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     box.append(make("div", { className:"form-grid" }, tick("dry", "HEM ho spíná podle této zóny")));
     if (!zone.dry) return box;
     box.append(make("p", { className:"hint", textContent:"Pravidla spotřebiče pro něj teď neplatí, zůstává přetížení a ruční ON/OFF. Jiný regulátor téhož odvlhčovače v Home Assistantu vypni, jinak se budou přetahovat." }),
-      make("div", { className:"form-grid" }, amount("dry_target", "Cílová vlhkost (%)", 35, 80),
-        amount("dry_solar", "Ze slunce sušit do (%)", 35, 80), amount("dry_vt", "V drahém proudu až od (%)", 35, 90),
+      make("div", { className:"form-grid" },
         tick("dry_window", "Nesušit při otevřeném okně"), amount("dry_outdoor", "Nesušit, když je venku aspoň (°C, 0 = vždy)", 0, 30),
         amount("dry_mould", "Proti plísni sušit vždy od (%, 0 = vypnuto)", 0, 90)),
-      make("p", { className:"hint", textContent:"Jinou vlhkost na část dne nastavíš nahoře na časové ose." }));
+      make("p", { className:"hint", textContent:"Cílovou vlhkost a chování ze slunce a ve VT nastavíš nahoře na časové ose." }));
     return box;
   }
 
