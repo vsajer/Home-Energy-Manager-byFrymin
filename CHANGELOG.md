@@ -1,5 +1,15 @@
 # Změny
 
+## 6.6.0
+
+- **Časové osy jsou záznamy:** každý platí od svého času až do dalšího, i přes půlnoc. Základní teplota ani vlhkost už není. Dřívější úseky se převedou samy.
+- **V ose je teplota, vlhkost, ON/OFF nebo OFF**, od pevného času nebo od východu či západu slunce s posunem.
+- **Čas klidu** nahrazují záznamy OFF; dřívější nastavení se převede.
+- **Spotřebiče mají časovou osu ON/OFF.** HEM přepne v čase záznamu, ruční přepnutí mezi tím nechá být.
+- **Dlaždice TH zóny** ukazuje, co dělají hlavice; po kliknutí se otevře jen ta zóna.
+- **Okna a pohyb v domě** jsou v nastavení sbalené pod nadpisem.
+- **Karta TH zón** vypadá jako ostatní karty.
+
 ## 6.5.0
 
 - **Čas klidu TH zóny:** od–do, nebo dokud běží třeba televize. Odvlhčovač, rekuperace i klimatizace v té době stojí; ruční zapnutí má přednost.

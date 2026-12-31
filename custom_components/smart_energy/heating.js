@@ -1,9 +1,9 @@
 // The heating: its picture, the detail behind the card, the settings tab and the gas price list.
 // The elements are rendered into the panel's own tree, so the panel's styles apply.
 
-import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.5.0";
-import { DAYS, clock, dayParts, recordTime, sunTimes, today, valueNow } from "./axis.js?v=6.5.0";
-import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.5.0";
+import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.6.0";
+import { DAYS, clock, dayParts, recordTime, sunTimes, today, valueNow } from "./axis.js?v=6.6.0";
+import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.6.0";
 
 const number = (value, digits = 1) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
 const known = Number.isFinite;
@@ -1039,7 +1039,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             ${field("Prázdný dům přepnout na PRYČ", '<input type="checkbox" data-control="house_motion_away">')}
             ${field("Pohyb vrátí PRYČ na DOMA", '<input type="checkbox" data-control="away_return">')}
             ${field("Vrátit nejdřív po (min)", '<input type="number" min="0" max="240" step="1" data-control="away_return_after">')}</div>
-          <p class="hint">Bez vlastního čidla bere HEM dům jako prázdný, až když se nehýbe nic v žádné TH zóně. V noci (základní teplota) se pohyb nepočítá.</p></details></div>
+          <p class="hint">Bez vlastního čidla bere HEM dům jako prázdný, až když se nehýbe nic v žádné TH zóně. V noci (nejnižší hodnota na ose) se pohyb nepočítá.</p></details></div>
         <details class="fold heat-meter"><summary>Plynoměr</summary>
           <p class="hint">Máš-li v Home Assistantu stav plynoměru, vyber ho. Když ho nemáš, stačí jazýčkový kontakt na plynoměru: HEM počítá jeho sepnutí sám
             a vytvoří čidlo <b>HEM Gas Meter</b>, které jde použít i v panelu Energie.</p>
