@@ -1002,6 +1002,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         .heat-room-heat { margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; } .heat-room-heat h3 { margin:0 0 4px; font-size:14px; }
         .heat-room-heat[data-off] > :not(h3, .heat-room-output) { display:none; } .heat-room-now { font-weight:650; } .heat-room-now:empty { display:none; }
         .heat-house-windows { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; }
+        summary.heat-house-windows { list-style:none; cursor:pointer; } summary.heat-house-windows::-webkit-details-marker { display:none; }
+        summary.heat-house-windows::after { content:"▸"; opacity:.7; } .heat-house[open] > summary::after { content:"▾"; }
         .heat-house-windows span { margin-inline-start:auto; text-align:end; } .heat-house-windows[data-open] :is(ha-icon, span) { color:#ffc45e; }
         .heat-room-list { margin-bottom:12px; } .heat-notify { min-width:0; }
         .zone-device b { flex:1; }
@@ -1057,18 +1059,19 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <section class="heat-plans-box" hidden><h3>Časová osa domu</h3><div class="heat-power" hidden></div><div class="heat-plans"></div></section>
           <div class="heat-room-list"></div>
           <div class="buttons"><button type="button" class="action heat-room-add">Přidat TH zónu</button></div>
-          <div class="heat-house-windows" role="status"><ha-icon></ha-icon><b>Okna celého domu</b><span></span></div>
+          <details class="heat-house"><summary class="heat-house-windows"><ha-icon></ha-icon><b>Okna celého domu</b><span></span></summary>
           <p class="hint">Stav počítá HEM sám z oken všech TH zón. V Home Assistantu ho najdeš jako <b>binary_sensor.smart_energy_windows</b>.</p>
           <div class="form-grid">${field("Otevřené okno počítat až po (min)", '<input type="number" min="0" max="120" step="0.5" data-control="window_open">')}
             ${field("Zavřené okno počítat až po (min)", '<input type="number" min="0" max="120" step="0.5" data-control="window_closed">')}</div>
           <p class="hint">Prodlevy platí pro topení i pro spotřebiče. Teplotu, vlhkost a okno zóny použiješ v pravidlech spotřebiče: + podmínka → TH zóna.</p>
-          <div class="heat-house-windows heat-house-motion" role="status"><ha-icon></ha-icon><b>Pohyb v domě</b><span></span></div>
+          </details>
+          <details class="heat-house"><summary class="heat-house-windows heat-house-motion"><ha-icon></ha-icon><b>Pohyb v domě</b><span></span></summary>
           <div class="entity-lines heat-house-sensor"></div>
           <div class="form-grid">${field("Dům je prázdný po době bez pohybu (min)", '<input type="number" min="5" max="720" step="5" data-control="house_motion_delay">')}
             ${field("Prázdný dům přepnout na PRYČ", '<input type="checkbox" data-control="house_motion_away">')}
             ${field("Pohyb vrátí PRYČ na DOMA", '<input type="checkbox" data-control="away_return">')}
             ${field("Vrátit nejdřív po (min)", '<input type="number" min="0" max="240" step="1" data-control="away_return_after">')}</div>
-          <p class="hint">Bez vlastního čidla bere HEM dům jako prázdný, až když se nehýbe nic v žádné TH zóně. V noci (základní teplota) se pohyb nepočítá.</p></div>
+          <p class="hint">Bez vlastního čidla bere HEM dům jako prázdný, až když se nehýbe nic v žádné TH zóně. V noci (základní teplota) se pohyb nepočítá.</p></details></div>
         <details class="fold heat-meter"><summary>Plynoměr</summary>
           <p class="hint">Máš-li v Home Assistantu stav plynoměru, vyber ho. Když ho nemáš, stačí jazýčkový kontakt na plynoměru: HEM počítá jeho sepnutí sám
             a vytvoří čidlo <b>HEM Gas Meter</b>, které jde použít i v panelu Energie.</p>
