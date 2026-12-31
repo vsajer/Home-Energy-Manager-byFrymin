@@ -586,6 +586,7 @@ const planStyles = `.plans { --plan-line:color-mix(in srgb,currentColor 16%,tran
         .plan-zone .plan-head { display:contents; } .plan-zone .plan-head > b { grid-area:1/1; font-size:12.5px; } .plan-zone .plan-bar { grid-area:1/2; height:38px; }
         .plan-zone .plan-tools { grid-area:1/3; display:flex; justify-content:flex-end; gap:6px; } .plan-zone .plan-edit { grid-column:1/-1; } .plan-zone .plan-now { top:-4px; bottom:-4px; }
         .plan-state:empty, .plan-facts:empty { display:none; } .plan-state { border-color:#ffdd33; background:#6b5200; color:#fff; }
+        .plan-zone:not([data-open]) > :is(.plan-devices, .plan-power) { display:none; }
         .plan-devices { display:block; padding:0 16px; } .plan-devices:empty { display:none; } .plan-devices h4, .plan-power h4 { margin:10px 0 6px; font-size:12px; text-transform:uppercase; opacity:.7; }
         .plan-device { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-top:6px; font-size:12.5px; } .plan-device > b { width:98px; font-size:13px; }
         .plan-device .heat-modes { display:flex; flex-wrap:wrap; gap:4px; } .plan-device .action { min-height:30px; padding-block:2px; } .plan-device p { margin:0; opacity:.75; } .plan-device .heat-aim { margin:0; gap:8px; } .plan-device .heat-aim button { width:32px; min-height:30px; padding:0; }
@@ -902,6 +903,8 @@ class HeatingPart extends HTMLElement {
         blocks.push(element);
       }
       last.element.append(boxes[index]);
+      // What the zone has and when it may run unfolds with an axis of the zone.
+      if (this.plans.get(plans[index].key)?.open) last.element.setAttribute("data-open", "");
       if (plans[index + 1]?.zone?.id !== zone.id) last.element.append(...zone.foot());
     });
     this.planZones = Object.fromEntries(plans.flatMap(({ zone }) => zone ? [[zone.id, zone]] : []));
