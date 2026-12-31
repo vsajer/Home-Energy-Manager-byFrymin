@@ -2331,13 +2331,21 @@ const editorFields = {
   columns: { label: "Nejvíc sloupců vedle sebe (0 = podle šířky)", initial: 0,
     selector: { number: { min: 0, max: 8, step: 1, mode: "slider" } } },
   tile_width: { label: "Nejmenší šířka řádku (když sloupce nejsou dané)", selector: { number: { min: 300, max: 600, step: 10, mode: "slider", unit_of_measurement: "px" } }, initial: 300 },
+  zones: { label: "Jen vybrané TH zóny (prázdné = všechny)" },
+  zone_sort: { label: "Řazení", initial: "default", selector: { select: { mode: "dropdown", options: [
+    { value: "default", label: "Jako v HEM" }, { value: "name", label: "Podle názvu" },
+    { value: "humidity", label: "Nejvlhčí první" }, { value: "temperature", label: "Nejchladnější první" },
+    { value: "chosen", label: "V pořadí výběru" }] } } },
+  advice: { label: "Rada k větrání a stav okna", selector: { boolean: {} }, initial: true },
+  dryer_icon: { label: "Ikona odvlhčovače", selector: { boolean: {} }, initial: true },
+  airing_time: { label: "Čas posledního větrání", selector: { boolean: {} }, initial: true },
 };
 const cardFields = {
   "smart-energy-solar-card": ["title"],
   "smart-energy-vehicle-card": ["title", "controls", "stats", "tiles"],
   "smart-energy-boiler-card": ["title", "controls", "tiles"],
   "smart-energy-heating-card": ["title", "controls", "tiles"],
-  "smart-energy-zones-card": ["title"],
+  "smart-energy-zones-card": ["title", "zones", "zone_sort", "columns", "advice", "dryer_icon", "airing_time"],
   "smart-energy-appliances-card": ["title", "header", "entities", "hide", "active_only", "sort", "columns", "tile_width"],
   "smart-energy-card": ["title", "controls"],
 };
@@ -2374,8 +2382,11 @@ class SmartEnergyCardEditor extends HTMLElement {
     const all = [{ value: "ev", label: "Wallbox" }, { value: "boiler", label: "Bojler" },
       ...outlets.map((item) => ({ value: item.entity,
         label: item.name || this.currentHass.states[item.entity]?.attributes.friendly_name || item.entity }))];
+    const zones = (this.currentHass.states["sensor.smart_energy_heating"]?.attributes.rooms ?? [])
+      .filter(({ id }) => id !== "*").map(({ id, name }) => ({ value: id, label: name }));
     this.form.schema = names.map((name) => ({ name,
-      selector: name === "hide" ? { select: { multiple: true, mode: "dropdown", options: all } } : name === "entities" && outlets.length
+      selector: name === "zones" ? { select: { multiple: true, mode: "list", options: zones } }
+        : name === "hide" ? { select: { multiple: true, mode: "dropdown", options: all } } : name === "entities" && outlets.length
         ? { entity: { multiple: true, include_entities: outlets.map((item) => item.entity) } } : editorFields[name].selector }));
     this.form.data = { ...Object.fromEntries(names.filter((name) => "initial" in editorFields[name])
       .map((name) => [name, editorFields[name].initial])), ...this.config };
@@ -2412,6 +2423,11 @@ class SmartEnergyHeatingCard extends SmartEnergyCard {
 class SmartEnergyZonesCard extends SmartEnergyCard {
   static viewTag = "smart-energy-zones";
   getCardSize() { return 3; }
+
+  setConfig(config) {
+    super.setConfig(config);
+    this.view.options = config;
+  }
 }
 
 for (const [view, viewClass, type, cardClass, name, description] of [

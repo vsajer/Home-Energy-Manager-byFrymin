@@ -2589,11 +2589,11 @@ class SmartEnergyHeatingZones extends HeatingPart {
     // A dashboard hands over the states before the card is on the page, and
     // the window of the panel is built before the first states come.
     if (!this.hass || !this.built) return;
-    const zones = (this.data?.rooms ?? []).filter(({ id }) => id !== "*").sort((a, b) => Boolean(b.heating) - Boolean(a.heating));
+    const zones = this.picked();
     const thermostats = Object.values(this.hass.states).filter((state) => state.attributes.zone && state.entity_id.startsWith("climate."));
     const own = (id) => thermostats.find((state) => state.attributes.zone === id)?.entity_id;
     const sensors = this.settingsPart()?.state?.settings.control.zones ?? [];
-    const key = JSON.stringify([zones, zones.map(({ id }) => own(id)), sensors, this.chosen]);
+    const key = JSON.stringify([zones, zones.map(({ id }) => own(id)), sensors, this.chosen, this.options]);
     if (key === this.drawn) return;
     this.drawn = key;
     const active = this.getRootNode().activeElement, focused = [...this.querySelectorAll("button")].indexOf(active);
@@ -2606,6 +2606,22 @@ class SmartEnergyHeatingZones extends HeatingPart {
         [this.find(`.zone-detail [data-kind="${kind}"]`), found[kind], `${zone.name} · ${kind === "temperature" ? "teplota" : "vlhkost"}`]));
     }
     if (focused >= 0) this.querySelectorAll("button")[focused]?.focus();
+  }
+
+  // Which zones and in which order; a card on a dashboard may narrow and reorder them.
+  picked() {
+    const { zones:chosen = [], zone_sort:sort = "default", columns } = this.options ?? {};
+    const rooms = (this.data?.rooms ?? []).filter(({ id }) => id !== "*" && (!chosen.length || chosen.includes(id)));
+    const most = Math.round(Number(columns) || 0), box = this.find(".zone-cards");
+    box.style.gridTemplateColumns = most > 0 ? `repeat(auto-fill,minmax(max(150px,calc((100% - ${(most - 1) * 8}px) / ${most})),1fr))` : "";
+    const value = (zone, key) => known(zone[key]) ? zone[key] : -Infinity;
+    const order = {
+      name: (a, b) => a.name.localeCompare(b.name, "cs"),
+      humidity: (a, b) => value(b, "humidity") - value(a, "humidity"),
+      temperature: (a, b) => value(a, "temperature") - value(b, "temperature"),
+      chosen: (a, b) => chosen.indexOf(a.id) - chosen.indexOf(b.id),
+    }[sort] ?? ((a, b) => Boolean(b.heating) - Boolean(a.heating));
+    return rooms.sort(order);
   }
 
   settingsPart() {
@@ -2631,8 +2647,9 @@ class SmartEnergyHeatingZones extends HeatingPart {
     tile.toggleAttribute("data-open", window === "open");
     const level = known(humidity) ? humidity >= 70 ? "bad" : humidity >= 65 ? "mid" : "ok" : "";
     if (level) tile.style.setProperty("--c", { bad:"#ff4b2b", mid:"#ffc45e", ok:"#3ecf6a" }[level]);
-    const head = make("span", {}, make("b", { textContent:name }), make("small", { textContent:this.lastAiring(airings) }));
-    if (dryer) {
+    const { airing_time:aired = true, dryer_icon:marked = true, advice:advised = true } = this.options ?? {};
+    const head = make("span", {}, make("b", { textContent:name }), make("small", { textContent:aired ? this.lastAiring(airings) : "" }));
+    if (dryer && marked) {
       const drying = drawing(dryer), state = dryer.full ? "full" : drying ? "on" : "off", icon = make("ha-icon");
       icon.setAttribute("icon", dryer.full ? "mdi:cup-water" : "mdi:fan");
       const mark = make("i", { className:"zone-dryer", title:dryer.full ? "Plná nádobka" : drying ? "Odvlhčovač suší" : "Odvlhčovač stojí" }, icon);
@@ -2643,7 +2660,8 @@ class SmartEnergyHeatingZones extends HeatingPart {
     percent.dataset.level = level;
     const advice = make("span", { className:"zone-advice", textContent:this.adviceText(air) || (window === "open" ? "okno otevřené" : window ? "okno zavřené" : "—") });
     advice.dataset.kind = air?.kind ?? "";
-    tile.append(head, make("span", {}, make("strong", { textContent:known(temperature) ? number(temperature) + "°" : "—" }), percent), advice);
+    tile.append(head, make("span", {}, make("strong", { textContent:known(temperature) ? number(temperature) + "°" : "—" }), percent), ...advised ? [advice] : []);
+    if (!advised) tile.style.gridTemplateRows = "24px 36px";
     tile.addEventListener("click", () => {
       // On a dashboard the tile opens the window of the zones.
       if (this.hasAttribute("card")) return this.dispatchEvent(new CustomEvent("hem-open-detail", { detail:"heating-zones", bubbles:true, composed:true }));
@@ -2924,6 +2942,12 @@ class SmartEnergyZones extends HTMLElement {
   }
 
   set data(value) { this.found = value?.heating; }
+
+  // What the card on the dashboard has been set to show.
+  set options(value) {
+    this.tiles.options = value;
+    this.tiles.live();
+  }
 
   set hass(value) {
     this.tiles.hass = value;
