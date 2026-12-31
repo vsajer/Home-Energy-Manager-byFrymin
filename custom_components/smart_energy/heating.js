@@ -576,8 +576,9 @@ const planStyles = `.plans { --plan-line:color-mix(in srgb,currentColor 16%,tran
         .plan-base { display:grid; grid-template-columns:minmax(0,1fr) 90px; align-items:center; gap:10px; margin-top:12px; font-size:13px; } .plan-base input { width:100%; box-sizing:border-box; min-width:0; }
         .plan-day { display:flex; flex-wrap:wrap; align-items:center; gap:5px 4px; } .plan-day > span, .plan-edit h4 { font-size:12px; font-weight:400; opacity:.75; } .plan-edit h4 { margin:14px 0 0; }
         .plan-day .action[aria-pressed=true] { background:var(--plan-accent); }
-        .plans { isolation:isolate; } .plans[data-zoned] > .plan-scale { padding-inline:122px 82px; }
-        .plan-zone { padding:12px 0; border-top:1px solid var(--plan-line); } .plan-zone-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:0 16px 6px; } .plan-zone-head > b { font-size:16px; }
+        .plans { isolation:isolate; } .plans[data-zoned] .plan-scale { padding-inline:122px 82px; }
+        .plan-zone { margin-top:14px; padding:12px 0; border:1px solid var(--plan-line); border-radius:14px; overflow:hidden; background:color-mix(in srgb,currentColor 3%,transparent); } .plan-zone:first-child { margin-top:0; }
+        .plan-zone > .plan-scale { margin-bottom:4px; } .plan-zone-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:0 16px 6px; } .plan-zone-head > b { font-size:16px; }
         .plan-zone .plan { display:grid; grid-template-columns:98px minmax(0,1fr) 58px; column-gap:8px; align-items:center; padding-block:4px; border:0; }
         .plan-zone .plan-head { display:contents; } .plan-zone .plan-head > b { grid-area:1/1; font-size:12.5px; } .plan-zone .plan-bar { grid-area:1/2; height:38px; }
         .plan-zone .plan-tools { grid-area:1/3; display:flex; justify-content:flex-end; gap:6px; } .plan-zone .plan-edit { grid-column:1/-1; } .plan-zone .plan-now { top:-4px; bottom:-4px; }
@@ -589,7 +590,7 @@ const planStyles = `.plans { --plan-line:color-mix(in srgb,currentColor 16%,tran
         .plan-power > i { font-style:normal; font-weight:700; text-align:center; color:#fff; border-radius:7px; padding:3px; background:#b98a00; } .plan-power > i[data-kind=nt] { background:#1f6f96; } .plan-power > i[data-kind=vt] { background:#7a3326; }
         .plan-power > span { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:4px; min-height:32px; padding:2px 4px; border:1px solid var(--plan-line); border-radius:9px; text-align:center; } .plan-power input { width:54px; min-height:26px; padding:2px 4px; box-sizing:border-box; }
         .plan-power > p { grid-column:1/-1; margin:2px 0 0; font-size:11.5px; opacity:.7; }
-        @media (max-width:560px) { .plans[data-zoned] > .plan-scale { padding-inline:88px 82px; } .plan-zone .plan { grid-template-columns:64px minmax(0,1fr) 58px; } .plan-power { grid-template-columns:64px repeat(3,minmax(0,1fr)); font-size:11.5px; } .plan-device > b { width:auto; } }`;
+        @media (max-width:560px) { .plans[data-zoned] .plan-scale { padding-inline:88px 82px; } .plan-zone .plan { grid-template-columns:64px minmax(0,1fr) 58px; } .plan-power { grid-template-columns:64px repeat(3,minmax(0,1fr)); font-size:11.5px; } .plan-device > b { width:auto; } }`;
 
 // Without a time in the program the house keeps the temperature of DOMA all day.
 const homeBase = ({ program, sleep, home }) => program.rows.length ? { base:sleep, setBase:({ control }, value) => { control.sleep = value; } }
@@ -724,16 +725,21 @@ class HeatingPart extends HTMLElement {
   // plans: [{ key, title, room, rows, base, setBase, first, pick, prefix, off, toggle, kind }]; a click on a part of the day opens its editor.
   // Above the axis of the zones: when power is cheap today.
   drawPower() {
-    const host = this.find(".heat-power"), day = this.hass.states["sensor.smart_energy_heating"]?.attributes.power_day ?? [];
+    const host = this.find(".heat-power"), strip = this.powerStrip();
     if (!host) return;
-    host.hidden = !day.length;
-    host.replaceChildren(make("b", { textContent:"Proud" }), make("div", {}, ...day.map(([from, to, kind]) => {
+    host.hidden = !strip.length;
+    host.replaceChildren(...strip);
+  }
+
+  powerStrip() {
+    const day = this.hass.states["sensor.smart_energy_heating"]?.attributes.power_day ?? [];
+    return day.length ? [make("b", { textContent:"Proud" }), make("div", {}, ...day.map(([from, to, kind]) => {
       const part = make("span", { textContent:to - from >= 90 ? kind.toUpperCase() : "", title:`${clock(from)}–${to === 1440 ? "24:00" : clock(to)} ${kind.toUpperCase()}` });
       part.dataset.kind = kind;
       part.style.left = from / 14.4 + "%";
       part.style.width = (to - from) / 14.4 + "%";
       return part;
-    })));
+    }))] : [];
   }
 
   drawPlans(host, plans) {
@@ -818,17 +824,24 @@ class HeatingPart extends HTMLElement {
     });
     // A field that is being typed in stays; only the bands around it change.
     if (busy) host.querySelectorAll(".plan").forEach((box, index) => box.querySelector(".plan-bar").replaceWith(boxes[index].querySelector(".plan-bar")));
-    else host.replaceChildren(make("div", { className:"plan-scale" }, make("div", { className:"plan-hours" }, ...Array.from({ length:25 }, (_item, hour) => {
-      const label = make("span", { textContent:String(hour % 24).padStart(2, "0") + ":00" });
-      label.style.left = hour / .24 + "%";
-      return label;
-    }))), ...this.zoneBlocks(plans, boxes));
+    else {
+      const zoned = plans.some((plan) => plan.zone);
+      host.replaceChildren(...zoned ? [] : [this.hourScale()], ...this.zoneBlocks(plans, boxes));
+      host.toggleAttribute("data-zoned", zoned);
+    }
     host.classList.add("plans");
-    host.toggleAttribute("data-zoned", plans.some((plan) => plan.zone));
     this.livePlans();
   }
 
-  // The rows of one zone stand together: its name and readings above, its devices below.
+  hourScale() {
+    return make("div", { className:"plan-scale" }, make("div", { className:"plan-hours" }, ...Array.from({ length:25 }, (_item, hour) => {
+      const label = make("span", { textContent:String(hour % 24).padStart(2, "0") + ":00" });
+      label.style.left = hour / .24 + "%";
+      return label;
+    })));
+  }
+
+  // Each zone is a card of its own: name and readings, its own time axis, its devices below.
   zoneBlocks(plans, boxes) {
     const blocks = [];
     let last = null;
@@ -844,6 +857,9 @@ class HeatingPart extends HTMLElement {
           return element;
         };
         const element = make("div", { className:"plan-zone" }, make("div", { className:"plan-zone-head" }, make("b", { textContent:zone.name }), part("plan-chip plan-facts"), part("plan-chip plan-state")));
+        const strip = this.powerStrip();
+        if (strip.length) element.append(make("div", { className:"heat-power" }, ...strip));
+        element.append(this.hourScale());
         last = { zone, element };
         blocks.push(element);
       }
@@ -921,7 +937,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         .heat-power { display:grid; grid-template-columns:auto 1fr; gap:8px; align-items:center; margin:0 14px 8px; font-size:12px; } .heat-power[hidden] { display:none; }
         .heat-power > div { position:relative; height:18px; } .heat-power span { position:absolute; top:0; bottom:0; display:flex; align-items:center; justify-content:center; overflow:hidden; font-weight:700; color:#fff; border-radius:4px; }
         .heat-power span[data-kind=nt] { background:#1f6f96; } .heat-power span[data-kind=vt] { background:#7a3326; }
-        .heat-plans-box:has(.plans[data-zoned]) .heat-power { grid-template-columns:98px 1fr; margin:0 82px 8px 16px; }
+        .heat-plans-box:has(.plans[data-zoned]) { padding:0; border:0 !important; overflow:visible; background:none !important; box-shadow:none !important; backdrop-filter:none !important; } .heat-plans-box:has(.plans[data-zoned]) > h3 { margin-inline:4px; } .heat-plans-box:has(.plans[data-zoned]) > .heat-power { display:none; }
+        .heat-plans-box:has(.plans[data-zoned]) .heat-power { grid-template-columns:98px 1fr; margin:0 82px 4px 16px; }
         @media (max-width:560px) { .heat-plans-box:has(.plans[data-zoned]) .heat-power { grid-template-columns:64px 1fr; } }
         .heat-plans .plan[data-kind=dry] { --plan-accent:#19b5e0; } .heat-plans .plan[data-kind=cool] { --plan-accent:#7fa8ff; }
         .heat-room-heat { margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; } .heat-room-heat h3 { margin:0 0 4px; font-size:14px; }

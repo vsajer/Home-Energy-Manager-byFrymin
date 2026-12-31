@@ -592,8 +592,8 @@ const layout = `
         <a class="settings" href="/smart-energy/nastaveni/solar" data-settings-link="solar">Solární systém</a>
         <a class="settings" href="/smart-energy/nastaveni/wallbox" data-settings-link="wallbox">EV</a>
         <a class="settings" href="/smart-energy/nastaveni/topeni" data-settings-link="topeni">Topení a bojler</a>
-        <a class="settings" href="/smart-energy/nastaveni/spotrebice" data-settings-link="spotrebice">Spotřebiče</a>
         <a class="settings" href="/smart-energy/nastaveni/mistnosti" data-settings-link="mistnosti">TH zóny</a>
+        <a class="settings" href="/smart-energy/nastaveni/spotrebice" data-settings-link="spotrebice">Spotřebiče</a>
         <a class="settings" href="/smart-energy/nastaveni/ceny" data-settings-link="ceny">Ceny</a>
         <a class="settings" href="/smart-energy/protokol" data-settings-link="protokol">Protokol</a>
       </nav>
