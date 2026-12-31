@@ -1,5 +1,10 @@
 # Změny
 
+## 6.3.2
+
+- **Typ spotřebiče** je ve formuláři spotřebiče první.
+- **Hlavice:** Pravidlo 1 má vlastní rám a „Nastavení hlavice“ je v samostatném rámu pod ním.
+
 ## 6.3.1
 
 - **Porucha měniče a dům na síti:** když dům prokazatelně běží ze sítě, porucha měniče už nevypíná spotřebiče a nedrží je vypnuté. Na měniči, nebo když poloha přepínače není jistá, chrání HEM jako dřív. Bojler, wallbox a přepínání zdroje se nemění.
