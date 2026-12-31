@@ -224,6 +224,11 @@ def _clean_dryer(item, zone):
     # Until 6.5.0 those hours were a setting of their own; they move onto the axes.
     quiet = (_clock(item["quiet_from"]), _clock(item["quiet_to"])) if item.get("quiet_from") and item.get("quiet_to") else None
     zone["quiet_with"] = _entity(item["quiet_with"], QUIET_WITH) if item.get("quiet_with") else ""
+    # The states of that entity which mean quiet; none chosen: whenever it is not off or resting.
+    states = item.get("quiet_when", [])
+    if not isinstance(states, list) or len(states) > 10 or any(not isinstance(state, str) or not fullmatch(r"[a-z0-9_]{1,30}", state) for state in states):
+        raise ValueError("Neplatná volba: stavy pro ticho.")
+    zone["quiet_when"] = list(dict.fromkeys(states))
     zone["dry_program"] = {"rows": clean_program(item.get("dry_program"), 35, 80, zone["dry_target"], quiet)["rows"]}
     zone["ac_program"] = {"rows": clean_program(item.get("ac_program"), 18, 30, zone["ac_cool"], quiet)["rows"]}
 

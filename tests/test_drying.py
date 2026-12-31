@@ -134,3 +134,16 @@ def test_an_appliance_axis_switches_when_its_value_changes():
     # The first look only remembers; then each record switches once, a switch by hand between them stays.
     assert at(7) is None and at(8) == "on" and at(9) is None and at(20) == "off" and at(21) is None
     assert at(8, controlling=False) is None and at(9) is None
+
+
+def test_only_the_chosen_states_mean_quiet(monkeypatch):
+    clock = SimpleNamespace(utcnow=lambda: datetime(2026, 12, 31, 12, tzinfo=timezone.utc), as_local=lambda moment: moment)
+    monkeypatch.setitem(sys.modules, "homeassistant.util", SimpleNamespace(dt=clock))
+    from hem import zone_dryer
+    monkeypatch.setattr(zone_dryer, "dt_util", clock)
+    zone = clean_zones({"zones": [{"quiet_with": "media_player.tv", "quiet_when": ["playing"]}]})[0]
+    state = SimpleNamespace(state="paused", attributes={})
+    dryers = zone_dryer.ZoneDryers(SimpleNamespace(states=SimpleNamespace(get=lambda _entity: state)), None)
+    assert dryers.hush(zone) is None
+    state.state = "playing"
+    assert dryers.hush(zone)

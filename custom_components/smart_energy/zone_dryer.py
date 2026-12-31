@@ -22,7 +22,8 @@ class ZoneDryers:
         """Why the zone's devices have to be silent now, or None."""
         now = dt_util.utcnow()
         state = self.hass.states.get(zone["quiet_with"]) if zone.get("quiet_with") else None
-        if state is not None and state.state not in SILENT:
+        chosen = zone.get("quiet_when")
+        if state is not None and (state.state in chosen if chosen else state.state not in SILENT):
             self.loud[zone["id"]] = now.timestamp() + AFTER_SECONDS
             return f"Klid, běží {state.attributes.get('friendly_name', zone['quiet_with'])}."
         if now.timestamp() < self.loud.get(zone["id"], 0) and zone.get("quiet_with"):

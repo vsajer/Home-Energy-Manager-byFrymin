@@ -679,9 +679,23 @@ class HeatingPart extends HTMLElement {
 
   // What silences the noisy devices of a zone while it runs, a TV for one; hours of rest are OFF records on the axes.
   quietWith(zone, index) {
-    return this.entityRow({ label:"Ticho, když běží", id:zone.quiet_with, clear:zone.quiet_with && "Bez entity",
+    const row = this.entityRow({ label:"Ticho, když běží", id:zone.quiet_with, clear:zone.quiet_with && "Bez entity",
       fits:(state) => /^(media_player|remote|switch|input_boolean|binary_sensor)\./.test(state.entity_id),
-      choose:(entity) => this.save((settings) => { settings.control.zones[index].quiet_with = entity ?? ""; }) });
+      choose:(entity) => this.save((settings) => { Object.assign(settings.control.zones[index], { quiet_with:entity ?? "", quiet_when:[] }); }) });
+    if (!zone.quiet_with) return [row];
+    // Which states of the entity mean quiet; until chosen, those in which it is doing something.
+    const media = zone.quiet_with.startsWith("media_player."), words = { playing:"přehrává", paused:"pozastaveno", buffering:"načítá", on:"zapnuto", idle:"nečinné", standby:"pohotovost", off:"vypnuto" };
+    const offered = media ? Object.keys(words) : ["on", "off"], now = this.hass.states[zone.quiet_with]?.state;
+    if (now && !offered.includes(now) && /^[a-z0-9_]{1,30}$/.test(now) && !["unavailable", "unknown"].includes(now)) offered.push(now);
+    const chosen = zone.quiet_when?.length ? zone.quiet_when : offered.filter((state) => !["off", "standby", "idle"].includes(state));
+    const buttons = offered.map((state) => {
+      const on = chosen.includes(state);
+      const button = make("button", { type:"button", className:"action", textContent:words[state] ?? state, disabled:on && chosen.length === 1 });
+      button.setAttribute("aria-pressed", String(on));
+      button.addEventListener("click", () => this.save((settings) => { settings.control.zones[index].quiet_when = on ? chosen.filter((item) => item !== state) : [...chosen, state]; }));
+      return button;
+    });
+    return [row, make("div", { className:"plan-record plan-quiet-when" }, make("span", { textContent:"Ticho platí, když je:" }), ...buttons)];
   }
 
   // When the devices of a zone may run by the price of power; the numbers are edited in place.
@@ -1500,7 +1514,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       const block = this.planZone(zone, index, name, { temperature:() => reading(zone.temperature), humidity:() => percent(zone.humidity) });
       // The dry axis also serves an air conditioner that may dry.
       const dries = zone.dryer || zone.ac && zone.ac_auto && zone.ac_drying, cools = zone.ac && zone.ac_auto && zone.ac_cooling;
-      const quiet = () => [this.quietWith(zone, index)];
+      const quiet = () => this.quietWith(zone, index);
       return [...zone.output && zone.heat !== false && zone.heads.length ? [{ zone:block, key:zone.id, title:name, rows:zone.program.rows,
         pick:(settings) => settings.control.zones[index].program }] : [],
       ...dries ? [{ zone:block, key:zone.id + "-h", kind:"dry", title:name + " · vlhkost", rows:zone.dry_program.rows,
