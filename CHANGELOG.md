@@ -1,5 +1,12 @@
 # Změny
 
+## 6.1.0
+
+- **Pravidlo 1 u spotřebiče řízeného TH zónou:** regulátor vlhkosti nebo klimatizace přímo u spotřebiče, s výběrem zóny, cílem, chováním pro SOLAR, NT a VT a ochranami. Je to totéž nastavení jako v zóně.
+- **Časová osa zón:** každá zóna má vlastní kartu s vlastními hodinami a pruhem VT a NT.
+- **Karta „HEM · TH zóny“:** v nastavení jde vybrat zóny, řazení, počet sloupců a co se má na dlaždici ukazovat.
+- Záložka TH zóny je před záložkou Spotřebiče.
+
 ## 6.0.1
 
 - **Oprava karty „HEM · TH zóny“:** na přehledu už neskončí hláškou „Chyba nastavení“.

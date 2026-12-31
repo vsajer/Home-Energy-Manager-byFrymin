@@ -1,10 +1,10 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=6.0.1";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=6.1.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { ART, artStyles, showArt } from "./appliance-art.js?v=6.0.1";
-import { applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.0.1";
-import "./prices.js?v=6.0.1";
-import { entityMatches, heatsTank } from "./heating.js?v=6.0.1";
+import { ART, artStyles, showArt } from "./appliance-art.js?v=6.1.0";
+import { applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.1.0";
+import "./prices.js?v=6.1.0";
+import { entityMatches, heatsTank } from "./heating.js?v=6.1.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -222,7 +222,7 @@ const layout = `
     .sentence-chip { border:1px solid var(--energy-line); border-radius:10px; padding:4px 6px; }
     .appliance-sentences .sentence-rule :is(input, select) { width:auto; max-width:100%; min-width:0; }
     .appliance-sentences .sentence-rule input[type="number"] { width:90px; }
-    .zone-note:empty { display:none; }
+    smart-energy-zone-rule { display:block; } smart-energy-zone-rule:empty { display:none; }
     .outlet-form[data-zone] :is(.appliance-rules, .appliance-quick), .outlet-form[data-zone] .appliance-sentences > :not(.overload-rule) { display:none; }
     .appliance-rule-part { margin:12px 0; border-top:1px solid var(--energy-line); }
     .appliance-rule-part h4 { margin:8px 0; }
@@ -693,7 +693,7 @@ const layout = `
           </div>
           <div class="appliance-quick buttons"></div>
           <p class="hint appliance-readings" hidden></p>
-          <p class="hint zone-note"></p>
+          <smart-energy-zone-rule></smart-energy-zone-rule>
           <div class="outlet-rules">
           <div class="appliance-sentences" hidden></div>
           <section class="appliance-rules">
@@ -1425,7 +1425,13 @@ class SmartEnergyPanel extends HTMLElement {
       all: outputTargets(this.currentHass),
       preferred: this.phone ?? "",
     });
-    this.form.addEventListener("appliance-type", (event) => { this.controls.watts.value = event.detail; });
+    this.form.addEventListener("appliance-type", (event) => {
+      this.controls.watts.value = event.detail;
+      const rule = this.form.querySelector("smart-energy-zone-rule");
+      rule.kind = this.applianceEditor.model.kind;
+      rule.show();
+    });
+    this.form.addEventListener("hem-zone-rule", (event) => this.form.toggleAttribute("data-zone", event.detail));
     this.applianceEditor.getRuntime = () => this.runtimes.get(this.selectedOutlet?.entity);
     this.applianceEditor.getCycles = () => this.cycleCounts.get(this.selectedOutlet?.entity);
     this.form.addEventListener("rule-mode", (event) => {
@@ -1706,9 +1712,8 @@ class SmartEnergyPanel extends HTMLElement {
         fields.automation?.mode ?? (selected ? fields.enabled ? fields.protection_only ? "protection" : "solar" : "manual" : "monitor");
       this.applianceEditor.load(fields.automation);
       // A dehumidifier that a TH zone switches has no rules of its own, only what happens in an overload.
-      const zone = (this.heatingNow?.rooms ?? []).find((room) => room.dryer?.controlled && room.dryer.entity === entity);
-      this.form.toggleAttribute("data-zone", Boolean(zone));
-      this.form.querySelector(".zone-note").textContent = zone ? `Sušení řídí TH zóna ${zone.name}. Pravidla tady neplatí, nastavuje se v zóně.` : "";
+      this.form.querySelector("smart-energy-zone-rule").watch(this.currentHass,
+        (type, changes) => this.callSettings(type, changes), entity, this.applianceEditor.model?.kind);
       this.outletToggle.select(mode);
       this.updateOutletMode();
       this.lastSuggestion = null;
