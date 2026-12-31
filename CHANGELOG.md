@@ -1,5 +1,11 @@
 # Změny
 
+## 6.3.0
+
+- **Nový typ spotřebiče „Termostatická hlavice“** s vlastním nastavením: okno v zóně, baterie, dětský zámek, korekce teploty a další přepínače, které hlavice nabízí. Pravidla, přetížení a měření se u hlavice neukazují.
+- **Nový typ „Čerpadlo“.**
+- U termostatu, který jen topí, se typ hlavice vybere sám.
+
 ## 6.2.0
 
 - **Pravidlo 1 u spotřebiče:** už jen vybereš regulátor a TH zónu. Cíl, program, chování pro SOLAR, NT a VT a ochrany se nastavují v TH zóně.

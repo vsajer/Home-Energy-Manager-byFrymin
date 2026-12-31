@@ -488,6 +488,7 @@ export const applianceTypes = {
   freezer: type("Chlazení", "Mrazák", /mraz|freezer/, "fridge-industrial", 150, "never",
     [[30, "Mrazí"]], monitor(notice("Mrazák nemrazí, zkontroluj potraviny", below(5), 120))),
 
+  valve: type("Topení a klima", "Termostatická hlavice", /hlavic|\btrv\b/, "radiator", 1, "never", [], []),
   heater: type("Topení a klima", "Ohřívač vody", /ohriv|bojler|boiler|water heater/, "water-boiler", 2000, "first",
     [[100, "Ohřívá vodu"]], [solar(2000), switchOn("low", [{ kind: "time", from: "22:00", to: "06:00" }])]),
   ac: type("Topení a klima", "Klimatizace", /klima|air ?con/, "air-conditioner", 1000, "first",
@@ -519,6 +520,7 @@ export const applianceTypes = {
     [[50, "Čerpá vodu"]], monitor(runsLong("Vodárna čerpá dlouho, zkontroluj únik vody", 50, 30))),
   sump: type("Voda a zahrada", "Kalové čerpadlo", /kalov|sump/, "water-pump-off", 800, "never",
     [[50, "Odčerpává"]], monitor(runsLong("Kalové čerpadlo běží dlouho", 50, 30))),
+  pump: type("Voda a zahrada", "Čerpadlo", /cerpadl|\bpump\b/, "pump", 300, "normal", [[20, "Čerpá"]], manual()),
   irrigation: type("Voda a zahrada", "Závlaha", /zavlah|zahradni cerp|irrigat/, "sprinkler", 500, "first",
     [[50, "Zalévá"]], [solar(500, [season("summer")], { until: "minutes", until_value: 30 })]),
   mower: type("Voda a zahrada", "Robotická sekačka", /sekack|mower/, "robot-mower", 100, "normal",

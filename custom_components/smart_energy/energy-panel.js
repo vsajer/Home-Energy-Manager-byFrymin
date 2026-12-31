@@ -1,10 +1,10 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=6.2.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=6.3.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { ART, artStyles, showArt } from "./appliance-art.js?v=6.2.0";
-import { applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.2.0";
-import "./prices.js?v=6.2.0";
-import { entityMatches, heatsTank } from "./heating.js?v=6.2.0";
+import { ART, artStyles, showArt } from "./appliance-art.js?v=6.3.0";
+import { applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.3.0";
+import "./prices.js?v=6.3.0";
+import { entityMatches, heatsTank } from "./heating.js?v=6.3.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -223,6 +223,8 @@ const layout = `
     .appliance-sentences .sentence-rule :is(input, select) { width:auto; max-width:100%; min-width:0; }
     .appliance-sentences .sentence-rule input[type="number"] { width:90px; }
     smart-energy-zone-rule { display:block; } smart-energy-zone-rule:empty { display:none; }
+    /* A head on a radiator draws nothing: no rules, no overload and no meter. */
+    .outlet-form[data-head] :is(.appliance-quick, .outlet-rules .appliance-rules, .appliance-sentences, .meter-picker, .meter-suggestion, .outlet-device > .outlet-automation-field, .outlet-device > .fold) { display:none; }
     .outlet-form[data-zone] :is(.appliance-rules, .appliance-quick), .outlet-form[data-zone] .appliance-sentences > :not(.overload-rule) { display:none; }
     .appliance-rule-part { margin:12px 0; border-top:1px solid var(--energy-line); }
     .appliance-rule-part h4 { margin:8px 0; }
@@ -1470,7 +1472,10 @@ class SmartEnergyPanel extends HTMLElement {
       const picked = this.controls.entity.value;
       // A new appliance starts with the rules of the type its name suggests.
       if (picked && !this.selectedOutlet && !this.applianceEditor.model?.kind) {
-        const guess = guessType(this.currentHass?.states[picked]?.attributes.friendly_name ?? picked);
+        // A thermostat that only heats is a head on a radiator.
+        const modes = this.currentHass?.states[picked]?.attributes.hvac_modes ?? [];
+        const guess = picked.startsWith("climate.") && modes.includes("heat") && !modes.includes("cool") ? "valve"
+          : guessType(this.currentHass?.states[picked]?.attributes.friendly_name ?? picked);
         if (guess !== "other") queueMicrotask(() => this.applianceEditor.applyType(guess));
       }
       this.suggestOutletMeter();

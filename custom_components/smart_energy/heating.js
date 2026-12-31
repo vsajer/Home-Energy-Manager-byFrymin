@@ -1,8 +1,8 @@
 // The heating: its picture, the detail behind the card, the settings tab and the gas price list.
 // The elements are rendered into the panel's own tree, so the panel's styles apply.
 
-import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.2.0";
-import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.2.0";
+import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.3.0";
+import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.3.0";
 
 const number = (value, digits = 1) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
 const known = Number.isFinite;
@@ -2987,7 +2987,67 @@ class SmartEnergyZoneRule extends HeatingPart {
     Object.assign(this, { entity, kind, had:false });
     this.replaceChildren();
     this.tell(false);
+    this.closest("form")?.removeAttribute("data-head");
     if (entity) this.open(hass, call);
+  }
+
+  // What belongs to the head itself: its zone's window and the switches and numbers of the device.
+  headSettings(zone, index) {
+    const hass = document.querySelector("home-assistant")?.hass ?? this.hass;
+    const line = (label, ...elements) => make("div", { className:"plan-device" }, make("b", { textContent:label }), ...elements);
+    const rows = [make("h4", { textContent:"Nastavení hlavice" })];
+    if (zone) {
+      const box = make("input", { type:"checkbox", checked:Boolean(zone.window_heads) });
+      box.addEventListener("change", (event) => {
+        event.stopPropagation();
+        this.save((settings) => { settings.control.zones[index].window_heads = box.checked; });
+      });
+      rows.push(line("Okno", make("label", {}, box, "Otevřené okno v zóně zavře hlavice")));
+    }
+    // The answer of a battery device may take a while; the row is drawn again after a moment.
+    const call = async (domain, service, data) => {
+      await hass.callService(domain, service, data);
+      setTimeout(() => { if (this.isConnected) this.show(); }, 2500);
+    };
+    const device = hass.entities?.[this.entity]?.device_id;
+    const names = { window_detection:"Poznat otevřené okno", child_lock:"Dětský zámek", away_mode:"Režim pryč",
+      local_temperature_calibration:"Korekce teploty", anti_scaling:"Proti zatuhnutí ventilu", valve_detection:"Poznat ventil",
+      local_temperature:"Teplota u hlavice", heating:"Topí", battery_low:"Baterie", battery:"Baterie" };
+    for (const id of device ? Object.keys(hass.entities).filter((id) => hass.entities[id].device_id === device).sort() : []) {
+      const state = hass.states[id], domain = id.split(".")[0];
+      const key = Object.keys(names).find((name) => id.endsWith("_" + name));
+      if (!state || id === this.entity || !key && !["switch", "number", "select"].includes(domain) || hass.entities[id].hidden) continue;
+      const label = names[key] ?? state.attributes.friendly_name ?? id, unit = state.attributes.unit_of_measurement ?? "";
+      const known = !["unknown", "unavailable"].includes(state.state);
+      if (domain === "switch") {
+        const buttons = [["ON", "on", "turn_on"], ["OFF", "off", "turn_off"]].map(([text, value, service]) => {
+          const button = make("button", { type:"button", className:"action", textContent:text, disabled:state.state === "unavailable" });
+          button.setAttribute("aria-pressed", String(state.state === value));
+          button.addEventListener("click", () => call("switch", service, { entity_id:id }));
+          return button;
+        });
+        rows.push(line(label, make("div", { className:"heat-modes", role:"group" }, ...buttons), ...known ? [] : [make("small", { textContent:"hlavice stav nehlásí" })]));
+      } else if (domain === "number") {
+        const input = make("input", { type:"number", ariaLabel:label, value:known ? state.state : "", min:state.attributes.min, max:state.attributes.max, step:state.attributes.step });
+        input.addEventListener("change", (event) => {
+          event.stopPropagation();
+          if (input.value !== "") call("number", "set_value", { entity_id:id, value:Number(input.value) });
+        });
+        rows.push(line(label, input, make("span", { textContent:unit })));
+      } else if (domain === "select") {
+        const select = make("select", { ariaLabel:label }, ...(state.attributes.options ?? []).map((value) => make("option", { value, textContent:value, selected:value === state.state })));
+        select.addEventListener("change", (event) => {
+          event.stopPropagation();
+          call("select", "select_option", { entity_id:id, option:select.value });
+        });
+        rows.push(line(label, select));
+      } else {
+        const text = !known ? "neznámé" : domain !== "binary_sensor" ? `${state.state} ${unit}`
+          : key === "battery_low" ? state.state === "on" ? "slabá, vyměň ji" : "v pořádku" : state.state === "on" ? "ano" : "ne";
+        rows.push(line(label, make("span", { textContent:text })));
+      }
+    }
+    return rows;
   }
 
   tell(controlled) {
@@ -3002,6 +3062,7 @@ class SmartEnergyZoneRule extends HeatingPart {
     const heats = zones.some((zone) => zone.heads.includes(this.entity)) || climate && modes.includes("heat") && !modes.includes("cool");
     const cools = climate && !heats;
     const device = cools ? "ac" : "dryer", run = cools ? "ac_auto" : "dry", goal = heats ? "target" : cools ? "ac_cool" : "dry_target";
+    this.closest("form")?.toggleAttribute("data-head", heats);
     const holds = (zone) => heats ? zone.heads.includes(this.entity) : zone[device] === this.entity;
     const index = zones.findIndex(holds), zone = zones[index];
     // Taken out of its zone here, it can be put into another one right away.
@@ -3055,6 +3116,7 @@ class SmartEnergyZoneRule extends HeatingPart {
       });
       rows.push(make("p", { className:"hint" }, heats ? "Teplotu, program a okna nastavíš v " : "Cíl, chování ze slunce a v NT a VT a ochrany nastavíš v ", link, "."));
     }
+    if (heats) rows.push(...this.headSettings(zone, index));
     const what = heats ? "topení" : cools ? "klimatizace" : "vlhkosti";
     const summary = !zone ? `Pravidlo 1: Regulátor ${what}, vyber TH zónu.`
       : `Pravidlo 1: Regulátor ${what} podle TH zóny ${name}, ${cools ? "chlaď na" : "drž"} ${number(zone[goal])} ${heats || cools ? "°C" : "%"}${on ? "" : " (vypnutý)"}.`;
