@@ -208,7 +208,7 @@ const layout = `
     .entity-suggestions button { text-align:start; white-space:normal; overflow-wrap:anywhere; }
     .appliance-rule { padding:10px; margin:8px 0; }
     #heating-zones[data-one] :is(.zone-cards, smart-energy-heating-settings) { display:none; }
-    .overview-zones { box-sizing:border-box; padding:12px 14px; border:1px solid #395c58; border-radius:16px; color:#eaf5ff;
+    .overview-zones { box-sizing:border-box; padding:12px 14px; border:1px solid #395c58; border-radius:16px; border-top-right-radius:0; color:#eaf5ff;
       background:radial-gradient(ellipse at 42% 0%,#223d3c,#172c31 48%,#13242b); box-shadow:inset 0 1px 0 #b5d7ff32, 0 8px 18px #07131d60; }
     .overview-zones h3 { margin:0; font-size:15px; }
     .overview-zones .zone-cards { align-content:start; padding:9px; border:1px solid #456581; border-radius:14px; }
