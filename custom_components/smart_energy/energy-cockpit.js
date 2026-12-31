@@ -876,7 +876,7 @@ class SmartEnergySolar extends HTMLElement {
     const alarmLabel = { fault:"Porucha", warning:"Varování", normal:"Bez alarmu",
       unknown:"Alarm neověřený" }[data.inverter_alarm_status] ?? "";
     const alarmInfo = data.inverter_alarm_status === "normal" ? "" :
-      data.inverter_warning || data.inverter_alarm_text || (data.inverter_alarm_code != null ? String(data.inverter_alarm_code) : "");
+      faultWords(data);
     const cell = root.querySelector(".cell"), soc = Number.isFinite(data.battery_soc) ? data.battery_soc : null;
     cell.dataset.level = soc === null || soc > 40 ? "high" : soc <= 20 ? "low" : "medium";
     cell.style.setProperty("--soc", Math.max(0, Math.min(100, soc ?? 0)) + "%");
@@ -1230,7 +1230,12 @@ export function newsLines(data, boiler, outlets, tank = {}, around = {}, now = D
   const nextLow = plan?.next_low_start > now ? plan.next_low_start : null;
   const lowEnd = low === true && plan?.low === true ? plan.until : null;
 
-  if (data.inverter_alarm_status === "fault") warnings.push("⚠ Porucha měniče, automatika je omezená");
+  if (data.inverter_alarm_status === "fault") {
+    const words = faultWords(data);
+    // An overloaded output stays switched off until the load is gone, so say what helps.
+    warnings.push(/přetíž|overload/i.test(words) ? `⚠ Měnič: ${words}. Odpoj velké spotřebiče od EPS a pak měnič restartuj.`
+      : `⚠ Porucha měniče${words ? ": " + words : ""}, automatika je omezená`);
+  }
   for (const text of around.heating?.warnings ?? []) warnings.push("⚠ " + text);
   if (plan?.state === "expired") warnings.push("⚠ Rozvrh nízkého tarifu neplatí");
   if (data.interventions_active === false) warnings.push("HEM je vypnutý a sám nic nespíná");
@@ -1992,6 +1997,12 @@ class SmartEnergyHeating extends HTMLElement {
     news();
     updateFields(root, { "power-name":facts.status, power:facts.powerText, "weather-now":sky?.now, "weather-name":sky?.name });
   }
+}
+
+// A fault says more than a warning that stands beside it.
+function faultWords(data) {
+  const alarm = data.inverter_alarm_text || (data.inverter_alarm_code ? String(data.inverter_alarm_code) : "");
+  return data.inverter_alarm_status === "fault" ? alarm || data.inverter_warning || "" : data.inverter_warning || alarm;
 }
 
 // The order of the overview cards is a personal choice of this browser.
