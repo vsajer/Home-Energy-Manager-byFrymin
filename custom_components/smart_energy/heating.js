@@ -663,6 +663,13 @@ class HeatingPart extends HTMLElement {
     if (error) message.scrollIntoView({ block:"nearest" });
   }
 
+  roomNow(id) {
+    const now = this.hass.states["sensor.smart_energy_heating"]?.attributes.rooms?.find((room) => room.id === id)?.heating;
+    if (!now) return "";
+    const told = now.setpoints?.length ? `hlavicím posílá ${[...new Set(now.setpoints)].map((value) => number(value)).join(" a ")} °C` : now.share ? `výkon ${now.share} %` : "";
+    return `Teď: má být ${number(now.target)} °C${known(now.temperature) ? `, je ${number(now.temperature)} °C` : ""}. ${now.text}${told ? ` HEM ${told}.` : ""}`;
+  }
+
   // One save after another, each on top of what the server has confirmed.
   save(change) {
     this.saving = (this.saving ?? Promise.resolve()).then(async () => {
@@ -1350,54 +1357,12 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       : shared ? `Dokud nic nevybereš, chodí tam, co oznámení auta: ${shared}.` : "Zatím není vybrané žádné zařízení, upozornění se nikam neposílají.";
   }
 
-  // The thermostat of one room and the heads on its radiators.
-  roomHeat(zone, index) {
-    const tick = this.zoneTick(zone, index);
-    const box = make("div", { className:"heat-room-heat" }, make("div", { className:"form-grid" }, tick("heat", "Topit v této zóně spotřebičem (hlavice, přímotop)")),
-      this.zoneDevices(zone.heads, "Topení", (id) => this.save((settings) => { const own = settings.control.zones[index]; own.heads = own.heads.filter((head) => head !== id); })));
-    if (zone.heads.length) {
-      const now = make("p", { className:"heat-room-now", textContent:this.roomNow(zone.id) });
-      now.dataset.zone = zone.id;
-      box.append(now);
-    }
-    if (zone.output === "pwm") {
-      const period = make("input", { type:"number", min:10, max:60, step:1, value:zone.period });
-      period.dataset.room = index + ":period";
-      box.append(make("div", { className:"form-grid" }, make("label", { className:"form-row" }, make("span", { textContent:"Délka cyklu PWM (min)" }), period)));
-    }
-    if (zone.heads.length && !zone.temperature.startsWith("sensor.")) box.append(make("p", { className:"hint", textContent:"TH zóna potřebuje samostatný teploměr, teplota z hlavice nestačí." }));
-    return box;
-  }
-
   zoneTick(zone, index) {
     return (key, label) => {
       const input = make("input", { type:"checkbox", checked:Boolean(zone[key]) });
       input.dataset.room = index + ":" + key;
       return make("label", { className:"form-row" }, make("span", { textContent:label }), input);
     };
-  }
-
-  // Appliances are added in one place only; a zone shows which of them belong to it.
-  zoneDevices(ids, regulator, remove) {
-    const go = (text) => {
-      const link = make("a", { href:"/smart-energy/nastaveni/spotrebice", textContent:text });
-      link.addEventListener("click", (click) => {
-        click.preventDefault();
-        history.pushState(null, "", link.getAttribute("href"));
-        window.dispatchEvent(new CustomEvent("location-changed"));
-      });
-      return link;
-    };
-    const rows = ids.filter(Boolean).map((id) => {
-      const state = this.hass.states[id];
-      const drop = make("button", { type:"button", className:"action remove", textContent:"Odebrat ze zóny" });
-      drop.addEventListener("click", () => remove(id));
-      return make("div", { className:"zone-device" }, make("b", { textContent:state?.attributes.friendly_name ?? id }),
-        make("span", { textContent:!state ? "entita neexistuje" : ["on", "off"].includes(state.state) ? state.state === "on" ? "zapnuto" : "vypnuto"
-          : state.attributes.current_temperature !== undefined ? `${number(state.attributes.current_temperature)} °C` : state.state }), drop);
-    });
-    return make("div", {}, ...rows, make("p", { className:"hint" }, rows.length ? "Další spotřebič přidáš ve " : "Zatím žádný spotřebič. Přidej ho ve ",
-      go("Spotřebičích"), `, vyber jeho typ a v Pravidle 1 (regulátor ${regulator}) tuto zónu.`));
   }
 
   // The settings of a zone come in parts that open one by one.
@@ -1412,8 +1377,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
   // The air conditioner of a zone; it does what it is able to, and HEM uses of that what is ticked.
   roomAc(zone, index) {
     const tick = this.zoneTick(zone, index);
-    const box = make("div", {}, make("div", { className:"form-grid" }, tick("ac_auto", "Klimatizace v této zóně běží")), this.zoneDevices([zone.ac], "Klimatizace", () => this.save((settings) => { settings.control.zones[index].ac = ""; })));
-    if (!zone.ac_auto) return box;
+    const box = make("div", {});
     box.append(make("div", { className:"form-grid" }, tick("ac_cooling", "Smí chladit"), tick("ac_drying", "Smí sušit, když zóna nemá spínaný odvlhčovač")),
       make("p", { className:"hint", textContent:"Teplotu a chování podle proudu nastavíš nahoře na časové ose. Při otevřeném okně zóny se vypne. Co zapneš ručně, HEM nevypíná. Topení klimatizací HEM sám neřídí." }));
     return box;
@@ -1427,9 +1391,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       input.dataset.room = index + ":" + key;
       return make("label", { className:"form-row" }, make("span", { textContent:label }), input);
     };
-    const box = make("div", { className:"heat-room-heat" }, make("div", { className:"form-grid" }, tick("dry", zone.vent ? "Větrat v této zóně rekuperací" : "Sušit v této zóně spotřebičem")),
-      this.zoneDevices([zone.dryer], "Vlhkost", () => this.save((settings) => { Object.assign(settings.control.zones[index], { dryer:"", dry_tank:"", vent:false }); })));
-    if (!zone.dry) return box;
+    const box = make("div", { className:"heat-room-heat" });
     box.append(make("div", { className:"form-grid" }, tick("dry_window", zone.vent ? "Nevětrat při otevřeném okně" : "Nesušit při otevřeném okně"),
         ...zone.vent ? [] : [amount("dry_outdoor", "Nesušit, když je venku aspoň (°C, 0 = vždy)", 0, 30)],
         amount("dry_mould", zone.vent ? "Proti plísni větrat vždy od (%, 0 = vypnuto)" : "Proti plísni sušit vždy od (%, 0 = vypnuto)", 0, 90)),
@@ -1501,13 +1463,6 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const text = !found ? "v zónách není žádné okno" : !open.length ? "zavřená"
       : `otevřené: ${open.join(", ")}` + (blocking.length ? ` · kotel blokuje: ${blocking.join(", ")}` : "");
     if (box.querySelector("span").textContent !== text) box.querySelector("span").textContent = text;
-  }
-
-  roomNow(id) {
-    const now = this.hass.states["sensor.smart_energy_heating"]?.attributes.rooms?.find((room) => room.id === id)?.heating;
-    if (!now) return "";
-    const told = now.setpoints?.length ? `hlavicím posílá ${[...new Set(now.setpoints)].map((value) => number(value)).join(" a ")} °C` : now.share ? `výkon ${now.share} %` : "";
-    return `Teď: má být ${number(now.target)} °C${known(now.temperature) ? `, je ${number(now.temperature)} °C` : ""}. ${now.text}${told ? ` HEM ${told}.` : ""}`;
   }
 
   showRooms(typing) {
@@ -1614,13 +1569,13 @@ class SmartEnergyHeatingSettings extends HeatingPart {
               : "Bez pohybu se ztlumí hlavice v této zóně a svým dílem i kotel." }),
             make("p", { className:"hint", textContent:"V noci, když program drží základní teplotu, se pohyb nepočítá." })] : [],
           ...zone.window ? [...zone.heads.length ? [tick("window_heads", "Okno zavře hlavice v této zóně")] : [], tick("window_boiler", "Okno blokuje kotel")] : [],
-          this.roomHeat(zone, index)];
+          ];
         const found = [zone.temperature && "teplota", zone.humidity && "vlhkost", zone.window && "okno", zone.motion && "pohyb"].filter(Boolean);
         box.append(make("div", { className:"form-grid" }, make("label", { className:"form-row" }, make("span", { textContent:"Název" }), label)),
           this.zonePart(index, "sensors", "Čidla", found.join(", ") || "nepřiřazena", ...sensors),
           this.zonePart(index, "heat", "Topení", zone.heads.length ? zone.heat === false ? "vypnuto" : `spotřebiče: ${zone.heads.length}` : zone.drives ? "řídí kotel" : "bez spotřebiče", ...heat),
-          this.zonePart(index, "dry", "Vlhkost", !zone.dry ? "vypnuto" : zone.dryer ? `spíná HEM · cíl ${zone.dry_target} %` : "chybí spotřebič", this.roomDry(zone, index)),
-          this.zonePart(index, "ac", "Klimatizace", !zone.ac_auto ? "vypnuto" : zone.ac ? "spíná HEM" : "chybí spotřebič", this.roomAc(zone, index)),
+          ...zone.dry && zone.dryer ? [this.zonePart(index, "dry", "Vlhkost", `spíná HEM · cíl ${zone.dry_target} %`, this.roomDry(zone, index))] : [],
+          ...zone.ac_auto && zone.ac ? [this.zonePart(index, "ac", "Klimatizace", "spíná HEM", this.roomAc(zone, index))] : [],
           this.zonePart(index, "air", "Větrání", zone.air_notify ? "upozorňuje na telefon" : "jen rada na dlaždici", make("div", { className:"form-grid" }, tick("air_notify", "Poslat upozornění na telefon")),
             make("p", { className:"hint", textContent:"Rada se ukazuje na dlaždici, když má zóna vlhkoměr a okno a venku je sušší vzduch. Upozornění chodí od 7 do 22 hodin, nejvýš třikrát denně, na zařízení vybrané u topení. Na telefonu jde odložit o hodinu nebo pro ten den vypnout." })),
           make("div", { className:"buttons" }, remove));
@@ -3152,10 +3107,19 @@ class SmartEnergyZoneRule extends HeatingPart {
       });
       rows.push(line("Plná nádobka", tank));
     }
-    if (zone && !on && heats) rows.push(make("p", { className:"hint", textContent:"Zóna nemá teploměr, hlavici zatím HEM neřídí." }));
-    if (zone && !on && !heats) {
+    if (zone && heats && on) rows.push(make("p", { className:"heat-room-now", textContent:this.roomNow(zone.id) }));
+    if (zone && heats && output === "pwm") {
+      const period = make("input", { type:"number", min:10, max:60, step:1, value:zone.period, ariaLabel:"Délka cyklu PWM (min)" });
+      period.addEventListener("change", (event) => {
+        event.stopPropagation();
+        this.save((settings) => { settings.control.zones[index].period = Number(period.value); });
+      });
+      rows.push(line("Cyklus PWM", period, make("span", { textContent:"min" })));
+    }
+    if (zone && heats && !on && zone.heat !== false) rows.push(make("p", { className:"hint", textContent:"TH zóna potřebuje samostatný teploměr, teplota z hlavice nestačí." }));
+    if (zone && !on && (!heats || zone.heat === false)) {
       const start = make("button", { type:"button", className:"action", textContent:"Zapnout regulátor" });
-      start.addEventListener("click", () => this.save((settings) => { settings.control.zones[index][run] = true; }));
+      start.addEventListener("click", () => this.save((settings) => { settings.control.zones[index][heats ? "heat" : run] = true; }));
       rows.push(line("Spínání", start));
     }
     if (zone) {
