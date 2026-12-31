@@ -1,5 +1,12 @@
 # Změny
 
+## 6.4.0
+
+- **TH zóny už zařízení nevybírají.** V zóně jen zapneš, jestli se v ní topí, suší a chladí; spotřebič přidáš ve Spotřebičích, vybereš typ a v Pravidle 1 zónu.
+- Zóna ukazuje své spotřebiče a každý jde tlačítkem „Odebrat ze zóny“ vyřadit.
+- **Přímotop** (spínané topení) se přiřadí zóně v Pravidle 1, spínání Zapnuto/vypnuto nebo PWM. Čidlo plné nádobky se vybírá tamtéž.
+- Zdvojená pole (cílová vlhkost, teploty, chování podle proudu) zůstala jen na časové ose.
+
 ## 6.3.2
 
 - **Typ spotřebiče** je ve formuláři spotřebiče první.

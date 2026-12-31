@@ -95,7 +95,7 @@ class RoomHeads:
 
     @staticmethod
     def works(zone):
-        return bool(zone["output"] and zone["heads"] and zone["temperature"].startswith("sensor."))
+        return bool(zone.get("heat", True) and zone["output"] and zone["heads"] and zone["temperature"].startswith("sensor."))
 
     def zones(self):
         return [zone for zone in self.thermostat.monitor.settings["control"]["zones"] if self.works(zone)]

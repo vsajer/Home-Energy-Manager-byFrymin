@@ -246,7 +246,7 @@ def clean_zones(raw):
         if type(zone["drives"]) is not bool:
             raise ValueError("Neplatná volba: TH řídí kotel.")
         # An open window closes the heads of its own zone, and only when chosen so stops the boiler for the whole house.
-        for key, default in (("window_heads", True), ("window_boiler", False)):
+        for key, default in (("window_heads", True), ("window_boiler", False), ("heat", True)):
             zone[key] = item.get(key, default)
             if type(zone[key]) is not bool:
                 raise ValueError("Neplatná volba: okno TH zóny.")

@@ -25,7 +25,7 @@ class ZoneDryers:
     def headed(self):
         """{entity: zone} of the radiator heads HEM moves for a zone."""
         return {head: zone for zone in self.zones()
-                if zone.get("output") and str(zone.get("temperature", "")).startswith("sensor.") for head in zone.get("heads", ())}
+                if zone.get("heat", True) and zone.get("output") and str(zone.get("temperature", "")).startswith("sensor.") for head in zone.get("heads", ())}
 
     async def run(self, outlets, data, protection_hold):
         controller, published = self.controller, {}
