@@ -90,3 +90,5 @@ Při připojeném vozidle lze povolit odběr na 10 až 60 minut, ihned nebo běh
 V **Nastavení → Notifikace** vyber telefon a události wallboxu. Oznámení obsahují čas a u konce nabíjení i délku a nabité kWh. Tlačítka v oznámení o připojení platí deset minut pro stejné připojení kabelu. Volba režimu vyžaduje správce Home Assistantu a zapnuté řízení HEM.
 
 Pro wallbox přiřaď dostupnost kabelu, relaci, setpoint A, výkon a stav. Pokud zařízení vrací vlastní stavy, vytvoř šablonový senzor se stavy plug-in zařízení `plugged_in`, `idle`, `sleep`, `waiting`, `paused`, `charging`, `charged` nebo `fault`.
+
+- **Grafy:** podtržené údaje v oknech Solár, Auto a TH zóny po kliknutí ukážou graf historie; u topení stačí kliknout na dlaždici.

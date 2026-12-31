@@ -2014,7 +2014,72 @@ class SmartEnergyHeatingDetail extends ChartPart {
     if (supply && modulation && ["supply", "modulation", "water_recharging"].includes(this.field)) {
       return this.plot({ title:"Výkon hořáku a teplota ÚT", entity:supply, second:modulation, text:(value) => shown("supply", value) });
     }
-    return this.plot({ title:labelOf(this.field, data.source), entity:data.entities?.[this.field], text:(value) => shown(this.field, value), boolean });
+    // What HEM counts itself is kept by its own thermostat, the outside temperature may come from the weather.
+    const entity = data.entities?.[this.field]
+      ?? { room:"climate.smart_energy_heating", outdoor:this.state?.settings.control.outside || this.state?.settings.control.weather || undefined }[this.field];
+    return this.plot({ title:labelOf(this.field, data.source), ...historyOf(entity), text:(value) => shown(this.field, value), boolean });
+  }
+}
+
+// A thermostat or the weather keeps its temperature among the attributes.
+const historyOf = (entity) => {
+  const name = entity?.startsWith("climate.") ? "current_temperature" : entity?.startsWith("weather.") ? "temperature" : "";
+  return { entity, read:name ? (row) => Number(row.a?.[name] ?? NaN) : undefined };
+};
+
+// The graph of any value on a card; a click on the value opens it, another one closes it.
+class SmartEnergyHistory extends ChartPart {
+  connectedCallback() {
+    if (this.built) return;
+    this.built = true;
+    this.hours = 24;
+    this.innerHTML = `<style>smart-energy-history { display:block; } smart-energy-history[hidden] { display:none; }</style>${chartBox}`;
+    this.addRanges();
+  }
+
+  // targets: [[element, entity, title]]; only what has numbers or on and off can be drawn.
+  watch(hass, targets) {
+    this.hass = hass;
+    for (const [element, entity, title] of targets) {
+      if (!element) continue;
+      const state = hass?.states[entity]?.state;
+      const usable = Boolean(historyOf(entity).read && state !== undefined || state === "on" || state === "off" || state && known(Number(state)));
+      element.graph = { entity, title };
+      element.toggleAttribute("data-history", usable);
+      if (!usable) {
+        element.removeAttribute("tabindex");
+        element.removeAttribute("role");
+        continue;
+      }
+      element.tabIndex = 0;
+      element.setAttribute("role", "button");
+      element.title = `${title}: ukázat graf`;
+      if (element.graphBound) continue;
+      element.graphBound = true;
+      element.addEventListener("click", () => this.pick(element));
+      element.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        this.pick(element);
+      });
+    }
+  }
+
+  pick(element) {
+    if (!element.hasAttribute("data-history")) return;
+    const same = !this.hidden && this.graph?.entity === element.graph.entity;
+    this.hidden = same;
+    this.graph = element.graph;
+    if (same) return;
+    this.chart();
+    this.scrollIntoView({ block:"nearest" });
+  }
+
+  chart() {
+    const { entity, title } = this.graph, state = this.hass.states[entity], source = historyOf(entity);
+    const boolean = state?.state === "on" || state?.state === "off";
+    const unit = source.read ? "°C" : state?.attributes.unit_of_measurement ?? "";
+    return this.plot({ title, ...source, boolean, text:(value) => number(value) + (unit ? " " + unit : "") });
   }
 }
 
@@ -2267,10 +2332,10 @@ class SmartEnergyHeatingZones extends HeatingPart {
         .zone-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; } .zone-head b { min-width:0; overflow-wrap:anywhere; }
         .zone-head strong { font-size:18px; white-space:nowrap; font-variant-numeric:tabular-nums; }
         .zone-facts { display:flex; flex-wrap:wrap; gap:2px 12px; margin-top:4px; font-size:12px; color:#b8cbdc; } .zone-facts span { display:flex; align-items:center; gap:4px; }
-        .zone-facts ha-icon { --mdc-icon-size:14px; color:#8fc3e8; } .zone-facts [data-open], .zone-facts [data-open] ha-icon { color:#ffc45e; }
+        .zone-facts ha-icon { --mdc-icon-size:14px; color:#8fc3e8; } .zone-card [data-history] { cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px; } .zone-facts [data-open], .zone-facts [data-open] ha-icon { color:#ffc45e; }
         .zone-card .heat-aim { gap:10px; margin:8px 0; } .zone-card .heat-aim b { min-width:74px; font-size:20px; } .zone-card .heat-aim button { width:36px; height:36px; min-height:0; padding:0; font-size:18px; }
         .zone-card .heat-modes button { min-height:34px; } .zone-card .heat-modes button.window[aria-pressed=true] { background:#8a5310; border-color:#ffc45e; } .zone-card p { margin:8px 0 0; font-size:12px; color:#b8cbdc; }
-      </style><div class="zone-cards"></div><p class="hint zone-none" hidden>Zatím tu není žádná TH zóna. Přidej ji tlačítkem níže.</p><p class="message heat-message" role="status"></p>`;
+      </style><div class="zone-cards"></div><smart-energy-history hidden></smart-energy-history><p class="hint zone-none" hidden>Zatím tu není žádná TH zóna. Přidej ji tlačítkem níže.</p><p class="message heat-message" role="status"></p>`;
   }
 
   update(hass, data) {
@@ -2285,26 +2350,40 @@ class SmartEnergyHeatingZones extends HeatingPart {
     const zones = (this.data?.rooms ?? []).filter(({ id }) => id !== "*").sort((a, b) => Boolean(b.heating) - Boolean(a.heating));
     const thermostats = Object.values(this.hass.states).filter((state) => state.attributes.zone && state.entity_id.startsWith("climate."));
     const own = (id) => thermostats.find((state) => state.attributes.zone === id)?.entity_id;
-    const key = JSON.stringify([zones, zones.map(({ id }) => own(id))]);
+    const sensors = this.getRootNode().querySelector("smart-energy-heating-settings[data-zones]")?.state?.settings.control.zones ?? [];
+    const key = JSON.stringify([zones, zones.map(({ id }) => own(id)), sensors]);
     if (key === this.drawn) return;
     this.drawn = key;
     const active = this.getRootNode().activeElement, focused = [...this.querySelectorAll("button")].indexOf(active);
     this.find(".zone-none").hidden = zones.length > 0;
-    this.find(".zone-cards").replaceChildren(...zones.map((zone) => this.card(zone, own(zone.id))));
+    const cards = zones.map((zone) => this.card(zone, own(zone.id)));
+    this.find(".zone-cards").replaceChildren(...cards);
+    zones.forEach(({ id, name }, index) => {
+      const found = sensors.find((zone) => zone.id === id);
+      if (!found) return;
+      this.find("smart-energy-history").watch(this.hass, ["temperature", "humidity", "window", "motion"].map((kind) =>
+        [cards[index].querySelector(`[data-kind="${kind}"]`), found[kind], `${name} · ${{ temperature:"teplota", humidity:"vlhkost", window:"okno", motion:"pohyb" }[kind]}`]));
+    });
     if (focused >= 0) this.querySelectorAll("button")[focused]?.focus();
   }
 
   card({ name, temperature, humidity, window, motion, heating }, entity) {
-    const fact = (icon, text, open) => {
+    const fact = (kind, icon, text, open) => {
       const image = make("ha-icon"), line = make("span", {}, image, text);
       image.setAttribute("icon", icon);
+      line.dataset.kind = kind;
       line.toggleAttribute("data-open", open === true);
       return line;
     };
-    const card = make("section", { className:"zone-card", ariaLabel:name }, make("div", { className:"zone-head" }, make("b", { textContent:name }), make("strong", { textContent:known(temperature) ? number(temperature) + " °C" : "—" })),
-      make("div", { className:"zone-facts" }, ...known(humidity) ? [fact("mdi:water-percent", number(humidity, 0) + " %")] : [],
-        ...window ? [window === "open" ? fact("mdi:window-open-variant", "okno otevřené", true) : fact("mdi:window-closed-variant", "okno zavřené")] : [],
-        ...motion ? [motion === "away" ? fact("mdi:motion-sensor-off", "bez pohybu") : fact("mdi:motion-sensor", "někdo doma")] : []));
+    const temperatureOf = (value) => {
+      const element = make("strong", { textContent:known(value) ? number(value) + " °C" : "—" });
+      element.dataset.kind = "temperature";
+      return element;
+    };
+    const card = make("section", { className:"zone-card", ariaLabel:name }, make("div", { className:"zone-head" }, make("b", { textContent:name }), temperatureOf(temperature)),
+      make("div", { className:"zone-facts" }, ...known(humidity) ? [fact("humidity", "mdi:water-percent", number(humidity, 0) + " %")] : [],
+        ...window ? [window === "open" ? fact("window", "mdi:window-open-variant", "okno otevřené", true) : fact("window", "mdi:window-closed-variant", "okno zavřené")] : [],
+        ...motion ? [motion === "away" ? fact("motion", "mdi:motion-sensor-off", "bez pohybu") : fact("motion", "mdi:motion-sensor", "někdo doma")] : []));
     if (!heating) return card;
     const press = (text, label, service, data, pressed) => {
       const button = make("button", { type:"button", className:"action", textContent:text, title:label, disabled:!entity });
@@ -2480,7 +2559,7 @@ class SmartEnergyHeatingTank extends HeatingPart {
   }
 }
 
-for (const [name, type] of [["smart-energy-heating-program", SmartEnergyHeatingProgram], ["smart-energy-heating-zones", SmartEnergyHeatingZones], ["smart-energy-heating-tank", SmartEnergyHeatingTank], ["smart-energy-heating-settings", SmartEnergyHeatingSettings], ["smart-energy-gas-prices", SmartEnergyGasPrices],
+for (const [name, type] of [["smart-energy-history", SmartEnergyHistory], ["smart-energy-heating-program", SmartEnergyHeatingProgram], ["smart-energy-heating-zones", SmartEnergyHeatingZones], ["smart-energy-heating-tank", SmartEnergyHeatingTank], ["smart-energy-heating-settings", SmartEnergyHeatingSettings], ["smart-energy-gas-prices", SmartEnergyGasPrices],
   ["smart-energy-heating-detail", SmartEnergyHeatingDetail], ["smart-energy-heating-boiler", SmartEnergyHeatingBoiler]]) {
   if (!customElements.get(name)) customElements.define(name, type);
 }

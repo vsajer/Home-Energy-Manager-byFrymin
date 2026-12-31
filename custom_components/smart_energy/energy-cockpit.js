@@ -304,6 +304,7 @@ const cardSurface = `
   .card .step { display:flex; gap:5px; }
   .card .step button { min-width:30px; min-height:28px; padding:0; font-size:17px; line-height:1; }
   .card [data-field="amps"] { white-space:nowrap; }
+  .card [data-history] { cursor:pointer; } .card [data-history] dt { text-decoration:underline dotted; text-underline-offset:3px; }
   .card dd:has(.step) { flex-wrap:wrap; row-gap:2px; }
   .card .charge-profiles { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px; margin-top:12px; padding:4px;
     border-radius:14px; border:1px solid #456581; background:#0b1b2bcc; box-shadow:inset 0 2px 6px #02070d99; }

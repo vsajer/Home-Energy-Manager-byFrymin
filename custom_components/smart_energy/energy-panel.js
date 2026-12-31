@@ -459,6 +459,7 @@ const layout = `
           <div><dt>Nízký tarif</dt><dd data-field="tariff"></dd></div>
           <div><dt>Relé GRID</dt><dd data-field="grid_relay"></dd></div>
         </dl>
+        <smart-energy-history hidden></smart-energy-history>
         <div class="detail-rules" data-rules="battery"><h3>Nabíjení baterie ze sítě</h3><ol></ol></div>
         <div class="device-controls positions">
           <div class="position-row"><span>Relé sítě</span>
@@ -531,6 +532,7 @@ const layout = `
           <div><dt>Poslední relace</dt><dd data-field="ev_last"></dd></div>
           <div class="ev-cost"><dt>Cena nabíjení</dt><dd data-field="ev_cost"></dd></div>
         </dl>
+        <smart-energy-history hidden></smart-energy-history>
         <p class="hint" data-field="ev_reason"></p><p class="error" data-field="ev_error" hidden></p>
         </div></div>
       </section>
@@ -2204,6 +2206,25 @@ class SmartEnergyPanel extends HTMLElement {
           .filter(Boolean).join("") + "." + (idle ? " Pozor: je zapnuté OFF, vyber ON, SOLAR nebo NT." : "");
   }
 
+  // Every value on the cards that has a history opens its graph.
+  offerGraphs() {
+    const root = this.shadowRoot, entities = this.entities;
+    const cards = {
+      "#solar": { eta:entities.soc, ats_state:entities.ats_feedback, inverter_alarm:entities.inverter_alarm_code || entities.inverter_alarm,
+        grid_current:entities.grid_current, tariff:entities.tariff, grid_relay:entities.grid_relay },
+      "#vehicle": { vehicle_connected:entities.connected, vehicle_soc:entities.ev_soc, vehicle_climate:entities.vehicle_climate,
+        ev_power:entities.ev_power, amps:entities.current, ev_today:entities.ev_energy_today },
+    };
+    for (const [card, fields] of Object.entries(cards)) {
+      const section = root.querySelector(card);
+      // The graph is defined by the script of the heating, which may still be loading.
+      section.querySelector("smart-energy-history").watch?.(this.currentHass, Object.entries(fields).map(([field, entity]) => {
+        const row = section.querySelector(`dd[data-field="${field}"]`)?.parentElement;
+        return [row, entity, field === "eta" ? "Nabití baterie" : row?.querySelector("dt").textContent];
+      }));
+    }
+  }
+
   drawDetail(ev, boiler) {
     const root = this.shadowRoot;
     this.drawChargePlan(ev);
@@ -2734,6 +2755,7 @@ class SmartEnergyPanel extends HTMLElement {
     }
     this.drawCapacity(ev.battery_capacity_measured_kwh);
     this.drawTariff(ev.tariff_plan);
+    this.offerGraphs();
     this.drawHistory("ev", ev.history, ev.battery_capacity_measured_kwh);
     this.drawHistory("boiler", boiler.history);
     this.updateOutlets(outlets.outlets ?? [], states);
