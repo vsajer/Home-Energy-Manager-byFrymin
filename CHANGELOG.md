@@ -1,5 +1,9 @@
 # Změny
 
+## 6.3.1
+
+- **Porucha měniče a dům na síti:** když dům prokazatelně běží ze sítě, porucha měniče už nevypíná spotřebiče a nedrží je vypnuté. Na měniči, nebo když poloha přepínače není jistá, chrání HEM jako dřív. Bojler, wallbox a přepínání zdroje se nemění.
+
 ## 6.3.0
 
 - **Nový typ spotřebiče „Termostatická hlavice“** s vlastním nastavením: okno v zóně, baterie, dětský zámek, korekce teploty a další přepínače, které hlavice nabízí. Pravidla, přetížení a měření se u hlavice neukazují.

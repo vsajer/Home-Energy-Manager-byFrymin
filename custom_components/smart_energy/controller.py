@@ -41,7 +41,7 @@ from .wallbox_notifications import WallboxNotifications
 from .policy import (
     EVInput, EVPlan, GRID_VOLTAGE_V, IDLE_STATUSES, KNOWN_STATUSES, MIN_A, NIGHT_TARIFF_DELAY,
     NO_BATTERY_RULES, SOURCE_IDLE_SECONDS, SOURCE_SETTLE_SECONDS, battery_empty, battery_eta, grid_charge, plan_ev,
-    plan_solar, resting_source, snap_limit,
+    plan_solar, appliances_off_inverter, resting_source, snap_limit,
 )
 
 RAMP_DELAYS = {"solar": "ev_solar_step_s", "night": "ev_night_step_s",
@@ -1443,9 +1443,13 @@ class EnergyController:
         hard_overload = inverter_alarm or (data.eps_w is not None and data.eps_w > self.config["inverter_limit_w"])
         recovering = self._check_eps_recovery(data.eps_w, alarm, clock)
         eps_hold = alarm == "unknown" or data.eps_w is None or recovering
-        appliance = await self._appliance_actions(outlets, data, eps_hold or hard_overload)
-        await self.dryers.run(outlets, data, eps_hold or hard_overload)
-        await self.climates.run(eps_hold or hard_overload)
+        spared = bool(self.entities["source"]) and appliances_off_inverter(
+            self.source_solar(), self.house_source_confirmed(), self._eps_feeds_house(data.eps_w),
+            data.eps_w, self.config["inverter_limit_w"])
+        appliance_hold = not spared and (eps_hold or hard_overload)
+        appliance = await self._appliance_actions(outlets, data, appliance_hold)
+        await self.dryers.run(outlets, data, appliance_hold)
+        await self.climates.run(appliance_hold)
         vehicle_soc = self._read_wallbox_measurement("ev_soc", "percent", fresh=True)
         current_a = self._read_wallbox_measurement("current", "setpoint")
         temp = self._measurement("inverter_temperature", "temperature", fresh=True)
@@ -1680,8 +1684,9 @@ class EnergyController:
             hold_reason = ("Alarm měniče" if inverter_alarm else "Překročený limit EPS" if hard_overload else
                            "Alarm měniče není potvrzen" if alarm == "unknown" else
                            "Čekám na platné měření EPS" if data.eps_w is None else "Čekám na stabilní návrat EPS")
-            outlet_plan = OutletPlan(frozenset(item.entity for item in protected_outlets if item.entity != shed),
-                                     turn_off=shed, reason=hold_reason)
+            if not spared:
+                outlet_plan = OutletPlan(frozenset(item.entity for item in protected_outlets if item.entity != shed),
+                                         turn_off=shed, reason=hold_reason)
             if hard_overload or not heating:
                 boiler_allowed = False
             if data.source_solar is not False and (window or self.config["control_ev"] or ending or ev_forced):

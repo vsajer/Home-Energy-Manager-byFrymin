@@ -22,6 +22,11 @@ def snap_limit(value, current, low, high, step):
     return int(min(high, max(low, low + (ceil(steps) if value > current else floor(steps)) * step)))
 
 
+def appliances_off_inverter(source_solar, confirmed, eps_feeds, eps_w, limit_w):
+    """A fault of the inverter is no reason to switch off what the grid feeds; an unsure position protects as before."""
+    return source_solar is False and confirmed and not eps_feeds and (eps_w is None or eps_w <= limit_w)
+
+
 def resting_source(output_v, age_s):
     """Where the house is while its changeover says nothing: False for the grid, None if unknown.
 
