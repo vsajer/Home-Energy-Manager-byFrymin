@@ -1,5 +1,10 @@
 # Změny
 
+## 6.9.0
+
+- **Koupelnový ventilátor a odsavač v TH zóně:** u spotřebiče tohoto typu se vybírá TH zóna jako „Pravidlo 1“, stejně jako u odvlhčovače nebo rekuperace.
+- **Název:** takové zařízení se v zóně jmenuje „Ventilátor“, ne „Rekuperace“.
+
 ## 6.8.1
 
 - **Dlaždice TH zón:** ve vyšší kartě jsou hodnoty uprostřed a rada dole; na nástěnce dlaždice vyplní celou šířku.
