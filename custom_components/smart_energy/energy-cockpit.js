@@ -65,7 +65,7 @@ const skinStyles = skin === "classic" ? "" : `<style>
     border:1px solid ${edge}${glows ? "b3" : "55"} !important;
     box-shadow:0 0 ${glows ? `14px ${edge}55` : "1px #ffffff30"}, inset 0 1px 0 #ffffff66, inset 0 -3px 8px #000c,
       inset 0 0 24px ${edge}${glows ? "1f" : "10"}, 0 14px 28px #000b !important; }
-  .garage, .diagram, .tank-view, .stats > div, .usage li, .day-tile, .news, .rules-panel,
+  .overview-zones .zone-cards, .garage, .diagram, .tank-view, .stats > div, .usage li, .day-tile, .news, .rules-panel,
   .detail-dialog dl > div, .card-button:not([aria-pressed="true"]),
   /* The boxes inside the windows: of the heating, of the rules and of the figures. */
   .heat-box, .heat-part, .heat-readings button, .zone-detail, .heat-preview, .heat-sky, .heat-plans-box, .heat-room-heat,
@@ -75,6 +75,9 @@ const skinStyles = skin === "classic" ? "" : `<style>
     background:linear-gradient(150deg,#ffffff24,#ffffff0a 30%,#ffffff00 58%),${edge}12 !important;
     border-color:${second}${glows ? "80" : "4d"} !important;
     box-shadow:inset 0 1px 0 #ffffff40, inset 0 -3px 0 #00000066, 0 0 ${glows ? "9px" : "0"} ${second}38, 0 5px 11px #000a !important; }
+  /* The tiles of the zones are raised like the boxes of the other cards; the coloured edge below stays theirs. */
+  .zone-tile:not([data-open]) { background:linear-gradient(150deg,#ffffff24,#ffffff0a 30%,#ffffff00 58%),#0d1522 !important;
+    box-shadow:inset 0 1px 0 #ffffff40, inset 0 -3px 0 #00000066, 0 5px 11px #000a !important; }
   .card-button[aria-pressed="true"] { border-color:${edge} !important;
     box-shadow:inset 0 1px 0 #ffffff59, 0 0 14px ${edge}99 !important; }
   /* The symbols of the diagram stand free on its ground, without a box of their own. */
@@ -106,6 +109,9 @@ export const skyStyles = calm || sky === "off" ? "" : `<style>
   @keyframes hem-drift { from { transform:translateX(-18px); } to { transform:translateX(18px); } }
   @media (prefers-reduced-motion: reduce) { .card::after { content:none; } }
 </style>`;
+
+// The card of the zones on the overview is not a .card of its own, so the weather is given to it by name.
+export const zonesSky = skyStyles.replaceAll(".card", ".overview-zones");
 
 const picture = (width, height, body) => `url("data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns='http://www.w3.org/2000/svg' width='${width}' height='${height}'>${body}</svg>`)}")`;

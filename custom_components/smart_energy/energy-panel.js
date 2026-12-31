@@ -2,7 +2,7 @@ import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes,
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
 import { ART, artStyles, showArt } from "./appliance-art.js?v=6.6.0";
-import { applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.6.0";
+import { applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, zonesSky, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.6.0";
 import "./prices.js?v=6.6.0";
 import { entityMatches, heatsTank } from "./heating.js?v=6.6.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
@@ -211,6 +211,7 @@ const layout = `
     .overview-zones { box-sizing:border-box; padding:12px 14px; border:1px solid #395c58; border-radius:16px; color:#eaf5ff;
       background:radial-gradient(ellipse at 42% 0%,#223d3c,#172c31 48%,#13242b); box-shadow:inset 0 1px 0 #b5d7ff32, 0 8px 18px #07131d60; }
     .overview-zones h3 { margin:0; font-size:15px; }
+    .overview-zones .zone-cards { align-content:start; padding:9px; border:1px solid #456581; border-radius:14px; }
     .form-head { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
     .form-head ha-icon { --mdc-icon-size:28px; color:var(--energy-accent); }
     .form-head h3 { margin:0; }
@@ -1277,7 +1278,7 @@ class SmartEnergyPanel extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
-    root.innerHTML = deviceStyles + layout + pageStyles;
+    root.innerHTML = deviceStyles + layout + pageStyles + zonesSky;
     const calmSwitch = root.querySelector(".calm-switch");
     setSwitchState(calmSwitch, calm);
     calmSwitch.addEventListener("click", () => {
