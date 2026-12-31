@@ -1,10 +1,10 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=6.7.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=6.8.0";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { ART, artStyles, showArt } from "./appliance-art.js?v=6.7.0";
-import { applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, zonesSky, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.7.0";
-import "./prices.js?v=6.7.0";
-import { entityMatches, heatsTank } from "./heating.js?v=6.7.0";
+import { ART, artStyles, showArt } from "./appliance-art.js?v=6.8.0";
+import { applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, zonesSky, zonesFrame, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.8.0";
+import "./prices.js?v=6.8.0";
+import { entityMatches, heatsTank } from "./heating.js?v=6.8.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -208,10 +208,13 @@ const layout = `
     .entity-suggestions button { text-align:start; white-space:normal; overflow-wrap:anywhere; }
     .appliance-rule { padding:10px; margin:8px 0; }
     #heating-zones[data-one] :is(.zone-cards, smart-energy-heating-settings) { display:none; }
-    .overview-zones { box-sizing:border-box; padding:12px 14px; border:1px solid #395c58; border-radius:16px; border-top-right-radius:0; color:#eaf5ff;
-      background:radial-gradient(ellipse at 42% 0%,#223d3c,#172c31 48%,#13242b); box-shadow:inset 0 1px 0 #b5d7ff32, 0 8px 18px #07131d60; }
-    .overview-zones h3 { margin:0; font-size:15px; }
-    .overview-zones .zone-cards { align-content:start; padding:9px; border:1px solid #456581; border-radius:14px; }
+    ${zonesFrame}
+    /* Beside a taller card the tiles share the height, no empty ground stays under them. */
+    .overview-zones, .overview-zones > smart-energy-heating-zones { display:flex; flex-direction:column; }
+    .overview-zones > smart-energy-heating-zones, .overview-zones .zone-cards { flex:1; }
+    .overview-zones .zone-cards { grid-auto-rows:1fr; }
+    #heating-zones[data-one] .zone-detail > b:first-child { display:none; }
+    .log-details summary { cursor:pointer; }
     .form-head { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
     .form-head ha-icon { --mdc-icon-size:28px; color:var(--energy-accent); }
     .form-head h3 { margin:0; }
@@ -360,7 +363,7 @@ const layout = `
       background:var(--energy-surface); overflow:auto; container-type:inline-size; }
     .detail-dialog::backdrop { background:#060b14bd; }
     .detail-dialog > .card { border:0; border-radius:0; }
-    .dialog-close { margin-inline-start:auto; }
+    .dialog-close { margin-inline-start:auto; flex:none; width:36px; height:36px; min-height:0; padding:0; border-radius:50%; }
     label.hem-switch-row { margin-top:8px; }
     /* The way out stays at hand however far down the window is scrolled. */
     .detail-dialog .panel-heading { position:sticky; top:0; z-index:5; background:#1c2f33; margin:-4px -8px 8px; padding:8px; border-radius:12px; }
@@ -462,7 +465,7 @@ const layout = `
     </smart-energy-cockpit>
     <dialog class="detail-dialog" data-detail="solar" aria-labelledby="solar-detail-title">
       <section class="card" id="solar">
-        <div class="panel-heading"><ha-icon icon="mdi:solar-power"></ha-icon><h2 id="solar-detail-title">Solár a ATS</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
+        <div class="panel-heading"><ha-icon icon="mdi:solar-power"></ha-icon><h2 id="solar-detail-title">Solár a ATS</h2><button class="action dialog-close" type="button" aria-label="Zavřít" autofocus>✕</button></div>
         <dl>
           <div><dt>Baterie bude nabitá za</dt><dd data-field="eta"></dd></div>
           <div><dt>Poloha ATS</dt><dd data-field="ats_state"></dd></div>
@@ -491,7 +494,7 @@ const layout = `
     </dialog>
     <dialog class="detail-dialog" data-detail="vehicle" aria-labelledby="vehicle-detail-title">
       <section class="card vehicle-detail" id="vehicle">
-        <div class="panel-heading"><ha-icon icon="mdi:car-electric-outline"></ha-icon><h2 id="vehicle-detail-title">Auto a wallbox</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
+        <div class="panel-heading"><ha-icon icon="mdi:car-electric-outline"></ha-icon><h2 id="vehicle-detail-title">Auto a wallbox</h2><button class="action dialog-close" type="button" aria-label="Zavřít" autofocus>✕</button></div>
         <div class="detail-modes" data-modes="ev" role="group" aria-label="Režimy nabíjení">
           <button type="button" data-value="on">ON</button><button type="button" data-value="solar">SOLAR</button>
           <button type="button" data-value="night">NT</button><button type="button" data-value="off">OFF</button>
@@ -551,7 +554,7 @@ const layout = `
     </dialog>
     <dialog class="detail-dialog" data-detail="boiler" aria-labelledby="boiler-detail-title">
       <section class="card" id="boiler">
-        <div class="panel-heading"><ha-icon icon="mdi:water-boiler"></ha-icon><h2 id="boiler-detail-title">Bojler</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
+        <div class="panel-heading"><ha-icon icon="mdi:water-boiler"></ha-icon><h2 id="boiler-detail-title">Bojler</h2><button class="action dialog-close" type="button" aria-label="Zavřít" autofocus>✕</button></div>
         <p class="boiler-now"><b data-field="boiler_temp"></b><span data-field="boiler_aim"></span></p>
         <h3 class="source-title" data-source="coil"><ha-icon icon="mdi:lightning-bolt"></ha-icon> Spirála</h3>
         <div class="detail-modes" data-modes="boiler" role="group" aria-label="Ohřev spirálou">
@@ -582,7 +585,7 @@ const layout = `
     </dialog>
     <dialog class="detail-dialog" data-detail="heating" aria-labelledby="heating-detail-title">
       <section class="card" id="heating">
-        <div class="panel-heading"><ha-icon icon="mdi:radiator"></ha-icon><h2 id="heating-detail-title">Topení</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
+        <div class="panel-heading"><ha-icon icon="mdi:radiator"></ha-icon><h2 id="heating-detail-title">Topení</h2><button class="action dialog-close" type="button" aria-label="Zavřít" autofocus>✕</button></div>
         <div class="buttons heating-coil" hidden><button type="button" class="action">Elektrická spirála: pravidla a ruční ovládání</button></div>
         <smart-energy-heating-program></smart-energy-heating-program>
         <smart-energy-heating-detail></smart-energy-heating-detail>
@@ -590,7 +593,7 @@ const layout = `
     </dialog>
     <dialog class="detail-dialog" data-detail="heating-zones" aria-labelledby="zones-detail-title">
       <section class="card" id="heating-zones">
-        <div class="panel-heading"><ha-icon icon="mdi:radiator"></ha-icon><h2 id="zones-detail-title">TH zóny a hlavice</h2><button class="action dialog-close" type="button" autofocus>Zavřít</button></div>
+        <div class="panel-heading"><ha-icon icon="mdi:radiator"></ha-icon><h2 id="zones-detail-title">TH zóny a hlavice</h2><button class="action dialog-close" type="button" aria-label="Zavřít" autofocus>✕</button></div>
         <smart-energy-heating-zones></smart-energy-heating-zones>
         <smart-energy-heating-settings data-rooms data-zones></smart-energy-heating-settings>
       </section>
@@ -3256,7 +3259,14 @@ class SmartEnergyPanel extends HTMLElement {
       const outcome = item.error ? "Chyba · " + item.error : item.origin === "settings" ? "Uloženo" : "Povel přijat";
       const cell = row.insertCell();
       cell.className = item.error ? "log-details error" : "log-details";
-      cell.textContent = [outcome, ...details].join(" · ");
+      const text = [outcome, ...details].join(" · ");
+      // A save of the whole settings is too long to stand in a row of a table; it unfolds on a click.
+      if (text.length > 240) {
+        const full = document.createElement("details"), summary = document.createElement("summary");
+        summary.textContent = outcome + " · podrobnosti";
+        full.append(summary, details.join(" · "));
+        cell.append(full);
+      } else cell.textContent = text;
       return row;
     }));
   }

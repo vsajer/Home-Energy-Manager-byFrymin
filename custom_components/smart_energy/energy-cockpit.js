@@ -1,6 +1,6 @@
-import { ART, artStyles, showArt } from "./appliance-art.js?v=6.7.0";
-import { applianceTypes, describeRule, guessType } from "./appliance-editor.js?v=6.7.0";
-import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts, homeFacts } from "./heating.js?v=6.7.0";
+import { ART, artStyles, showArt } from "./appliance-art.js?v=6.8.0";
+import { applianceTypes, describeRule, guessType } from "./appliance-editor.js?v=6.8.0";
+import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts, homeFacts } from "./heating.js?v=6.8.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -65,7 +65,7 @@ const skinStyles = skin === "classic" ? "" : `<style>
     border:1px solid ${edge}${glows ? "b3" : "55"} !important;
     box-shadow:0 0 ${glows ? `14px ${edge}55` : "1px #ffffff30"}, inset 0 1px 0 #ffffff66, inset 0 -3px 8px #000c,
       inset 0 0 24px ${edge}${glows ? "1f" : "10"}, 0 14px 28px #000b !important; }
-  .overview-zones .zone-cards, .garage, .diagram, .tank-view, .stats > div, .usage li, .day-tile, .news, .rules-panel,
+  .overview-zones .zone-cards, .card > ul.panel, .garage, .diagram, .tank-view, .stats > div, .usage li, .day-tile, .news, .rules-panel,
   .detail-dialog dl > div, .card-button:not([aria-pressed="true"]),
   /* The boxes inside the windows: of the heating, of the rules and of the figures. */
   .heat-box, .heat-part, .heat-readings button, .zone-detail, .heat-preview, .heat-sky, .heat-plans-box, .heat-room-heat,
@@ -78,6 +78,8 @@ const skinStyles = skin === "classic" ? "" : `<style>
   /* The tiles of the zones are raised like the boxes of the other cards; the coloured edge below stays theirs. */
   .zone-tile:not([data-open]) { background:linear-gradient(150deg,#ffffff24,#ffffff0a 30%,#ffffff00 58%),#0d1522 !important;
     box-shadow:inset 0 1px 0 #ffffff40, inset 0 -3px 0 #00000066, 0 5px 11px #000a !important; }
+  /* The heading that stays at the top of a window is of the colour of the window. */
+  .detail-dialog .panel-heading { background:#152032 !important; box-shadow:0 1px 0 ${second}4d; }
   .card-button[aria-pressed="true"] { border-color:${edge} !important;
     box-shadow:inset 0 1px 0 #ffffff59, 0 0 14px ${edge}99 !important; }
   /* The symbols of the diagram stand free on its ground, without a box of their own. */
@@ -109,6 +111,12 @@ export const skyStyles = calm || sky === "off" ? "" : `<style>
   @keyframes hem-drift { from { transform:translateX(-18px); } to { transform:translateX(18px); } }
   @media (prefers-reduced-motion: reduce) { .card::after { content:none; } }
 </style>`;
+
+// The card of the zones, the same on the overview and on a dashboard: a frame and the panel of the tiles within.
+export const zonesFrame = `.overview-zones { box-sizing:border-box; padding:12px 14px; border:1px solid #395c58; border-radius:16px; border-top-right-radius:0; color:#eaf5ff;
+  background:radial-gradient(ellipse at 42% 0%,#223d3c,#172c31 48%,#13242b); box-shadow:inset 0 1px 0 #b5d7ff32, 0 8px 18px #07131d60; }
+  .overview-zones h3 { margin:0; font-size:15px; }
+  .overview-zones .zone-cards { align-content:start; padding:9px; border:1px solid #456581; border-radius:14px; }`;
 
 // The card of the zones on the overview is not a .card of its own, so the weather is given to it by name.
 export const zonesSky = skyStyles.replaceAll(".card", ".overview-zones");
@@ -418,6 +426,7 @@ class SmartEnergySolar extends HTMLElement {
         background:radial-gradient(ellipse at 42% 0%,#223d3c,#172c31 45%,#112027); }
       .usage::backdrop { background:#060b14bd; }
       .usage header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:11px; }
+      .usage header .close { flex:none; width:36px; height:36px; padding:0; border-radius:50%; }
       .usage h3 { margin:0; font-size:17px; }
       .usage button { background:#263b50; color:inherit; border:1px solid #557490; border-radius:8px; cursor:pointer;
         padding:6px 10px; font:inherit; }
@@ -651,7 +660,7 @@ class SmartEnergySolar extends HTMLElement {
       </div>
       </section>
       <dialog class="usage" aria-labelledby="usage-title">
-        <header><h3 id="usage-title">Dnešní spotřeba zařízení</h3><button type="button">Zavřít</button></header>
+        <header><h3 id="usage-title">Dnešní spotřeba zařízení</h3><button type="button" class="close" aria-label="Zavřít">✕</button></header>
         <div class="periods" role="group" aria-label="Období">
           <button type="button" data-period="day">Dnes</button><button type="button" data-period="month">Měsíc</button>
           <button type="button" data-period="year">Rok</button></div>
@@ -1461,7 +1470,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=6.7.0" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=6.8.0" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -2136,7 +2145,7 @@ function sparePanel(hass) {
   if (spare) return spare.ready;
   const made = spare = {};
   made.ready = (async () => {
-    await import("./energy-panel.js?v=6.7.0");
+    await import("./energy-panel.js?v=6.8.0");
     const panel = document.createElement("smart-energy-panel");
     panel.route = { path: "/" };
     panel.narrow = window.matchMedia("(max-width: 870px)").matches;
@@ -2442,6 +2451,16 @@ class SmartEnergyZonesCard extends SmartEnergyCard {
   static viewTag = "smart-energy-zones";
   getCardSize() { return 3; }
 
+  // The same card as on the overview; in the footer of a view it floats over the other cards and hides them.
+  constructor() {
+    super();
+    const look = document.createElement("template"), frame = document.createElement("section");
+    look.innerHTML = deviceStyles + `<style>${zonesFrame} .overview-zones { position:relative; z-index:0; padding:6px; } .overview-zones .zone-cards { padding:6px; }</style>` + zonesSky;
+    frame.className = "overview-zones";
+    frame.append(...this.view.shadowRoot.childNodes);
+    this.view.shadowRoot.append(look.content, frame);
+  }
+
   setConfig(config) {
     super.setConfig(config);
     this.view.options = config;
@@ -2742,14 +2761,16 @@ class SmartEnergyAppliances extends HTMLElement {
           calc((100% - (var(--columns,99) - 1) * 16px) / var(--columns,99))),1fr));
           align-content:start; column-gap:16px; list-style:none; margin:0; padding:0; }
         li { min-width:0; }
+        .card > ul.panel { padding:2px 9px; border:1px solid #456581; border-radius:14px; background:radial-gradient(ellipse at 60% 40%,#243f56,#121f30 76%); box-shadow:inset 0 0 22px #09131fb0; }
+        .card > header + ul.panel { margin-top:8px; }
         li.group { grid-column:1 / -1; padding:10px 0 2px; font-size:10px; letter-spacing:.09em; text-transform:uppercase; color:#93a8bf; }
         /* As the fourth overview card: the others give the height, more appliances than fit are scrolled. */
         :host([slot]) .card { position:relative; height:100%; min-height:300px; padding:10px; border-top-right-radius:0; }
         :host([slot]) .card > header { flex-wrap:nowrap; padding-right:18px; }
         :host([slot]) .count { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        :host([slot]) ul { position:absolute; top:42px; right:10px; bottom:10px; left:10px; overflow-y:auto; overscroll-behavior:contain;
+        :host([slot]) .card > ul { position:absolute; margin:0; top:44px; right:10px; bottom:10px; left:10px; overflow-y:auto; overscroll-behavior:contain;
           scrollbar-width:thin; scrollbar-color:#456581 transparent; }
-        :host([slot][hide-header]) ul { top:10px; }
+        :host([slot][hide-header]) .card > ul { top:10px; }
         :host([hide-header]) .card > header { display:none; }
         /* One appliance, one row: its drawing, what it does, what it takes. The line under it is the programme. */
         .appliance { position:relative; display:flex; align-items:center; gap:10px; width:100%; min-height:52px; padding:6px 4px 8px;
@@ -2802,7 +2823,7 @@ class SmartEnergyAppliances extends HTMLElement {
         .rules-panel li[data-active] { border-color:#3fbf7f; box-shadow:inset 3px 0 0 #3fbf7f,0 3px 8px #02070d99; }
         dialog::backdrop { background:#060b14bd; }
         dialog h3 { margin:0; font-size:19px; overflow-wrap:anywhere; }
-        .close { flex:none; align-self:flex-start; width:32px; height:32px; padding:0; border-radius:50%; background:#16263a;
+        .close { flex:none; align-self:flex-start; width:36px; height:36px; padding:0; border-radius:50%; background:#16263a;
           color:inherit; border:1px solid #46617c; cursor:pointer; font:inherit; }
         .appliance-summary { display:flex; flex-wrap:wrap; gap:2px 6px; margin:4px 0 0; color:#93a8bf; font-size:13px; }
         .live-power:not(:empty)::before { content:"· "; }
@@ -2838,7 +2859,7 @@ class SmartEnergyAppliances extends HTMLElement {
       </style>${skyStyles}
       <section class="card" aria-label="Přehled spotřebičů">
         <header><h2>Spotřebiče</h2><span class="count"></span></header>
-        <ul></ul>
+        <ul class="panel"></ul>
       </section>
       <dialog aria-labelledby="appliance-title">
         <header class="top">

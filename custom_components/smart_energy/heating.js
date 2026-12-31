@@ -1,9 +1,9 @@
 // The heating: its picture, the detail behind the card, the settings tab and the gas price list.
 // The elements are rendered into the panel's own tree, so the panel's styles apply.
 
-import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.7.0";
-import { DAYS, clock, dayParts, recordTime, sunTimes, today, valueNow } from "./axis.js?v=6.7.0";
-import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.7.0";
+import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.8.0";
+import { DAYS, clock, dayParts, recordTime, sunTimes, today, valueNow } from "./axis.js?v=6.8.0";
+import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.8.0";
 
 const number = (value, digits = 1) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
 const known = Number.isFinite;
@@ -556,6 +556,8 @@ const planStyles = `.plans { --plan-line:color-mix(in srgb,currentColor 16%,tran
         .plan-hours span::after { content:""; width:1px; height:14px; margin-top:4px; background:color-mix(in srgb,currentColor 35%,transparent); }
         @container (max-width:780px) { .plan-hours span:not(:nth-child(2n+1)) { display:none; } }
         @container (max-width:390px) { .plan-hours span:not(:nth-child(4n+1)) { display:none; } }
+        @container (max-width:250px) { .plan-hours span:not(:nth-child(8n+1)) { display:none; } }
+        @media (max-width:560px) { .heat-power span { font-size:9px; letter-spacing:0; } }
         .plan { position:relative; padding-block:12px; } .plan + .plan { border-top:1px solid var(--plan-line); }
         .plan-head { display:flex; align-items:center; gap:8px 12px; margin-bottom:12px; font-size:12px; } .plan-head > b { font-weight:500; opacity:.75; overflow-wrap:anywhere; }
         .plan-chip { padding:3px 9px; border:1px solid var(--plan-line); border-radius:12px; background:color-mix(in srgb,currentColor 7%,transparent); font-size:12px; line-height:16px; white-space:nowrap; font-variant-numeric:tabular-nums; }
@@ -2301,7 +2303,10 @@ class SmartEnergyHeatingBoiler extends ChartPart {
     this.built = true;
     this.field = "water";
     this.hours = 24;
-    this.innerHTML = `<style>smart-energy-heating-boiler { display:block; }</style>
+    this.innerHTML = `<style>smart-energy-heating-boiler { display:block; }
+        /* The figures of the boiler have names, not symbols: the name stands above its value, as in the other windows. */
+        smart-energy-heating-boiler .heat-readings { grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr)); }
+        smart-energy-heating-boiler .heat-readings button { flex-direction:column; align-items:flex-start; justify-content:center; gap:2px; }</style>
       <div class="heat-readings"></div>
       ${chartBox}
       <div class="heat-box"><h3>Poslední ohřevy</h3><ul class="heat-log"></ul></div>

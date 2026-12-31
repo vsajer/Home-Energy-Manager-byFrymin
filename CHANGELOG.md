@@ -1,5 +1,13 @@
 # Změny
 
+## 6.8.0
+
+- **Jeden vzhled:** všechna okna se zavírají stejným křížkem a záhlaví má barvu vzhledu; seznam spotřebičů stojí na panelu jako vnitřky ostatních karet.
+- **Karta TH zón** vyplní výšku řádku a na nástěnce má stejný rámeček jako na přehledu, takže přes ni neprosvítají karty pod ní.
+- **Bojler:** názvy údajů se nelámou uprostřed slova.
+- **Protokol:** uložení nastavení je sbalené pod „podrobnosti“.
+- **Mobil:** hodiny na časové ose se nepřekrývají; v okně zóny není název dvakrát.
+
 ## 6.7.0
 
 - **Ticho:** u zařízení, které zónu ztiší (třeba televize), si vybereš stavy, při kterých ticho platí.
