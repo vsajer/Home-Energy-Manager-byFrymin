@@ -1,5 +1,9 @@
 # Změny
 
+## 6.1.1
+
+- **Pravidlo 1:** zaškrtávátka jsou zase hned u svých popisků.
+
 ## 6.1.0
 
 - **Pravidlo 1 u spotřebiče řízeného TH zónou:** regulátor vlhkosti nebo klimatizace přímo u spotřebiče, s výběrem zóny, cílem, chováním pro SOLAR, NT a VT a ochranami. Je to totéž nastavení jako v zóně.

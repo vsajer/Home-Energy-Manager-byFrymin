@@ -1,8 +1,8 @@
 // The heating: its picture, the detail behind the card, the settings tab and the gas price list.
 // The elements are rendered into the panel's own tree, so the panel's styles apply.
 
-import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.1.0";
-import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.1.0";
+import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.1.1";
+import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.1.1";
 
 const number = (value, digits = 1) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
 const known = Number.isFinite;
@@ -2954,7 +2954,7 @@ class SmartEnergyHeatingTank extends HeatingPart {
 const ruleStyles = `${planStyles}
   .zone-rule { --plan-line:color-mix(in srgb,currentColor 16%,transparent); margin:8px 0; padding:10px 12px; border:1px solid var(--plan-line); border-radius:10px; }
   .zone-rule > summary { font-weight:700; cursor:pointer; } .zone-rule > .plan-device { margin-top:10px; } .zone-rule .plan-power { margin:6px 0 0; }
-  .zone-rule input[type=number] { width:64px; } .zone-rule select { min-height:34px; } .zone-rule .plan-device > label { display:flex; flex:1; justify-content:flex-start; align-items:center; gap:8px; }`;
+  .zone-rule input[type=number] { width:64px; } .zone-rule select { min-height:34px; } .zone-rule .plan-device > label { display:flex; flex:1; justify-content:flex-start !important; align-items:center; gap:8px; } .zone-rule .plan-device > label > input { flex:none; width:18px; height:18px; min-width:0; margin:0; }`;
 
 // Rule 1 of an appliance that a TH zone switches: the same settings the zone has, reached from the appliance.
 class SmartEnergyZoneRule extends HeatingPart {
