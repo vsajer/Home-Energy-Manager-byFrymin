@@ -2190,6 +2190,26 @@ function buildWhenQuiet(card) {
 }
 
 // A card on a dashboard does for itself what the HEM panel does for the same views.
+// After an update an open page keeps running the old code, which may undo what the new one set; it says so and offers a reload.
+const LOADED = new URL(import.meta.url).searchParams.get("v");
+
+export function tellIfOld(hass) {
+  const url = hass?.panels?.["smart-energy"]?.config?._panel_custom?.module_url;
+  const current = url && new URL(url, location.origin).searchParams.get("v");
+  if (!LOADED || !current || current === LOADED || document.getElementById("hem-reload")) return;
+  const bar = document.createElement("div"), button = document.createElement("button");
+  bar.id = "hem-reload";
+  bar.setAttribute("role", "alert");
+  bar.style.cssText = "position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;display:flex;gap:12px;align-items:center;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;padding:12px 16px;border-radius:12px;background:#152032;color:#eaf5ff;box-shadow:0 6px 24px rgba(0,0,0,.45);font:14px/1.4 sans-serif;";
+  bar.textContent = `HEM byl aktualizován na ${current}, tahle stránka je ještě stará.`;
+  button.type = "button";
+  button.textContent = "Obnovit";
+  button.style.cssText = "flex:none;border:0;border-radius:8px;padding:8px 14px;background:#177c4a;color:#fff;font:600 14px sans-serif;cursor:pointer;";
+  button.addEventListener("click", () => location.reload());
+  bar.append(button);
+  document.body.append(bar);
+}
+
 class SmartEnergyCard extends HTMLElement {
   constructor() {
     super();
@@ -2232,6 +2252,7 @@ class SmartEnergyCard extends HTMLElement {
 
   set hass(value) {
     this.currentHass = value;
+    tellIfOld(value);
     if (this.detail && !this.detail.parentElement.hidden) this.detail.hass = value;
     if (this.constructor.viewTag !== "smart-energy-appliances") buildWhenQuiet(this);
     paceDraw(this, () => this.update());

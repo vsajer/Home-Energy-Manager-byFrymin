@@ -2,7 +2,7 @@ import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes,
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
 import { ART, artStyles, showArt } from "./appliance-art.js?v=6.9.0";
-import { applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, zonesSky, zonesFrame, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.9.0";
+import { tellIfOld, applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, zonesSky, zonesFrame, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.9.0";
 import "./prices.js?v=6.9.0";
 import { entityMatches, heatsTank } from "./heating.js?v=6.9.0";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
@@ -1546,6 +1546,7 @@ class SmartEnergyPanel extends HTMLElement {
   set hass(value) {
     const first = !this.currentHass;
     this.currentHass = value;
+    tellIfOld(value);
     if (first) {
       this.showPage();
       this.queueUpdate();
