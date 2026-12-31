@@ -1,5 +1,9 @@
 # Změny
 
+## 5.5.1
+
+- **Odvlhčovač na dlaždici:** ventilátor se točí jen když zařízení opravdu bere příkon; jinak karta píše „Zapnutý, ale nesuší“.
+
 ## 5.5.0
 
 - **Vlhkost v TH zónách:** voda ve vzduchu uvnitř a venku, rada kdy a jak dlouho větrat a posledních pět větrání.

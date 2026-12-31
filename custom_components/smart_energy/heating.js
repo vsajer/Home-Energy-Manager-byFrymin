@@ -1,8 +1,8 @@
 // The heating: its picture, the detail behind the card, the settings tab and the gas price list.
 // The elements are rendered into the panel's own tree, so the panel's styles apply.
 
-import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=5.5.0";
-import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=5.5.0";
+import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=5.5.1";
+import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=5.5.1";
 
 const number = (value, digits = 1) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
 const known = Number.isFinite;
@@ -2367,6 +2367,9 @@ class SmartEnergyHeatingProgram extends HeatingPart {
   }
 }
 
+// A plug that is on but draws next to nothing means the dehumidifier rests by its own hygrostat.
+const drawing = ({ on, watts }) => on === true && !(known(watts) && watts < 20);
+
 // Opened by a click on the radiator: how it is in each zone and the thermostat of those with heads. Their settings stand below.
 class SmartEnergyHeatingZones extends HeatingPart {
   connectedCallback() {
@@ -2453,9 +2456,9 @@ class SmartEnergyHeatingZones extends HeatingPart {
     if (level) tile.style.setProperty("--c", { bad:"#ff4b2b", mid:"#ffc45e", ok:"#3ecf6a" }[level]);
     const head = make("span", {}, make("b", { textContent:name }), make("small", { textContent:this.lastAiring(airings) }));
     if (dryer) {
-      const state = dryer.full ? "full" : dryer.on ? "on" : "off", icon = make("ha-icon");
+      const drying = drawing(dryer), state = dryer.full ? "full" : drying ? "on" : "off", icon = make("ha-icon");
       icon.setAttribute("icon", dryer.full ? "mdi:cup-water" : "mdi:fan");
-      const mark = make("i", { className:"zone-dryer", title:dryer.full ? "Plná nádobka" : dryer.on ? "Odvlhčovač suší" : "Odvlhčovač stojí" }, icon);
+      const mark = make("i", { className:"zone-dryer", title:dryer.full ? "Plná nádobka" : drying ? "Odvlhčovač suší" : "Odvlhčovač stojí" }, icon);
       mark.dataset.state = state;
       head.append(mark);
     }
@@ -2515,7 +2518,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
   }
 
   dryerControls(id, dryer) {
-    const now = [dryer.on === null ? "nedostupný" : dryer.on ? "Běží" : "Stojí", known(dryer.watts) ? `${number(dryer.watts, 0)} W` : ""].filter(Boolean).join(" · ");
+    const now = [dryer.on === null ? "nedostupný" : drawing(dryer) ? "Běží" : dryer.on ? "Zapnutý, ale nesuší" : "Stojí", known(dryer.watts) ? `${number(dryer.watts, 0)} W` : ""].filter(Boolean).join(" · ");
     const part = this.settingsPart();
     const buttons = [["on", "ON"], ["", "AUTO"], ["off", "OFF"]].map(([hand, text]) => {
       const button = make("button", { type:"button", className:"action", textContent:text, disabled:!dryer.controlled || !part?.state });
