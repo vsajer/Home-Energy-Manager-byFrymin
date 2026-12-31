@@ -571,6 +571,8 @@ const planStyles = `.plans { --plan-line:color-mix(in srgb,currentColor 16%,tran
         @container (max-width:58px) { .plan-bar .plan-chip { display:block; margin:0; padding:0; border:0; background:none; text-align:center; } .plan-chip i { display:none; } }
         @container (max-width:22px) { .plan-bar .plan-chip { font-size:10px; writing-mode:vertical-rl; margin:auto; } }
         @container (max-width:13px) { .plan-bar .plan-chip { display:none; } }
+        .plan-bar button[data-base] .plan-chip { opacity:.6; } .plan[data-kind=quiet] { --plan-accent:#8a78d6; }
+        .plan[data-kind=quiet] .plan-bar button:not([data-base]) { background:repeating-linear-gradient(135deg,#8a78d655 0 6px,#8a78d628 6px 12px); border-color:#8a78d6; }
         .plan-now { position:absolute; z-index:1; top:-14px; bottom:-8px; width:2px; translate:-50% 0; background:var(--plan-accent); pointer-events:none; }
         .plan-edit { margin-top:14px; } .plan-edit > p { margin:10px 0 0; } .plan-edit .heat-window { margin-top:4px; }
         .plan-base { display:grid; grid-template-columns:minmax(0,1fr) 90px; align-items:center; gap:10px; margin-top:12px; font-size:13px; } .plan-base input { width:100%; box-sizing:border-box; min-width:0; }
@@ -696,9 +698,43 @@ class HeatingPart extends HTMLElement {
     return this.saving;
   }
 
-  // When the noisy devices of a zone have to be silent: between two hours, or while a TV is on.
-  quietLines(zone, index) {
+  // The quiet time of a zone as a row of its time axis: when its noisy devices have to be silent.
+  quietRow(zone, index) {
     if (!(zone.dryer && zone.dry) && !(zone.ac && zone.ac_auto)) return [];
+    this.quietOpen ??= new Set();
+    const box = make("div", { className:"plan plan-quiet" });
+    box.dataset.kind = "quiet";
+    const draw = () => {
+      const open = this.quietOpen.has(zone.id), from = zone.quiet_from ? minutes(zone.quiet_from) : null, to = from === null ? null : minutes(zone.quiet_to);
+      // A quiet time over midnight shows as a piece at each end of the day.
+      const spans = from === null ? [] : from < to ? [[from, to]] : [[0, to], [from, 1440]];
+      const edges = [...new Set([0, 1440, ...spans.flat()])].sort((left, right) => left - right);
+      const toggle = () => { this.quietOpen[open ? "delete" : "add"](zone.id); draw(); };
+      const bar = make("div", { className:"plan-bar" }, ...edges.slice(0, -1).map((start, order) => {
+        const end = edges[order + 1], silent = spans.some(([a, b]) => a <= start && start < b);
+        // A piece cut by midnight says only the end it has.
+        const text = silent ? start === 0 ? `do ${clock(end)}` : end === 1440 ? `od ${clock(start)}` : `${clock(start)}–${clock(end)}` : from === null ? "klid nenastaven" : "";
+        const part = make("button", { type:"button", title:text || "Upravit klid" }, ...text ? [make("span", { className:"plan-chip", textContent:text })] : []);
+        part.style.width = (end - start) / 14.4 + "%";
+        part.toggleAttribute("data-base", !silent);
+        part.setAttribute("aria-label", `Klid: ${text || "mimo klid"}`);
+        part.addEventListener("click", toggle);
+        return part;
+      }), make("div", { className:"plan-now" }));
+      const tool = make("button", { type:"button", className:"plan-round", title:open ? "Zavřít úpravy" : "Upravit klid" }, make("ha-icon"));
+      tool.firstChild.setAttribute("icon", open ? "mdi:chevron-down" : "mdi:chevron-left");
+      tool.setAttribute("aria-label", tool.title);
+      tool.addEventListener("click", toggle);
+      box.replaceChildren(make("div", { className:"plan-head" }, make("b", { textContent:"Klid" }), make("span", { className:"plan-tools" }, tool)), bar,
+        ...open ? [make("div", { className:"plan-edit" }, ...this.quietFields(zone, index))] : []);
+      const now = new Date();
+      box.querySelector(".plan-now").style.left = (now.getHours() * 60 + now.getMinutes()) / 14.4 + "%";
+    };
+    draw();
+    return [box];
+  }
+
+  quietFields(zone, index) {
     const hour = (key, label) => {
       const input = make("input", { type:"time", value:zone[key] ?? "", ariaLabel:`Klid ${label}` });
       input.addEventListener("change", (event) => {
@@ -712,8 +748,7 @@ class HeatingPart extends HTMLElement {
       });
       return make("label", {}, label + " ", input);
     };
-    return [make("h4", { textContent:"Čas klidu" }),
-      make("div", { className:"plan-device" }, make("b", { textContent:"Ticho" }), hour("quiet_from", "od"), hour("quiet_to", "do"), make("p", { textContent:zone.quiet_from ? "" : "nenastaveno" })),
+    return [make("div", { className:"plan-device" }, make("b", { textContent:"Ticho" }), hour("quiet_from", "od"), hour("quiet_to", "do")),
       this.entityRow({ label:"Ticho, když běží", id:zone.quiet_with, clear:zone.quiet_with && "Bez entity",
         fits:(state) => /^(media_player|remote|switch|input_boolean|binary_sensor)\./.test(state.entity_id),
         choose:(entity) => this.save((settings) => { settings.control.zones[index].quiet_with = entity ?? ""; }) })];
@@ -790,7 +825,7 @@ class HeatingPart extends HTMLElement {
   drawPlans(host, plans) {
     this.plans ??= new Map();
     const typing = this.getRootNode().activeElement, scope = host.closest(".heat-rooms") ?? host;
-    const busy = scope.contains(typing) && typing.matches("input") && scope.querySelectorAll(".plan").length === plans.length;
+    const busy = scope.contains(typing) && typing.matches("input") && scope.querySelectorAll(".plan:not(.plan-quiet)").length === plans.length;
     this.planRooms = Object.fromEntries(plans.map(({ key, room }) => [key, room]));
     this.planKinds = Object.fromEntries(plans.map(({ key, kind }) => [key, PLAN_KINDS[kind ?? "heat"]]));
     const redraw = () => { typing?.blur?.(); this.drawPlans(host, plans); };
@@ -1457,7 +1492,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     return { id:zone.id, name, foot:() => {
       const box = make("span", { className:"plan-devices" });
       box.dataset.planZone = zone.id;
-      return [box, ...this.quietLines(zone, index), ...this.powerTable(zone, index, name)];
+      return [...this.quietRow(zone, index), box, ...this.powerTable(zone, index, name)];
     }, live:(element) => {
       const { dryer, ac } = found();
       const key = element.classList.contains("plan-facts") ? facts() : element.classList.contains("plan-state") ? running()
