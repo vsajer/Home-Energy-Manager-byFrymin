@@ -58,7 +58,7 @@ const glows = skin !== "glass";
 
 // Raised glass on a dark ground with a lit edge.
 const skinStyles = skin === "classic" ? "" : `<style>
-  .card, dialog, .detail-dialog { color:#eaf5ff;
+  .card, .overview-zones, dialog, .detail-dialog { color:#eaf5ff;
     background:linear-gradient(135deg,#ffffff26,#ffffff0a 22%,#ffffff00 40%),
       radial-gradient(120% 80% at 0% 0%,${edge}30,${edge}00 62%), radial-gradient(120% 80% at 100% 100%,${second}30,${second}00 62%),
       ${glows ? "#05070f" : "#0d1522"} !important;
@@ -80,7 +80,7 @@ const skinStyles = skin === "classic" ? "" : `<style>
   /* The symbols of the diagram stand free on its ground, without a box of their own. */
   .diagram .node { background:none !important; border-color:transparent !important; box-shadow:none !important;
     text-shadow:0 1px 3px #000, 0 0 6px #000; }
-  h2 { text-shadow:${glows ? `0 0 9px ${edge}b3` : "0 1px 2px #000d"}; }
+  h2, .overview-zones h3 { text-shadow:${glows ? `0 0 9px ${edge}b3` : "0 1px 2px #000d"}; }
 </style>`;
 
 // The whole page of the HEM panel goes dark with a skin, whatever the theme of Home Assistant is.

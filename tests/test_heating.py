@@ -221,7 +221,8 @@ def test_the_thermostat_needs_its_sensors_and_spares_a_floor():
 
 
 def program(*rows):
-    return {"sleep": 16, "program": {"enabled": True, "rows": [dict(zip(("days", "from", "to", "target"), row)) for row in rows]}}
+    found = {"enabled": True, "rows": [dict(zip(("days", "from", "to", "target"), row)) for row in rows]}
+    return {"sleep": 16, "program": clean_program(found, base=16)}
 
 
 def test_a_program_heats_in_its_windows_and_sleeps_between_them():

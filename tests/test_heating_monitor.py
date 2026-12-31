@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from hem.programs import record
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "smart_energy"
 START = datetime(2026, 12, 28, 6, 0, tzinfo=timezone.utc)
@@ -590,8 +591,8 @@ def test_at_home_the_program_decides(house):
         house.start()
         house.run()
         assert control(house)["mode"] == mode, stored
-    # Without a running program home is one temperature.
-    house.settings["control"]["program"]["enabled"] = False
+    # An axis with one record is one temperature all day.
+    house.settings["control"]["program"]["rows"] = [record("00:00", 21)]
     house.options = {"heating_thermostat": {"target": 21, "at": now}}
     house.start()
     house.run()

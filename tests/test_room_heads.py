@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from hem.heating import clean
+from hem.programs import record
 from test_heating_monitor import finish, house, regulated  # noqa: F401  (house is a fixture)
 
 ROOM = {"id": "m", "name": "Kitchen", "temperature": "sensor.mum", "window": "binary_sensor.mum_window", "target": 23}
@@ -181,7 +182,7 @@ def test_the_program_a_change_by_hand_and_a_newer_setting(flat):
     flat.house.run(1900)
     assert flat.shown["target"] == 23  # the program has moved on
     heads.set("m", target=20)
-    flat.house.monitor.settings["control"]["zones"][0]["target"] = 24
+    flat.house.monitor.settings["control"]["zones"][0]["program"]["rows"] = [record("00:00", 24)]
     flat.house.run()
     assert flat.shown["target"] == 24
     heads.set("m", on=False)
@@ -205,8 +206,8 @@ def test_home_gives_the_word_back_to_the_program(flat):
     assert after(target=25) == ("hand", 25)
     assert after(on=False)[0] == "off"
     assert after(home=True) == ("home", 22)
-    # Without a program home is the basic temperature.
-    flat.house.monitor.settings["control"]["zones"][0]["program"]["rows"] = []
+    # With one record on the axis home is that temperature.
+    flat.house.monitor.settings["control"]["zones"][0]["program"]["rows"] = [record("00:00", 23)]
     flat.house.run()
     assert (flat.shown["mode"], flat.shown["target"]) == ("home", 23)
     assert after(target=20) == ("hand", 20) and after(home=True) == ("home", 23)

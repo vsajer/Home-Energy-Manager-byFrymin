@@ -18,6 +18,7 @@ from .heating_monitor import HeatingMonitor
 from .history import EnergyHistory
 from .panel_api import async_register_commands
 from .priority import migrate_priorities, migrate_priority_range
+from .programs import SUN, use_sun
 from .statistics import EnergyStatistics
 from .water_rules import migrate as migrate_water
 
@@ -29,6 +30,7 @@ CARD_ASSET = "/smart_energy_assets/energy-cockpit.js"
 APPLIANCE_EDITOR_ASSET = "/smart_energy_assets/appliance-editor.js"
 VEHICLE_ASSET = "/smart_energy_assets/vehicle-silver.webp"
 PRICES_ASSET = "/smart_energy_assets/prices.js"
+AXIS_ASSET = "/smart_energy_assets/axis.js"
 HEATING_ASSET = "/smart_energy_assets/heating.js"
 ART_ASSET = "/smart_energy_assets/appliance-art.js"
 
@@ -82,6 +84,7 @@ async def async_setup(hass, config):
         StaticPathConfig(CARD_ASSET, str(Path(__file__).with_name("energy-cockpit.js")), False),
         StaticPathConfig(APPLIANCE_EDITOR_ASSET, str(Path(__file__).with_name("appliance-editor.js")), False),
         StaticPathConfig(PRICES_ASSET, str(Path(__file__).with_name("prices.js")), False),
+        StaticPathConfig(AXIS_ASSET, str(Path(__file__).with_name("axis.js")), False),
         StaticPathConfig(HEATING_ASSET, str(Path(__file__).with_name("heating.js")), False),
         StaticPathConfig(ART_ASSET, str(Path(__file__).with_name("appliance-art.js")), False),
         StaticPathConfig(VEHICLE_ASSET, str(Path(__file__).with_name("vehicle-silver.webp")), True),
@@ -92,7 +95,20 @@ async def async_setup(hass, config):
     return True
 
 
+def _sun_of(hass, day):
+    """Sunrise and sunset of a date at the house, in minutes after midnight."""
+    from homeassistant.helpers.sun import get_astral_event_date
+    from homeassistant.util import dt as dt_util
+    found = dict(SUN)
+    for event in SUN:
+        if moment := get_astral_event_date(hass, event, day):
+            local = dt_util.as_local(moment)
+            found[event] = local.hour * 60 + local.minute
+    return found
+
+
 async def async_setup_entry(hass, entry):
+    use_sun(partial(_sun_of, hass))
     if (options := migrate_water(entry.options, bool(entry.data.get("pv_forecast_today")))) is not None:
         hass.config_entries.async_update_entry(entry, options=options)
     audit = AuditLog(hass, entry.entry_id)

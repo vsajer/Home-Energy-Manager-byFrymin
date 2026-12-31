@@ -1,6 +1,5 @@
 """Humidity of a TH zone: when its dehumidifier should run, and when its window is worth opening. No Home Assistant here."""
 
-from datetime import timedelta
 from math import exp
 
 HYSTERESIS = 3  # % of relative humidity the room must climb above the target before drying starts again
@@ -14,30 +13,6 @@ def absolute(temperature, humidity):
     if temperature is None or humidity is None:
         return None
     return round(216.7 * 6.112 * exp(17.62 * temperature / (243.12 + temperature)) * humidity / 100 / (273.15 + temperature), 1)
-
-
-def program_target(rows, basic, local):
-    """The humidity the program asks for at this moment."""
-    minute = local.hour * 60 + local.minute
-
-    def minutes(text):
-        return int(text[:2]) * 60 + int(text[3:])
-    for row in rows:
-        start, end = minutes(row["from"]), minutes(row["to"])
-        inside = start <= minute < end if start < end else minute >= start or minute < end
-        # A window over midnight belongs to the day it began.
-        day = (local - timedelta(days=1)).weekday() if start > end and minute < end else local.weekday()
-        if inside and day in row["days"]:
-            return row["target"]
-    return basic
-
-
-def quiet_hours(zone, local):
-    """Whether the quiet time of the zone runs; a window that ends before it starts goes over midnight."""
-    if not zone.get("quiet_from"):
-        return False
-    start, end, now = zone["quiet_from"], zone["quiet_to"], f"{local.hour:02}:{local.minute:02}"
-    return start <= now < end if start < end else now >= start or now < end
 
 
 def decide(zone, *, humidity, target, source, window_open, outdoor, on, gain=None):

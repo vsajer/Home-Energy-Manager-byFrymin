@@ -3,8 +3,10 @@ from datetime import datetime, timedelta, timezone
 import sys
 from types import SimpleNamespace
 
-from hem.drying import absolute, advice, decide, program_target, quiet_hours
+from hem.drying import absolute, advice, decide
+from hem.appliance_rules import ApplianceRun
 from hem.heating import clean_zones
+from hem.programs import SUN, record, use_sun, value_at
 
 ZONE = clean_zones({"zones": [{"dryer": "switch.dryer", "dry": True}]})[0]
 
@@ -19,11 +21,13 @@ def test_water_in_the_air():
     assert absolute(None, 50) is None
 
 
-def test_the_program_wins_over_the_basic_target():
-    rows = [{"days": [3], "from": "22:00", "to": "06:00", "target": 55}]
-    assert program_target(rows, 60, datetime(2026, 12, 31, 23)) == 55
-    assert program_target(rows, 60, datetime(2027, 1, 1, 5)) == 55
-    assert program_target(rows, 60, datetime(2026, 12, 31, 12)) == 60
+def test_a_record_holds_until_the_next_one():
+    rows = [record("22:00", 55, [3]), record("06:00", 60, [4])]
+    assert value_at(rows, datetime(2026, 12, 31, 23)) == 55
+    assert value_at(rows, datetime(2027, 1, 1, 5)) == 55
+    assert value_at(rows, datetime(2027, 1, 1, 12)) == 60
+    # Over the days without a record the last one goes on.
+    assert value_at(rows, datetime(2027, 1, 4, 12)) == 60
 
 
 def run(humidity=62, source="nt", window=False, outdoor=2, on=False, target=55):
@@ -92,10 +96,41 @@ def test_a_heat_recovery_unit_dries_with_the_outdoor_air():
     assert not ask(gain=0.5) and not ask(gain=-2) and not ask(window_open=True) and not ask(humidity=55)
 
 
-def test_quiet_hours_may_run_over_midnight():
-    zone = clean_zones({"zones": [{"quiet_from": "22:00", "quiet_to": "06:00"}]})[0]
+def test_the_older_quiet_hours_become_off_records():
+    zone = clean_zones({"zones": [{"quiet_from": "22:00", "quiet_to": "06:00", "dry_target": 55}]})[0]
+    assert "quiet_from" not in zone
+    for program, value in (("dry_program", 55), ("ac_program", 26)):
+        def at(hour):
+            return value_at(zone[program]["rows"], datetime(2026, 12, 31, hour, 30))
+        assert at(23) is None and at(5) is None and at(6) == value and at(21) == value
+    assert clean_zones({"zones": [{}]})[0]["dry_program"]["rows"] == [record("00:00", 60)]
 
-    def at(hour):
-        return quiet_hours(zone, datetime(2026, 12, 31, hour, 30))
-    assert at(23) and at(5) and not at(6) and not at(21)
-    assert not quiet_hours(clean_zones({"zones": [{}]})[0], datetime(2026, 12, 31, 23))
+
+def test_the_older_stretches_become_records():
+    old = {"zones": [{"dry_target": 60, "dry_program": {"rows": [{"days": [3], "from": "22:00", "to": "06:00", "target": 55}]}}]}
+    rows = clean_zones(old)[0]["dry_program"]["rows"]
+    assert rows == [record("06:00", 60, [4]), record("22:00", 55, [3])]
+    assert clean_zones({"zones": [{"dry_program": {"rows": rows}}]})[0]["dry_program"]["rows"] == rows
+
+
+def test_the_sun_moves_a_record():
+    use_sun(lambda day: {"sunrise": 420, "sunset": 960})
+    try:
+        rows = [record("sunrise", 50, offset=30), record("sunset", None, offset=-60)]
+        at = [value_at(rows, datetime(2026, 12, 31, hour, minute)) for hour, minute in ((7, 20), (8, 0), (14, 59), (15, 0))]
+        assert at == [None, 50, 50, None]
+    finally:
+        use_sun(lambda day: SUN)
+
+
+
+def test_an_appliance_axis_switches_when_its_value_changes():
+    run = ApplianceRun()
+    config = {"schedule": [record("08:00", 1), record("20:00", None)]}
+
+    def at(hour, controlling=True):
+        found = run.select(config, {}, datetime(2026, 12, 31, hour, 0), hour * 3600, None, controlling=controlling)
+        return found and found[1]["kind"]
+    # The first look only remembers; then each record switches once, a switch by hand between them stays.
+    assert at(7) is None and at(8) == "on" and at(9) is None and at(20) == "off" and at(21) is None
+    assert at(8, controlling=False) is None and at(9) is None

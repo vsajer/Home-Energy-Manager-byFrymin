@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from math import isfinite
 from re import fullmatch
 
+from .programs import clean_rows, value_at
 from .sentences import SentenceMemory, sentence_references, valid_sentences
 from .thermostats import valid_thermostat
 
@@ -92,6 +93,13 @@ def validate_automation(value, entity):
         require(isinstance(block, dict) and text(block.get("name", ""))
                 and block.get("effect") in {"hold", "stop", "resume"})
         condition(block.get("when"))
+    # The ON/OFF axis: records of when to switch, as programs.py tells them; 1 is ON.
+    axis = value.get("schedule", [])
+    require(isinstance(axis, list) and not any(isinstance(row, dict) and "from" in row for row in axis))
+    try:
+        clean_rows(axis, 1, 1, "časová osa")
+    except ValueError:
+        require(False)
     rules = value.get("rules", [])
     require(isinstance(rules, list) and len(rules) <= 30)
     for rule in rules:
@@ -256,4 +264,10 @@ class ApplianceRun:
                     selected = (rule, action)
                     if repeat:
                         self.next_notice[index] = clock + repeat
+        if config.get("schedule"):
+            # The axis switches at the moment its value changes, so a switch by hand stays until the next record.
+            on, previous = value_at(config["schedule"], local) is not None, self.seen.get("axis")
+            self.seen["axis"] = on
+            if selected is None and controlling and previous is not None and on != previous:
+                selected = ({"name": "Časová osa", "axis": True}, {"kind": "on" if on else "off"})
         return selected

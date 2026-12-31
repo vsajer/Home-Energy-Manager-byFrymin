@@ -4,8 +4,9 @@ from time import monotonic
 
 from homeassistant.util import dt as dt_util
 
-from .drying import HYSTERESIS, program_target
+from .drying import HYSTERESIS
 from .heating import reading
+from .programs import value_at
 
 REST_SECONDS = 600
 EXPENSIVE_COOL = 28  # °C; in the high tariff it cools only when the room is really hot
@@ -15,11 +16,11 @@ def decide(zone, *, temperature, humidity, target, cool, source, window_open, mo
     """((hvac mode, temperature or None) or None for off, why)."""
     if window_open:
         return None, "Okno je otevřené."
-    limit = zone["ac_solar"] if source == "solar" else cool if source == "nt" else max(cool, EXPENSIVE_COOL)
-    if zone["ac_cooling"] and "cool" in modes and temperature is not None and (
+    limit = None if cool is None else zone["ac_solar"] if source == "solar" else cool if source == "nt" else max(cool, EXPENSIVE_COOL)
+    if zone["ac_cooling"] and cool is not None and "cool" in modes and temperature is not None and (
             temperature >= limit + .5 or mode == "cool" and temperature > limit - .5):
         return ("cool", limit), f"Chladím na {limit:g} °C."
-    if zone["ac_drying"] and not zone["dry"] and "dry" in modes and humidity is not None and (
+    if zone["ac_drying"] and target is not None and not zone["dry"] and "dry" in modes and humidity is not None and (
             humidity >= target + HYSTERESIS or mode == "dry" and humidity > target):
         return ("dry", None), f"Suším na {target:g} %."
     return None, "Není potřeba."
@@ -53,8 +54,8 @@ class ZoneClimates:
                 zone, mode=state.state, modes=state.attributes.get("hvac_modes") or [],
                 temperature=monitor.thermostat._temperature(zone["temperature"])[0] if zone["temperature"] else None,
                 humidity=reading(sensor.state, sensor.attributes.get("unit_of_measurement"), "%") if sensor is not None else None,
-                target=program_target(zone["dry_program"]["rows"], zone["dry_target"], local),
-                cool=program_target(zone["ac_program"]["rows"], zone["ac_cool"], local),
+                target=value_at(zone["dry_program"]["rows"], local, zone["dry_target"]),
+                cool=value_at(zone["ac_program"]["rows"], local, zone["ac_cool"]),
                 source="solar" if source else "nt" if controller._flag("tariff") is True else "vt",
                 window_open=bool(zone["window"]) and monitor.thermostat.aired(zone["window"]))
             hush = controller.dryers.hush(zone)

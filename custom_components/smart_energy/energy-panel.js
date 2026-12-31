@@ -208,7 +208,8 @@ const layout = `
     .entity-suggestions button { text-align:start; white-space:normal; overflow-wrap:anywhere; }
     .appliance-rule { padding:10px; margin:8px 0; }
     #heating-zones[data-one] :is(.zone-cards, smart-energy-heating-settings) { display:none; }
-    .overview-zones { box-sizing:border-box; padding:12px 14px; border:1px solid #6d94b566; border-radius:16px; background:linear-gradient(150deg,#1b2f45,#0e1826 70%); color:#eaf5ff; }
+    .overview-zones { box-sizing:border-box; padding:12px 14px; border:1px solid #395c58; border-radius:16px; color:#eaf5ff;
+      background:radial-gradient(ellipse at 42% 0%,#223d3c,#172c31 48%,#13242b); box-shadow:inset 0 1px 0 #b5d7ff32, 0 8px 18px #07131d60; }
     .overview-zones h3 { margin:0; font-size:15px; }
     .form-head { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
     .form-head ha-icon { --mdc-icon-size:28px; color:var(--energy-accent); }
@@ -226,6 +227,8 @@ const layout = `
     .appliance-sentences .sentence-rule :is(input, select) { width:auto; max-width:100%; min-width:0; }
     .appliance-sentences .sentence-rule input[type="number"] { width:90px; }
     smart-energy-zone-rule { display:block; } smart-energy-zone-rule:empty { display:none; }
+    /* Where a TH zone decides, the appliance has no axis of its own. */
+    [data-zone] .appliance-axis { display:none; } .appliance-axis h4 { margin:12px 0 4px; font-size:13px; }
     /* A head on a radiator draws nothing: no rules, no overload and no meter. */
     .outlet-form[data-head] :is(.appliance-quick, .outlet-rules .appliance-rules, .appliance-sentences, .meter-picker, .meter-suggestion, .outlet-device > .outlet-automation-field, .outlet-device > .fold) { display:none; }
     .outlet-form[data-zone] :is(.appliance-rules, .appliance-quick), .outlet-form[data-zone] .appliance-sentences > :not(.overload-rule) { display:none; }

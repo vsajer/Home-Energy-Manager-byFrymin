@@ -1,3 +1,5 @@
+import { switchAxis } from "./axis.js?v=6.5.0";
+
 const triggerLabels = { time: "Denní čas", interval: "Opakování", state: "Změna stavu nebo hodnoty", surplus: "Stabilní přebytek FVE" };
 const conditionLabels = { state: "Stav nebo hodnota", window: "Časové okno" };
 const testLabels = { eq: "Rovná se", ne: "Nerovná se", lt: "Menší než", le: "Nejvýše", gt: "Větší než", ge: "Nejméně", missing: "Měření chybí" };
@@ -629,7 +631,7 @@ export class SentenceEditor {
     const rules = this.model.sentences;
     const alone = rules.find((rule) => rule.action in aloneActions);
     const switching = rules.some((rule) => rule.action === "on" || rule.action === "off");
-    const mode = alone ? alone.action : switching || this.model.rules.length ? "rules"
+    const mode = alone ? alone.action : switching || this.model.rules.length || this.model.schedule?.length ? "rules"
       : this.savedMode === "solar" ? "solar" : "monitor";
     this.box.dispatchEvent(new CustomEvent("rule-mode", { detail: mode, bubbles: true }));
   }
@@ -653,6 +655,7 @@ export class SentenceEditor {
 
     const hint = create("p", { className: "hint", textContent: rules.length
       ? this.hint ?? "Pravidla se čtou shora, platí první, které sedí."
+      : this.model.schedule?.length ? "Spíná se podle časové osy níže."
       : this.savedMode === "solar" ? "Teď se spíná podle přebytků FVE. Přidáním pravidla to nahradíš."
       : "Bez pravidla HEM zařízení nespíná." });
     if (this.device && !rules.length) hint.textContent = this.device.empty;
@@ -1088,6 +1091,7 @@ export class ApplianceEditor {
     this.sentenceBox = form.querySelector(".appliance-sentences");
     this.sentenceEditor = new SentenceEditor(this.sentenceBox, () => this.entityIds,
       () => this.getPhones?.() ?? { all: [], preferred: "" });
+    for (const type of ["input", "change"]) form.addEventListener(type, () => this.showAxis());
     form.querySelector(".add-appliance-rule").addEventListener("click", () => {
       if (this.model.rules.length >= 30) return;
       this.model.rules.push({ name: "Nové pravidlo", enabled: true, match: "all", running: "keep",
@@ -1097,7 +1101,7 @@ export class ApplianceEditor {
   }
 
   load(saved) {
-    this.model = structuredClone({ mode: "monitor", solar_only: true, max_on_s: 0, rules: [], blocks: [], sentences: [], power_states: [], ...saved });
+    this.model = structuredClone({ mode: "monitor", solar_only: true, max_on_s: 0, rules: [], blocks: [], sentences: [], power_states: [], schedule: [], ...saved });
     this.entityIds = Object.keys(this.getStates()).sort();
     this.settings.replaceChildren();
     const identity = this.group(this.settings, "Zařízení a měření");
@@ -1147,6 +1151,14 @@ export class ApplianceEditor {
     rest.append(...[...identity.children].slice(4));
     more.append(create("summary", { textContent: "Další nastavení" }), rest);
     identity.parentElement.append(more);
+    // Appliances that can be switched get a time axis of their own.
+    // Right under the rules, in sight: not among the settings that are folded away.
+    this.axisBox ??= create("section", { className: "appliance-axis" });
+    const axis = create("div");
+    this.axisBox.replaceChildren(create("h4", { textContent: "Časová osa ON/OFF" }), axis);
+    this.sentenceBox.after(this.axisBox);
+    switchAxis(axis, this.model.schedule, () => this.getStates(), () => this.sentenceEditor.syncMode());
+    this.showAxis();
     const limits = this.group(this.settings, "Blokace a limity");
     this.limits = limits.parentElement;
     this.limits.hidden = true; // Saved limits and blocks keep applying; the panel no longer edits them.
@@ -1278,6 +1290,11 @@ export class ApplianceEditor {
     this.sentenceEditor.adopt(mode);
     this.showOldRules();
     this.sentenceBox.hidden = Boolean(this.isLinkedBoiler());
+    this.showAxis();
+  }
+
+  showAxis() {
+    if (this.axisBox) this.axisBox.hidden = !/^(switch|light|fan|input_boolean|humidifier|climate)\./.test(this.getEntity?.() ?? "") || this.isLinkedBoiler();
   }
 
   drawBlocks() {

@@ -2409,6 +2409,9 @@ class EnergyController:
                 kind = source.state
             if item.on is None:
                 continue
+            # A time on the axis is a time: it does not wait for the sun.
+            if run.pending_rule and run.pending_rule.get("axis"):
+                item = replace(item, automation={**item.automation, "solar_only": False})
             if kind in {"on", "timer", "preset"} and (
                 item.restart_blocked or item.start_blocked
                 or not self._appliance_start_allowed(item, self.source_solar(), data.pv_w, data.eps_w, protection_hold)

@@ -15,6 +15,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .drying import SHORT_SECONDS, absolute, advice
 from .heating import CONDITIONS, Pace, clean_thermostat, early_start, holiday, lowered, program_at, reading, wanted
+from .programs import resting
 from .heating_control import Pulse, Regulation, ahead, share
 from .room_heads import RoomHeads
 
@@ -96,7 +97,9 @@ class HeatingThermostat:
             return "off"
         if stored["hold"]:
             return "away"
-        return "home" if aim["following"] or not self.programmed and aim["target"] == self.control["home"] else "hand"
+        # An axis that never changes: what was turned by hand back to its value is home again.
+        steady = not aim["until"] and aim["target"] == program_at(self.control["program"], self.control["home"], dt_util.now())[0]
+        return "home" if aim["following"] or steady else "hand"
 
     async def async_set_mode(self, mode):
         """home or away. Whoever leaves does not want the program to heat the empty house."""
@@ -312,7 +315,8 @@ class HeatingThermostat:
         """Whether the program of the house asks for the basic temperature now. Sleeping people do not move."""
         control = self.control
         program = control["program"]
-        return bool(program["enabled"] and program["rows"]) and program_at(program, control["sleep"], dt_util.now())[0] <= control["sleep"]
+        now = dt_util.now()
+        return bool(program["enabled"]) and resting(program["rows"], now, program_at(program, control["sleep"], now)[0])
 
     def house_lowered(self):
         return (self.control["enabled"] and self.control["house_motion_away"] and self.house_empty() is True

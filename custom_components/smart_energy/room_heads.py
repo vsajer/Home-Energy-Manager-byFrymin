@@ -10,7 +10,8 @@ import logging
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
-from .heating import holiday, lowered, wanted
+from .heating import holiday, lowered, program_at, wanted
+from .programs import resting
 from .heating_control import FROST, Pulse, STEP_LIMIT
 
 _LOGGER = logging.getLogger(__name__)
@@ -110,20 +111,20 @@ class RoomHeads:
     def aim(self, zone):
         """{target, following, until, next} of a room: its program, a change by hand, and the house while everybody is away."""
         hand = self.hand.get(zone["id"], {})
-        # A temperature changed in the settings later than by hand is the newer wish.
-        turned = "target" in hand and hand.get("base") == zone["target"]
-        stored = {"target": hand["target"] if turned else zone["target"], "at": hand["at"] if turned else 0, "hold": False}
         rows, control, now = zone["program"]["rows"], self.thermostat.control, dt_util.now()
-        # Outside its times a room keeps its basic temperature.
+        basic = program_at(zone["program"], zone["target"], now)[0]
+        # An axis changed in the settings later than a turn by hand is the newer wish.
+        turned = "target" in hand and hand.get("base") == repr(rows)
+        stored = {"target": hand["target"] if turned else basic, "at": hand["at"] if turned else 0, "hold": False}
         found = wanted(stored, {"program": {"enabled": bool(rows), "rows": rows}, "sleep": zone["target"]}, now)
         vacation = holiday(control, now) if control["enabled"] else None
         if vacation:
             return {**found, "target": min(found["target"], vacation[0]), "vacation": True, "away": False, "full": None}
         # A step down while everybody is away, or while nothing moves in the room and nobody has turned it by hand.
-        hand_turned = not found["following"] and found["target"] != zone["target"]
+        hand_turned = not found["following"] and found["target"] != basic
         everybody = self.house_away() or not hand_turned and self.thermostat.house_lowered()
         # At night, on the basic temperature, a still room is not taken for an empty one.
-        asleep = found["target"] <= zone["target"] if rows else self.thermostat.night()
+        asleep = resting(rows, now, found["target"]) if len({row["target"] for row in rows}) > 1 else self.thermostat.night()
         moved = not everybody and not hand_turned and not asleep and self.thermostat.absent(zone)
         away = everybody or moved
         # Where motion is for the room alone, the boiler still heats to the full target.
@@ -140,7 +141,8 @@ class RoomHeads:
         aim = self.aim(zone)
         if aim["away"]:
             return "away"
-        return "home" if aim["following"] or not zone["program"]["rows"] and aim["target"] == zone["target"] else "hand"
+        steady = not aim["until"] and aim["target"] == program_at(zone["program"], zone["target"], dt_util.now())[0]
+        return "home" if aim["following"] or steady else "hand"
 
     def set(self, key, *, target=None, on=None, home=False):
         hand = self.hand.setdefault(key, {})
@@ -148,7 +150,7 @@ class RoomHeads:
             hand.pop("target", None)
             hand["on"] = True
         if target is not None:
-            base = next((zone["target"] for zone in self.zones() if zone["id"] == key), None)
+            base = next((repr(zone["program"]["rows"]) for zone in self.zones() if zone["id"] == key), None)
             hand.update(target=target, at=round(dt_util.utcnow().timestamp()), base=base)
         if on is not None:
             hand["on"] = on

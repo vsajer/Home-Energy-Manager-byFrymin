@@ -8,6 +8,7 @@ from math import isfinite
 from re import fullmatch, match
 
 from .const import valid_notify_targets
+from .programs import clean_rows, stretch
 
 SOURCES = ("gas", "pump", "electric", "solid", "district", "none")  # none: a house where only the water is heated
 WATERS = ("none", "flow", "tank", "electric")  # electric: a tank of its own, which the main source does not heat
@@ -167,22 +168,12 @@ def _clock(value):
     return value
 
 
-def clean_program(raw, low=5, high=28):
-    """When to heat to what temperature. A window that ends before it starts runs over midnight."""
+def clean_program(raw, low=5, high=28, base=None, quiet=None):
+    """What to heat to from when on; programs.py tells what a record is."""
     raw = _dict(raw or {}, "program topení")
     if type(raw.get("enabled", False)) is not bool:
         raise ValueError("Neplatná volba: program topení.")
-    rows = []
-    for item in _rows(raw.get("rows", []), 40, "program topení"):
-        days = item.get("days")
-        if not isinstance(days, list) or not days or any(type(day) is not int or not 0 <= day <= 6 for day in days):
-            raise ValueError("Program potřebuje aspoň jeden den.")
-        row = {"days": sorted(set(days)), "from": _clock(item.get("from")), "to": _clock(item.get("to")),
-               "target": _number(item.get("target"), low, high, "teplota programu")}
-        if row["from"] == row["to"]:
-            raise ValueError("Začátek a konec programu musí být různé.")
-        rows.append(row)
-    return {"enabled": raw.get("enabled", False), "rows": rows}
+    return {"enabled": raw.get("enabled", False), "rows": clean_rows(raw.get("rows", []), low, high, base=base, quiet=quiet)}
 
 
 def clean_tank(raw):
@@ -229,14 +220,12 @@ def _clean_dryer(item, zone):
     zone["air_to"] = _text(item.get("air_to", ""), 512, "výstupy upozornění TH zóny")
     if not valid_notify_targets(zone["air_to"]):
         raise ValueError("Neplatný výstup upozornění.")
-    # Quiet time: the zone's noisy devices rest between two hours, or while something like a TV is on.
-    for key in ("quiet_from", "quiet_to"):
-        zone[key] = _clock(item[key]) if item.get(key) else ""
-    if bool(zone["quiet_from"]) != bool(zone["quiet_to"]):
-        raise ValueError("Čas klidu potřebuje začátek i konec.")
+    # The zone's noisy devices rest while something like a TV is on; hours of rest are OFF records on their axes.
+    # Until 6.5.0 those hours were a setting of their own; they move onto the axes.
+    quiet = (_clock(item["quiet_from"]), _clock(item["quiet_to"])) if item.get("quiet_from") and item.get("quiet_to") else None
     zone["quiet_with"] = _entity(item["quiet_with"], QUIET_WITH) if item.get("quiet_with") else ""
-    zone["dry_program"] = {"rows": clean_program(item.get("dry_program"), 35, 80)["rows"]}
-    zone["ac_program"] = {"rows": clean_program(item.get("ac_program"), 18, 30)["rows"]}
+    zone["dry_program"] = {"rows": clean_program(item.get("dry_program"), 35, 80, zone["dry_target"], quiet)["rows"]}
+    zone["ac_program"] = {"rows": clean_program(item.get("ac_program"), 18, 30, zone["ac_cool"], quiet)["rows"]}
 
 
 def clean_zones(raw):
@@ -272,7 +261,7 @@ def clean_zones(raw):
         zone["target"] = _number(item.get("target", 21), 5, 28, "teplota TH zóny")
         zone["period"] = _number(item.get("period", 20), 10, 60, "délka cyklu PWM")
         zone["motion_delay"] = _number(item.get("motion_delay", 30), 1, 240, "prodleva pohybu")
-        zone["program"] = {"rows": clean_program(item.get("program"))["rows"]}
+        zone["program"] = {"rows": clean_program(item.get("program"), base=zone["target"])["rows"]}
         # Motion lowers the boiler's target too, or only the room with its heads.
         zone["motion_boiler"] = item.get("motion_boiler", True) is not False
         _clean_dryer(item, zone)
@@ -354,7 +343,15 @@ def clean_control(raw, emitter):
     if result["output"] not in ("water", "pwm"):
         raise ValueError("Neplatná volba: výstup termostatu.")
     result["period"] = _number(raw.get("period", 15), 5, 60, "délka cyklu PWM")
-    result["program"] = clean_program(raw.get("program"))
+    found = _dict(raw.get("program") or {}, "program topení")
+    rows = found.get("rows") or []
+    # A paused program of the older kind, or none, is one temperature all day: that of being at home.
+    older = not rows or any(isinstance(row, dict) and "from" in row for row in rows)
+    if older and not (rows and found.get("enabled") is True):
+        rows, base = [], result["home"]
+    else:
+        base = result["sleep"]
+    result["program"] = {"enabled": True, "rows": clean_program({"rows": rows}, base=base)["rows"]}
     measured = result["room"] or any(zone["drives"] and zone["temperature"].startswith("sensor.") for zone in result["zones"])
     if result["enabled"] and not (measured and (result["outside"] or result["weather"])):
         raise ValueError("Nejdřív vyber počasí nebo teplotu venku a aspoň u jedné TH zóny teploměr a TH řídí kotel.")
@@ -394,26 +391,17 @@ def clean_thermostat(raw):
             "at": _number(raw.get("at", 0), 0, 1e11, "čas změny"), "hold": raw.get("hold", False)}
 
 
+# What OFF on a heating axis means: the heating only guards against frost.
+OFF_TARGET = 5
+
+
 def program_at(program, base, now):
-    """(target, start of this stretch, its end, the target after it) of a heating program; base applies outside its windows."""
-    windows = []
-    for offset in range(-8, 9):
-        day = now.date() + timedelta(days=offset)
-        for row in program["rows"]:
-            if day.weekday() in row["days"]:
-                start, end = (datetime.combine(day, time.fromisoformat(row[key]), now.tzinfo) for key in ("from", "to"))
-                windows.append((start, end if end > start else end + timedelta(days=1), row["target"]))
-
-    def target(moment):
-        # Of two windows at once the one that began later counts.
-        return max(((start, value) for start, end, value in windows if start <= moment < end), default=(None, base),
-                   key=lambda item: item[0])[1]
-
-    edges = sorted({edge for start, end, _value in windows for edge in (start, end)})
-    current = target(now)
-    since = next((edge for edge in reversed(edges) if edge <= now and target(edge - timedelta(seconds=1)) != target(edge)), None)
-    until = next((edge for edge in edges if edge > now and target(edge) != current), None)
-    return current, since, until, None if until is None else target(until)
+    """(target, start of this stretch, its end, the target after it) of a heating program; base only when it has no record."""
+    if not program["rows"]:
+        return base, None, None, None
+    current, since, until, after = stretch(program["rows"], now)
+    return (OFF_TARGET if current is None else current, since, until,
+            None if until is None else OFF_TARGET if after is None else after)
 
 
 def wanted(stored, control, now):
