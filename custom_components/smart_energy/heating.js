@@ -3032,6 +3032,24 @@ class SmartEnergyZoneRule extends HeatingPart {
     return rows;
   }
 
+  // A type without a regulator has its own rules; a zone that still moves the appliance is named, to be let go.
+  leftOver(zones) {
+    this.closest("form")?.removeAttribute("data-head");
+    this.tell(false);
+    const held = zones.filter((zone) => zone.heads.includes(this.entity) || zone.ac === this.entity || zone.dryer === this.entity);
+    this.replaceChildren(...held.map((zone) => {
+      const drop = make("button", { type:"button", className:"action remove", textContent:"Odebrat ze zóny" });
+      drop.addEventListener("click", () => this.save((settings) => {
+        for (const own of settings.control.zones) {
+          own.heads = own.heads.filter((id) => id !== this.entity);
+          if (own.ac === this.entity) Object.assign(own, { ac:"", ac_auto:false });
+          if (own.dryer === this.entity) Object.assign(own, { dryer:"", dry:false, dry_tank:"", dry_hand:"" });
+        }
+      }));
+      return make("div", { className:"zone-device" }, make("span", { textContent:`Pořád ho řídí TH zóna ${zone.name || zones.indexOf(zone) + 1}.` }), drop);
+    }));
+  }
+
   tell(controlled) {
     this.dispatchEvent(new CustomEvent("hem-zone-rule", { detail:controlled, bubbles:true }));
   }
@@ -3041,10 +3059,18 @@ class SmartEnergyZoneRule extends HeatingPart {
     const { zones } = this.state.settings.control;
     // A radiator head heats: it is one of the heads of a zone, or a climate entity that cannot cool.
     const modes = this.hass.states[this.entity]?.attributes.hvac_modes ?? [], climate = this.entity.startsWith("climate.");
-    const heats = this.kind === "heating" || zones.some((zone) => zone.heads.includes(this.entity)) || climate && modes.includes("heat") && !modes.includes("cool");
-    const cools = climate && !heats;
+    // The chosen type says which regulator fits; without one (or for a heat pump) the entity itself does.
+    const free = !this.kind || this.kind === "heatpump";
+    const heats = ["valve", "heating"].includes(this.kind) || free && (zones.some((zone) => zone.heads.includes(this.entity)) || climate && modes.includes("heat") && !modes.includes("cool"));
+    const cools = climate && (this.kind === "ac" || free && !heats);
+    if (!free && !heats && !cools && this.kind !== "dehumidifier") {
+      this.leftOver(zones);
+      return;
+    }
     const device = cools ? "ac" : "dryer", run = cools ? "ac_auto" : "dry", goal = heats ? "target" : cools ? "ac_cool" : "dry_target";
     this.closest("form")?.toggleAttribute("data-head", heats && climate);
+    // Head settings belong to a radiator head only.
+    const head = heats && climate && this.kind !== "heating";
     const relay = heats && !climate;
     const holds = (zone) => heats ? zone.heads.includes(this.entity) : zone[device] === this.entity;
     const index = zones.findIndex(holds), zone = zones[index];
@@ -3128,7 +3154,7 @@ class SmartEnergyZoneRule extends HeatingPart {
       : `Pravidlo 1: Regulátor ${what} podle TH zóny ${name}, ${cools ? "chlaď na" : "drž"} ${number(zone[goal])} ${heats || cools ? "°C" : "%"}${on ? "" : " (vypnutý)"}.`;
     const open = this.querySelector("details")?.open ?? true;
     this.replaceChildren(make("style", { textContent:ruleStyles }), make("details", { className:"zone-rule", open }, make("summary", { textContent:summary }), ...rows),
-      ...heats && climate ? [make("details", { className:"zone-rule head-settings", open:this.querySelector(".head-settings")?.open ?? true }, make("summary", { textContent:"Nastavení hlavice" }), ...this.headSettings(zone, index))] : [],
+      ...head ? [make("details", { className:"zone-rule head-settings", open:this.querySelector(".head-settings")?.open ?? true }, make("summary", { textContent:"Nastavení hlavice" }), ...this.headSettings(zone, index))] : [],
       make("p", { className:"message heat-message", role:"status" }));
   }
 }
