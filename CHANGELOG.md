@@ -1,5 +1,11 @@
 # Změny
 
+## 6.7.0
+
+- **Ticho:** u zařízení, které zónu ztiší (třeba televize), si vybereš stavy, při kterých ticho platí.
+- **TH zóny:** zařízení v zóně a tabulka SOLAR / NT / VT se rozbalí až s časovou osou zóny.
+- **Karta TH zón** na přehledu je postavená jako ostatní karty.
+
 ## 6.6.0
 
 - **Časové osy jsou záznamy:** každý platí od svého času až do dalšího, i přes půlnoc. Základní teplota ani vlhkost už není. Dřívější úseky se převedou samy.
