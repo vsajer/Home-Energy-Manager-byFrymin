@@ -1,5 +1,10 @@
 # Změny
 
+## 6.10.0
+
+- **Počasí v úsporném zobrazení:** jde vybrat i na starém tabletu, ukáže se jako nehybný obrázek.
+- **Pohyb na slabém zařízení:** nový přepínač v Nastavení systému zapne pohyblivé počasí a proudění energie i v úsporném zobrazení.
+
 ## 6.9.1
 
 - **Karta TH zóny:** zadaný počet sloupců se teď vejde, dlaždice se kvůli němu mohou zúžit (dřív se při šesti zónách šestá zalomila a byla schovaná).

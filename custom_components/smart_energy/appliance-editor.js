@@ -1,4 +1,4 @@
-import { switchAxis } from "./axis.js?v=6.9.1";
+import { switchAxis } from "./axis.js?v=6.10.0";
 
 const triggerLabels = { time: "Denní čas", interval: "Opakování", state: "Změna stavu nebo hodnoty", surplus: "Stabilní přebytek FVE" };
 const conditionLabels = { state: "Stav nebo hodnota", window: "Časové okno" };
