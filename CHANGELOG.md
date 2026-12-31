@@ -1,5 +1,16 @@
 # Změny
 
+## 6.5.0
+
+- **Čas klidu TH zóny:** od–do, nebo dokud běží třeba televize. Odvlhčovač, rekuperace i klimatizace v té době stojí; ruční zapnutí má přednost.
+- **TH zóny na hlavním přehledu** jako samostatná karta.
+- **Rekuperaci může řídit TH zóna** (spínač nebo ventilátor): běží, když je vlhkost nad cílem a venku je sušší vzduch.
+- **Ovládací entita spotřebiče** je vidět a jde vyměnit, TH zóna přejde na novou s ní.
+- **Spotřebiče v TH zóně** se přiřazují a odebírají už jen ve Spotřebičích (Pravidlo 1).
+- **Upozornění TH zóny** může chodit na vlastní zařízení.
+- Tlačítka ON / AUTO / OFF u odvlhčovače reagují hned.
+- **Porucha měniče** má v přehledu přednost před varováním; u přetížení HEM napíše, co pomůže.
+
 ## 6.4.1
 
 - **Změna typu spotřebiče přenastaví všechno:** Pravidlo 1, nastavení hlavice, ikonu i pravidla. Když nový typ nemá regulátor (třeba mikrovlnka), spotřebič se vyřadí ze své TH zóny a řekne ti to.
