@@ -224,6 +224,10 @@ def _clean_dryer(item, zone):
             raise ValueError("Neplatná volba: klimatizace a větrání TH zóny.")
     zone["ac_cool"] = _number(item.get("ac_cool", 26), 18, 30, "chlazení TH zóny")
     zone["ac_solar"] = _number(item.get("ac_solar", 24), 18, 30, "chlazení ze slunce")
+    # Where the zone's notices go; empty means the outputs chosen for the heating.
+    zone["air_to"] = _text(item.get("air_to", ""), 512, "výstupy upozornění TH zóny")
+    if not valid_notify_targets(zone["air_to"]):
+        raise ValueError("Neplatný výstup upozornění.")
     zone["dry_program"] = {"rows": clean_program(item.get("dry_program"), 35, 80)["rows"]}
     zone["ac_program"] = {"rows": clean_program(item.get("ac_program"), 18, 30)["rows"]}
 

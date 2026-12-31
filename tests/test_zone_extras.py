@@ -63,3 +63,11 @@ def test_airing_notices_are_rare(load):
 
 def test_day_of_tariff():
     assert day([(-3600, 7200, True), (7200, 100000, False), (200000, 300000, True)], 0) == [(0, 120, "nt"), (120, 1440, "vt")]
+
+
+def test_a_zone_sends_its_notices_to_its_own_devices(load):
+    monitor = SimpleNamespace(
+        settings={"notify": "notify.house", "control": {"zones": [{"id": "1", "air_to": "notify.child"}, {"id": "2"}]}},
+        controller=SimpleNamespace(config={"ev_notify_service": "notify.car"}))
+    notices = load("airing_notices").AiringNotices(None, None, monitor)
+    assert notices.targets("1") == ["notify.child"] and notices.targets("2") == ["notify.house"]

@@ -1576,8 +1576,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           this.zonePart(index, "heat", "Topení", zone.heads.length ? zone.heat === false ? "vypnuto" : `spotřebiče: ${zone.heads.length}` : zone.drives ? "řídí kotel" : "bez spotřebiče", ...heat),
           ...zone.dry && zone.dryer ? [this.zonePart(index, "dry", "Vlhkost", `spíná HEM · cíl ${zone.dry_target} %`, this.roomDry(zone, index))] : [],
           ...zone.ac_auto && zone.ac ? [this.zonePart(index, "ac", "Klimatizace", "spíná HEM", this.roomAc(zone, index))] : [],
-          this.zonePart(index, "air", "Větrání", zone.air_notify ? "upozorňuje na telefon" : "jen rada na dlaždici", make("div", { className:"form-grid" }, tick("air_notify", "Poslat upozornění na telefon")),
-            make("p", { className:"hint", textContent:"Rada se ukazuje na dlaždici, když má zóna vlhkoměr a okno a venku je sušší vzduch. Upozornění chodí od 7 do 22 hodin, nejvýš třikrát denně, na zařízení vybrané u topení. Na telefonu jde odložit o hodinu nebo pro ten den vypnout." })),
+          this.zonePart(index, "air", "Větrání", zone.air_notify ? "posílá upozornění" : "jen rada na dlaždici", make("div", { className:"form-grid" }, tick("air_notify", "Posílat upozornění")),
+            ...zone.air_notify ? [phonePicker(outputTargets(this.hass), zone.air_to ?? "", (value) => this.save((settings) => { settings.control.zones[index].air_to = value; })),
+              make("p", { className:"hint", textContent:zone.air_to ? "Upozornění této zóny chodí jen sem." : "Dokud tu nic nevybereš, chodí na zařízení vybraná u topení." })] : [],
+            make("p", { className:"hint", textContent:"Rada se ukazuje na dlaždici, když má zóna vlhkoměr a okno a venku je sušší vzduch. Upozornění chodí od 7 do 22 hodin, nejvýš třikrát denně. Na telefonu jde odložit o hodinu nebo pro ten den vypnout." })),
           make("div", { className:"buttons" }, remove));
         return box;
       }));

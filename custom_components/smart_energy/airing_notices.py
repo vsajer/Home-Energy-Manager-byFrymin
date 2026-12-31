@@ -46,12 +46,17 @@ class AiringNotices:
         for zone in wanted & full.keys() - self.full:
             self.entry.async_create_background_task(self.hass, self._tell(
                 "💧 Plná nádobka", f"{full[zone]}: odvlhčovač má plnou nádobku, vylij ji.",
-                {"tag": "hem-tank-" + zone, "url": "/smart-energy", "clickAction": "/smart-energy"}), "HEM tank notice")
+                {"tag": "hem-tank-" + zone, "url": "/smart-energy", "clickAction": "/smart-energy"}, zone), "HEM tank notice")
         self.full = set(full)
 
-    async def _tell(self, title, text, data):
+    def targets(self, zone):
+        """The zone's own devices, else those of the heating, else those of the car."""
         settings = self.monitor.settings
-        for target in notify_targets(settings["notify"] or self.monitor.controller.config["ev_notify_service"]):
+        own = next((found.get("air_to") for found in settings["control"]["zones"] if found["id"] == zone), "")
+        return notify_targets(own or settings["notify"] or self.monitor.controller.config["ev_notify_service"])
+
+    async def _tell(self, title, text, data, zone):
+        for target in self.targets(zone):
             await send_notice(self.hass, target, title, text, data)
 
     async def _send(self, room):
@@ -59,7 +64,7 @@ class AiringNotices:
         data = {"tag": "hem-air-" + room["id"], "url": "/smart-energy", "clickAction": "/smart-energy", "actions": [
             {"action": LATER_ACTION + room["id"], "title": "Připomenout za 1 h"},
             {"action": STOP_ACTION + room["id"], "title": "Dnes už ne"}]}
-        await self._tell("💧 Vyvětrej", text, data)
+        await self._tell("💧 Vyvětrej", text, data, room["id"])
 
     @callback
     def handle_action(self, event):
