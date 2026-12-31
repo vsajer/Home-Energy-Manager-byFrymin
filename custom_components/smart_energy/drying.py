@@ -32,6 +32,14 @@ def program_target(rows, basic, local):
     return basic
 
 
+def quiet_hours(zone, local):
+    """Whether the quiet time of the zone runs; a window that ends before it starts goes over midnight."""
+    if not zone.get("quiet_from"):
+        return False
+    start, end, now = zone["quiet_from"], zone["quiet_to"], f"{local.hour:02}:{local.minute:02}"
+    return start <= now < end if start < end else now >= start or now < end
+
+
 def decide(zone, *, humidity, target, source, window_open, outdoor, on, gain=None):
     """(should it run, why); None for the first part means HEM leaves it as it is.
 

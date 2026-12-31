@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import sys
 from types import SimpleNamespace
 
-from hem.drying import absolute, advice, decide, program_target
+from hem.drying import absolute, advice, decide, program_target, quiet_hours
 from hem.heating import clean_zones
 
 ZONE = clean_zones({"zones": [{"dryer": "switch.dryer", "dry": True}]})[0]
@@ -90,3 +90,12 @@ def test_a_heat_recovery_unit_dries_with_the_outdoor_air():
     # Neither the expensive hour nor the warmth outside holds it back; wetter air outdoors and an open window do.
     assert ask() and ask(gain=None)
     assert not ask(gain=0.5) and not ask(gain=-2) and not ask(window_open=True) and not ask(humidity=55)
+
+
+def test_quiet_hours_may_run_over_midnight():
+    zone = clean_zones({"zones": [{"quiet_from": "22:00", "quiet_to": "06:00"}]})[0]
+
+    def at(hour):
+        return quiet_hours(zone, datetime(2026, 12, 31, hour, 30))
+    assert at(23) and at(5) and not at(6) and not at(21)
+    assert not quiet_hours(clean_zones({"zones": [{}]})[0], datetime(2026, 12, 31, 23))

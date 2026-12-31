@@ -198,6 +198,7 @@ ZONE_OUTPUTS = {"": (), "switch": ("switch", "input_boolean"), "pwm": ("switch",
 ZONE = {"temperature": ("sensor", "climate"), "humidity": ("sensor",), "window": ("binary_sensor",), "motion": ("binary_sensor",)}
 
 
+QUIET_WITH = ("media_player", "remote", "switch", "input_boolean", "binary_sensor")
 DRYERS = ("switch", "input_boolean", "humidifier", "fan")
 
 
@@ -228,6 +229,12 @@ def _clean_dryer(item, zone):
     zone["air_to"] = _text(item.get("air_to", ""), 512, "výstupy upozornění TH zóny")
     if not valid_notify_targets(zone["air_to"]):
         raise ValueError("Neplatný výstup upozornění.")
+    # Quiet time: the zone's noisy devices rest between two hours, or while something like a TV is on.
+    for key in ("quiet_from", "quiet_to"):
+        zone[key] = _clock(item[key]) if item.get(key) else ""
+    if bool(zone["quiet_from"]) != bool(zone["quiet_to"]):
+        raise ValueError("Čas klidu potřebuje začátek i konec.")
+    zone["quiet_with"] = _entity(item["quiet_with"], QUIET_WITH) if item.get("quiet_with") else ""
     zone["dry_program"] = {"rows": clean_program(item.get("dry_program"), 35, 80)["rows"]}
     zone["ac_program"] = {"rows": clean_program(item.get("ac_program"), 18, 30)["rows"]}
 

@@ -1996,7 +1996,7 @@ class SmartEnergyHeating extends HTMLElement {
 
 // The order of the overview cards is a personal choice of this browser.
 const CARD_ORDER_KEY = "hem-card-order";
-const CARD_IDS = ["solar", "vehicle", "boiler", "heating", "extra"];
+const CARD_IDS = ["solar", "vehicle", "boiler", "heating", "zones", "extra"];
 
 function storedCardOrder() {
   try {
@@ -2032,10 +2032,11 @@ class SmartEnergyCockpit extends HTMLElement {
       <div data-card="vehicle"><smart-energy-vehicle></smart-energy-vehicle></div>
       <div data-card="boiler"><smart-energy-boiler></smart-energy-boiler></div>
       <div data-card="heating"><smart-energy-heating hidden></smart-energy-heating></div>
+      <div data-card="zones" class="extra"><slot name="zones"></slot></div>
       <div data-card="extra" class="extra"><slot name="extra"></slot></div>
 </div>`;
-    const slot = this.shadowRoot.querySelector("slot");
-    slot.addEventListener("slotchange", () => slot.parentElement.classList.toggle("filled", slot.assignedElements().length > 0));
+    for (const slot of this.shadowRoot.querySelectorAll("slot"))
+      slot.addEventListener("slotchange", () => slot.parentElement.classList.toggle("filled", slot.assignedElements().length > 0));
     this.order = storedCardOrder();
     for (const box of this.shadowRoot.querySelectorAll("[data-card]")) this.addGrip(box);
     this.applyOrder();

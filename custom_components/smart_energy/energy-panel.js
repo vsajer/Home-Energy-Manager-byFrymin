@@ -207,6 +207,8 @@ const layout = `
     .entity-suggestions { display:grid; gap:3px; }
     .entity-suggestions button { text-align:start; white-space:normal; overflow-wrap:anywhere; }
     .appliance-rule { padding:10px; margin:8px 0; }
+    .overview-zones { box-sizing:border-box; padding:12px 14px; border:1px solid #6d94b566; border-radius:16px; background:linear-gradient(150deg,#1b2f45,#0e1826 70%); color:#eaf5ff; }
+    .overview-zones h3 { margin:0; font-size:15px; }
     .form-head { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
     .form-head ha-icon { --mdc-icon-size:28px; color:var(--energy-accent); }
     .form-head h3 { margin:0; }
@@ -450,6 +452,7 @@ const layout = `
   <main class="overview-page">
     <p class="message mode-message overview-status" role="status"></p>
     <smart-energy-cockpit>
+      <section class="overview-zones" slot="none"><h3>TH zóny</h3><smart-energy-heating-zones card></smart-energy-heating-zones></section>
       <smart-energy-appliances slot="extra" id="outlets" class="appliances"></smart-energy-appliances>
     </smart-energy-cockpit>
     <dialog class="detail-dialog" data-detail="solar" aria-labelledby="solar-detail-title">
@@ -1307,7 +1310,7 @@ class SmartEnergyPanel extends HTMLElement {
           this.openHeating("program");
           this.openHeating("detail");
         } else if (event.detail === "heating-zones") {
-          this.shadowRoot.querySelector("smart-energy-heating-zones").live();
+          this.shadowRoot.querySelector("#heating-zones smart-energy-heating-zones").live();
           this.openHeating("settings", "#heating-zones ");
         } else {
           if (event.detail === "boiler") this.openHeating("boiler");
@@ -2772,6 +2775,9 @@ class SmartEnergyPanel extends HTMLElement {
     const outlets = states[diagnostics.outlets]?.attributes ?? {};
     const heating = states[diagnostics.heating ?? "sensor.smart_energy_heating"]?.attributes ?? {};
     for (const element of this.shadowRoot.querySelectorAll(["detail", "program", "zones", "settings"].map((part) => "smart-energy-heating-" + part).join())) element.update(this.currentHass, heating);
+    // The card of the zones takes its place on the overview once there is a zone to show.
+    const zones = this.shadowRoot.querySelector(".overview-zones"), place = heating.rooms?.some((room) => room.id !== "*") ? "zones" : "none";
+    if (zones.slot !== place) zones.slot = place;
     this.heatingNow = heating;
     const used = boiler.statistics ?? {};
     this.shadowRoot.querySelector("smart-energy-heating-boiler").update(this.currentHass, heating, { entity:entities.boiler, power:boiler.power_sensor, watts:boiler.boiler_w, words:[

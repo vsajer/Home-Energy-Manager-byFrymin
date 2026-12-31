@@ -696,6 +696,29 @@ class HeatingPart extends HTMLElement {
     return this.saving;
   }
 
+  // When the noisy devices of a zone have to be silent: between two hours, or while a TV is on.
+  quietLines(zone, index) {
+    if (!(zone.dryer && zone.dry) && !(zone.ac && zone.ac_auto)) return [];
+    const hour = (key, label) => {
+      const input = make("input", { type:"time", value:zone[key] ?? "", ariaLabel:`Klid ${label}` });
+      input.addEventListener("change", (event) => {
+        event.stopPropagation();
+        const value = input.value.slice(0, 5);
+        this.save((settings) => {
+          const own = settings.control.zones[index], other = key === "quiet_from" ? "quiet_to" : "quiet_from";
+          // Both ends or none: the missing one gets a usual hour.
+          Object.assign(own, value ? { [key]:value, [other]:own[other] || (other === "quiet_to" ? "06:00" : "22:00") } : { quiet_from:"", quiet_to:"" });
+        });
+      });
+      return make("label", {}, label + " ", input);
+    };
+    return [make("h4", { textContent:"Čas klidu" }),
+      make("div", { className:"plan-device" }, make("b", { textContent:"Ticho" }), hour("quiet_from", "od"), hour("quiet_to", "do"), make("p", { textContent:zone.quiet_from ? "" : "nenastaveno" })),
+      this.entityRow({ label:"Ticho, když běží", id:zone.quiet_with, clear:zone.quiet_with && "Bez entity",
+        fits:(state) => /^(media_player|remote|switch|input_boolean|binary_sensor)\./.test(state.entity_id),
+        choose:(entity) => this.save((settings) => { settings.control.zones[index].quiet_with = entity ?? ""; }) })];
+  }
+
   // When the devices of a zone may run by the price of power; the numbers are edited in place.
   powerTable(zone, index, name) {
     const dries = zone.dryer && zone.dry, cools = zone.ac && zone.ac_auto && zone.ac_cooling;
@@ -1414,8 +1437,12 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       if (zone.dryer && dryer) {
         const buttons = [["on", "ON"], ["", "AUTO"], ["off", "OFF"]].map(([hand, text]) => {
           const button = make("button", { type:"button", className:"action", textContent:text, disabled:!dryer.controlled });
-          button.setAttribute("aria-pressed", String(dryer.hand === hand));
-          button.addEventListener("click", () => this.save(({ control }) => { control.zones[index].dry_hand = hand; }));
+          button.setAttribute("aria-pressed", String((zone.dry_hand || dryer.hand) === hand));
+          button.addEventListener("click", () => {
+            // Pressed at once; what the device does follows in a moment.
+            for (const other of button.parentNode.children) other.setAttribute("aria-pressed", String(other === button));
+            this.save(({ control }) => { control.zones[index].dry_hand = hand; });
+          });
           return button;
         });
         lines.push(make("div", { className:"plan-device" }, make("b", { textContent:dryer.vent ? "Rekuperace" : "Odvlhčovač" }), make("div", { className:"heat-modes", role:"group" }, ...buttons),
@@ -1427,7 +1454,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     return { id:zone.id, name, foot:() => {
       const box = make("span", { className:"plan-devices" });
       box.dataset.planZone = zone.id;
-      return [box, ...this.powerTable(zone, index, name)];
+      return [box, ...this.quietLines(zone, index), ...this.powerTable(zone, index, name)];
     }, live:(element) => {
       const { dryer, ac } = found();
       const key = element.classList.contains("plan-facts") ? facts() : element.classList.contains("plan-state") ? running()
@@ -2561,7 +2588,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
   update(hass, data) {
     this.hass = hass;
     this.data = data;
-    if (this.closest("dialog")?.open) this.live();
+    if (this.hasAttribute("card") || this.closest("dialog")?.open) this.live();
   }
 
   live() {

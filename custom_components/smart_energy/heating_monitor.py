@@ -150,6 +150,10 @@ class HeatingMonitor:
         self.settings = self._stored()
         self._ran = None
         self._tick()
+        # The devices of the zones follow the new settings now.
+        request = getattr(self.controller, "_request", None)
+        if request:
+            request()
 
     @callback
     def _tick(self, _now=None):

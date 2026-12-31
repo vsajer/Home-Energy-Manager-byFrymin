@@ -2,10 +2,12 @@
 
 from homeassistant.util import dt as dt_util
 
-from .drying import absolute, decide, program_target
+from .drying import absolute, decide, program_target, quiet_hours
 from .heating import reading
 
 REST_SECONDS = 600  # a compressor must not be switched on and off in quick turns
+AFTER_SECONDS = 300  # how long the quiet lasts after the TV has gone off
+SILENT = ("off", "standby", "idle", "unavailable", "unknown")
 
 
 class ZoneDryers:
@@ -13,6 +15,20 @@ class ZoneDryers:
         self.hass = hass
         self.controller = controller
         self.published = {}
+        self.loud = {}  # {zone: when its quiet with the TV ends}
+
+    def hush(self, zone):
+        """Why the zone's devices have to be silent now, or None."""
+        now = dt_util.utcnow()
+        state = self.hass.states.get(zone["quiet_with"]) if zone.get("quiet_with") else None
+        if state is not None and state.state not in SILENT:
+            self.loud[zone["id"]] = now.timestamp() + AFTER_SECONDS
+            return f"Klid, běží {state.attributes.get('friendly_name', zone['quiet_with'])}."
+        if now.timestamp() < self.loud.get(zone["id"], 0) and zone.get("quiet_with"):
+            return "Klid ještě pár minut po vypnutí."
+        if quiet_hours(zone, dt_util.as_local(now)):
+            return f"Klid do {zone['quiet_to']}."
+        return None
 
     def zones(self):
         monitor = self.controller.heating
@@ -82,6 +98,9 @@ class ZoneDryers:
                     outdoor=controller.heating.thermostat._outside(dt_util.utcnow().timestamp()),
                     gain=self.gain(zone) if zone["vent"] else None)
                 forced = not wanted and window is not None and controller.heating.thermostat.aired(zone["window"])
+            hush = None if hand else self.hush(zone)
+            if hush:
+                wanted, forced, told["reason"] = False, True, hush
             if full:
                 wanted, forced, told["reason"] = False, True, "Plná nádobka, vylij ji."
             if wanted == on:
@@ -100,4 +119,11 @@ class ZoneDryers:
                     continue
             controller._why[entity] = told["reason"]
             await controller._call(entity, "turn_on" if wanted else "turn_off", entity=entity)
+        # A change is told at once, not at the next look of the heating.
+        def seen(found):
+            return {key: (part["on"], part["hand"], part["reason"]) for key, part in found.items()}
+        changed = seen(published) != seen(self.published)
         self.published = published
+        refresh = getattr(controller.heating, "refresh", None)
+        if changed and refresh:
+            refresh()

@@ -57,6 +57,9 @@ class ZoneClimates:
                 cool=program_target(zone["ac_program"]["rows"], zone["ac_cool"], local),
                 source="solar" if source else "nt" if controller._flag("tariff") is True else "vt",
                 window_open=bool(zone["window"]) and monitor.thermostat.aired(zone["window"]))
+            hush = controller.dryers.hush(zone)
+            if hush:
+                wanted, told["reason"] = None, hush
             mode = wanted[0] if wanted else "off"
             # What somebody else has switched on is left running.
             if not wanted and zone["id"] not in self.mine:
