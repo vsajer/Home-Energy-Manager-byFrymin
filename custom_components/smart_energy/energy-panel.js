@@ -1,10 +1,10 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=6.4.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=6.4.1";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { ART, artStyles, showArt } from "./appliance-art.js?v=6.4.0";
-import { applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.4.0";
-import "./prices.js?v=6.4.0";
-import { entityMatches, heatsTank } from "./heating.js?v=6.4.0";
+import { ART, artStyles, showArt } from "./appliance-art.js?v=6.4.1";
+import { applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=6.4.1";
+import "./prices.js?v=6.4.1";
+import { entityMatches, heatsTank } from "./heating.js?v=6.4.1";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -1431,6 +1431,7 @@ class SmartEnergyPanel extends HTMLElement {
       this.controls.watts.value = event.detail;
       const rule = this.form.querySelector("smart-energy-zone-rule");
       rule.kind = this.applianceEditor.model.kind;
+      rule.retyped = true;
       rule.show();
     });
     this.form.addEventListener("hem-zone-rule", (event) => this.form.toggleAttribute("data-zone", event.detail));

@@ -1,5 +1,10 @@
 # Změny
 
+## 6.4.1
+
+- **Změna typu spotřebiče přenastaví všechno:** Pravidlo 1, nastavení hlavice, ikonu i pravidla. Když nový typ nemá regulátor (třeba mikrovlnka), spotřebič se vyřadí ze své TH zóny a řekne ti to.
+- „Nastavení hlavice“ se ukazuje jen u termostatické hlavice.
+
 ## 6.4.0
 
 - **TH zóny už zařízení nevybírají.** V zóně jen zapneš, jestli se v ní topí, suší a chladí; spotřebič přidáš ve Spotřebičích, vybereš typ a v Pravidle 1 zónu.

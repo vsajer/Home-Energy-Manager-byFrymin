@@ -1,6 +1,6 @@
-import { ART, artStyles, showArt } from "./appliance-art.js?v=6.4.0";
-import { applianceTypes, describeRule, guessType } from "./appliance-editor.js?v=6.4.0";
-import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts, homeFacts } from "./heating.js?v=6.4.0";
+import { ART, artStyles, showArt } from "./appliance-art.js?v=6.4.1";
+import { applianceTypes, describeRule, guessType } from "./appliance-editor.js?v=6.4.1";
+import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts, homeFacts } from "./heating.js?v=6.4.1";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -1450,7 +1450,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=6.4.0" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=6.4.1" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -2118,7 +2118,7 @@ function sparePanel(hass) {
   if (spare) return spare.ready;
   const made = spare = {};
   made.ready = (async () => {
-    await import("./energy-panel.js?v=6.4.0");
+    await import("./energy-panel.js?v=6.4.1");
     const panel = document.createElement("smart-energy-panel");
     panel.route = { path: "/" };
     panel.narrow = window.matchMedia("(max-width: 870px)").matches;

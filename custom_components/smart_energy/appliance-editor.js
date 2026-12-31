@@ -1181,7 +1181,7 @@ export class ApplianceEditor {
   applyType(kind) {
     if (!applianceTypes[kind]) return;
     Object.assign(this.model, typeSettings(kind));
-    this.model.icon ||= applianceTypes[kind].icon;
+    this.model.icon = applianceTypes[kind].icon;
     this.load(this.model);
     this.sentenceEditor.savedMode = "monitor";
     this.sentenceEditor.syncMode();

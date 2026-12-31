@@ -1,8 +1,8 @@
 // The heating: its picture, the detail behind the card, the settings tab and the gas price list.
 // The elements are rendered into the panel's own tree, so the panel's styles apply.
 
-import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.4.0";
-import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.4.0";
+import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.4.1";
+import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.4.1";
 
 const number = (value, digits = 1) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
 const known = Number.isFinite;
@@ -2966,7 +2966,7 @@ class SmartEnergyZoneRule extends HeatingPart {
 
   // entity: the appliance; kind: its type in the list of appliances.
   watch(hass, call, entity, kind) {
-    Object.assign(this, { entity, kind, had:false });
+    Object.assign(this, { entity, kind, had:false, retyped:false, gone:"" });
     this.replaceChildren();
     this.tell(false);
     this.closest("form")?.removeAttribute("data-head");
@@ -3032,22 +3032,31 @@ class SmartEnergyZoneRule extends HeatingPart {
     return rows;
   }
 
-  // A type without a regulator has its own rules; a zone that still moves the appliance is named, to be let go.
+  // A type without a regulator has its own rules. Changing to it takes the appliance out of its zone;
+  // one found in a zone with such a type already is only named, to be let go.
   leftOver(zones) {
     this.closest("form")?.removeAttribute("data-head");
     this.tell(false);
     const held = zones.filter((zone) => zone.heads.includes(this.entity) || zone.ac === this.entity || zone.dryer === this.entity);
+    const named = (zone) => zone.name || zones.indexOf(zone) + 1;
+    const letGo = () => this.save((settings) => {
+      for (const own of settings.control.zones) {
+        own.heads = own.heads.filter((id) => id !== this.entity);
+        if (own.ac === this.entity) Object.assign(own, { ac:"", ac_auto:false });
+        if (own.dryer === this.entity) Object.assign(own, { dryer:"", dry:false, dry_tank:"", dry_hand:"" });
+      }
+    });
+    if (this.retyped && held.length) {
+      this.gone = `Vyřazeno z TH zóny ${held.map(named).join(", ")}.`;
+      this.replaceChildren(make("p", { className:"hint", textContent:this.gone }));
+      letGo();
+      return;
+    }
     this.replaceChildren(...held.map((zone) => {
       const drop = make("button", { type:"button", className:"action remove", textContent:"Odebrat ze zóny" });
-      drop.addEventListener("click", () => this.save((settings) => {
-        for (const own of settings.control.zones) {
-          own.heads = own.heads.filter((id) => id !== this.entity);
-          if (own.ac === this.entity) Object.assign(own, { ac:"", ac_auto:false });
-          if (own.dryer === this.entity) Object.assign(own, { dryer:"", dry:false, dry_tank:"", dry_hand:"" });
-        }
-      }));
-      return make("div", { className:"zone-device" }, make("span", { textContent:`Pořád ho řídí TH zóna ${zone.name || zones.indexOf(zone) + 1}.` }), drop);
-    }));
+      drop.addEventListener("click", letGo);
+      return make("div", { className:"zone-device" }, make("span", { textContent:`Pořád ho řídí TH zóna ${named(zone)}.` }), drop);
+    }), ...this.retyped && this.gone && !held.length ? [make("p", { className:"hint", textContent:this.gone })] : []);
   }
 
   tell(controlled) {
