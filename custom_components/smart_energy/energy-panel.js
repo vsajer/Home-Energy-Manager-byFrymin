@@ -693,6 +693,7 @@ const layout = `
             <label class="form-row"><span>Vyhledat zařízení</span> <input type="search" name="search" placeholder="Název nebo ID entity"></label>
             <label class="form-row"><span>Ovládací entita</span> <select name="entity" required></select></label>
           </div>
+          <div class="form-grid outlet-entity" hidden><label class="form-row"><span>Ovládací entita</span> <select></select></label><p class="hint"></p></div>
           <div class="appliance-quick buttons"></div>
           <p class="hint appliance-readings" hidden></p>
           <smart-energy-zone-rule></smart-energy-zone-rule>
@@ -1433,6 +1434,7 @@ class SmartEnergyPanel extends HTMLElement {
       rule.kind = this.applianceEditor.model.kind;
       rule.retyped = true;
       rule.show();
+      this.fillEntity();
     });
     this.form.addEventListener("hem-zone-rule", (event) => this.form.toggleAttribute("data-zone", event.detail));
     this.applianceEditor.getRuntime = () => this.runtimes.get(this.selectedOutlet?.entity);
@@ -1493,6 +1495,13 @@ class SmartEnergyPanel extends HTMLElement {
       this.saveOutlet(false);
     });
     this.removeOutlet.addEventListener("click", () => this.saveOutlet(true));
+    const swap = this.form.querySelector(".outlet-entity select");
+    // The choice replaces the appliance itself, so the autosave of the form must not see it.
+    swap.addEventListener("input", (event) => event.stopPropagation());
+    swap.addEventListener("change", (event) => {
+      event.stopPropagation();
+      this.replaceEntity(swap.value);
+    });
     // A saved appliance stores every change by itself; only a new one has to be added.
     for (const type of ["input", "change", "click"]) this.form.addEventListener(type, () => this.queueOutletSave());
     root.querySelector(".cancel-outlet").addEventListener("click", () => {
@@ -1725,6 +1734,7 @@ class SmartEnergyPanel extends HTMLElement {
       this.applianceEditor.load(fields.automation);
       // A dehumidifier that a TH zone switches has no rules of its own, only what happens in an overload.
       this.watchZoneRule(entity);
+      this.fillEntity();
       this.outletToggle.select(mode);
       this.updateOutletMode();
       this.lastSuggestion = null;
@@ -2507,6 +2517,70 @@ class SmartEnergyPanel extends HTMLElement {
     if (previous && !list.some(([id]) => id === previous)) list.unshift([previous, this.outletLabel(previous)]);
     select.replaceChildren(...[["", "Pouze orientační příkon"], ...list].map(([id, name]) => entityOption(id, name)));
     select.value = previous ?? "";
+  }
+
+  // Which entity a saved appliance switches; another one can be put in its place.
+  fillEntity() {
+    const row = this.form.querySelector(".outlet-entity"), current = this.selectedOutlet?.entity;
+    row.hidden = !current || this.applianceEditor.isLinkedBoiler();
+    if (row.hidden) return;
+    // The type says which entities fit, so it comes first.
+    this.form.querySelector(".appliance-type")?.after(row);
+    const kind = this.applianceEditor.model?.kind;
+    const taken = new Set([...this.settings.excluded, ...this.settings.outlets.map((item) => item.entity)]);
+    // A radiator head and an air conditioner are thermostats; anything else is switched.
+    const fits = ["valve", "ac"].includes(kind) ? /^climate\./ : kind ? /^(switch|humidifier|fan|light)\./ : /^(switch|climate|humidifier|fan|light)\./;
+    const found = Object.keys(this.currentHass.states).filter((id) => fits.test(id) && !taken.has(id))
+      .map((id) => [id, this.outletLabel(id)]).sort((left, right) => left[1].localeCompare(right[1], "cs"));
+    row.querySelector("select").replaceChildren(...[[current, this.outletLabel(current)], ...found]
+      .map(([id, label]) => entityOption(id, label)));
+    row.querySelector("select").value = current;
+    row.querySelector(".hint").textContent = kind === "valve" ? "Termostat (climate) hlavice, kterou HEM nastavuje." : "Tuhle entitu HEM spíná.";
+  }
+
+  async replaceEntity(entity) {
+    const old = this.selectedOutlet?.entity;
+    if (!old || entity === old) return;
+    this.flushOutletSave();
+    await this.outletSaving;
+    if (this.settingsBusy) return;
+    this.settingsBusy = true;
+    try {
+      const current = (await this.callSettings("smart_energy/outlets")).outlets.find((item) => item.entity === old);
+      const { entity: _old, ...settings } = current;
+      // A meter that sits on the old device does not measure the new one.
+      const registry = this.currentHass.entities ?? {};
+      if (registry[old]?.device_id && registry[settings.power_sensor]?.device_id === registry[old].device_id) delete settings.power_sensor;
+      await this.callSettings("smart_energy/outlets/save", { entity: old, expected: current, settings: null });
+      try {
+        await this.callSettings("smart_energy/outlets/save", { entity, expected: null, settings });
+      } catch (err) {
+        const { entity: _back, ...before } = current;
+        await this.callSettings("smart_energy/outlets/save", { entity: old, expected: null, settings: before });
+        throw err;
+      }
+      // The TH zone that held the old one holds the new one, if it can.
+      const { settings: heating } = await this.callSettings("smart_energy/heating");
+      const next = structuredClone(heating), domain = entity.split(".")[0];
+      for (const zone of next.control.zones) {
+        const fits = zone.output === "valve" ? domain === "climate" : ["switch", "input_boolean"].includes(domain);
+        zone.heads = zone.heads.flatMap((id) => id !== old ? [id] : fits ? [entity] : []);
+        if (zone.ac === old) Object.assign(zone, domain === "climate" ? { ac: entity } : { ac: "", ac_auto: false });
+        if (zone.dryer === old) Object.assign(zone, ["switch", "input_boolean", "humidifier", "fan"].includes(domain) ? { dryer: entity, dry_tank: "" } : { dryer: "", dry: false, dry_tank: "" });
+      }
+      if (JSON.stringify(next) !== JSON.stringify(heating)) await this.callSettings("smart_energy/heating/save", { expected: heating, settings: next });
+      this.settingsBusy = false;
+      this.closeOutlet();
+      // The list learns of the new appliance in a moment.
+      for (let tries = 0; tries < 20 && !this.applianceList.querySelector(`[data-outlet="${CSS.escape(entity)}"]`); tries++)
+        await new Promise((done) => setTimeout(done, 250));
+      await this.openOutlet(entity);
+    } catch (err) {
+      this.report(this.formMessage, err.message || "Entitu se nepodařilo vyměnit.", true);
+      this.form.querySelector(".outlet-entity select").value = old;
+    } finally {
+      this.settingsBusy = false;
+    }
   }
 
   fillPicker() {
