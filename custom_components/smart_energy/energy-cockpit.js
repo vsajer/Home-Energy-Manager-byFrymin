@@ -2253,10 +2253,11 @@ class SmartEnergyCard extends HTMLElement {
     this.view.toggleAttribute("hide-stats", config.stats === false);
     this.view.toggleAttribute("hide-tiles", config.tiles === false);
     this.view.toggleAttribute("hide-header", config.header === false);
-    this.view.style.setProperty("--tile-min", Math.max(300, Number(config.tile_width) || 300) + "px");
     this.view.filter = { entities: config.entities ?? [], hide: config.hide ?? [], activeOnly: config.active_only === true, sort: config.sort };
     const columns = Math.round(Number(config.columns) || 0);
-    // A row needs its width, so the chosen number of columns is the most there will be.
+    // The chosen number of columns is kept while a row still has room for its name and watts;
+    // without one the smallest width of a row decides.
+    this.view.style.setProperty("--tile-min", (columns > 0 ? 180 : Math.max(300, Number(config.tile_width) || 300)) + "px");
     if (columns > 0) this.view.style.setProperty("--columns", columns);
     else this.view.style.removeProperty("--columns");
     this.update();
