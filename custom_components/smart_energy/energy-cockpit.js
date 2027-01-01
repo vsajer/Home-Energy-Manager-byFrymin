@@ -415,12 +415,29 @@ function fillStack(element, soc) {
 }
 
 class SmartEnergySolar extends HTMLElement {
+  // The clock above the diagram wakes only when the minute turns.
+  connectedCallback() {
+    const tick = () => {
+      const clock = this.shadowRoot?.querySelector(".clock"), now = new Date();
+      if (clock) clock.textContent = now.toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" });
+      this.clockTimer = setTimeout(tick, clock ? 60050 - now.getTime() % 60000 : 500);
+    };
+    clearTimeout(this.clockTimer);
+    tick();
+  }
+
+  disconnectedCallback() {
+    clearTimeout(this.clockTimer);
+  }
+
   constructor() {
     super();
     const root = this.attachShadow({ mode:"open" });
     root.innerHTML = deviceStyles + `<style>
       ${cardSurface}
       .stage { position:relative; height:clamp(290px,72cqi,320px); }
+      .clock { position:absolute; top:6px; left:50%; transform:translateX(-50%); font-size:clamp(30px,10cqi,42px); font-weight:700; line-height:1;
+        font-variant-numeric:tabular-nums; color:#fff; text-shadow:0 2px 4px #000, 0 0 8px #000a; white-space:nowrap; pointer-events:none; }
       .loads { position:relative; height:136px; margin:-18px 0 0; }
       ${newsStyles}
       .loads .node { top:88px; height:106px; align-content:start; }
@@ -626,6 +643,7 @@ class SmartEnergySolar extends HTMLElement {
       </style>${skyStyles}<section class="card" aria-label="Solár, měnič a ATS">
       <div class="diagram" data-detail="solar" tabindex="0" role="group" aria-label="Toky energie v domě, otevřít detail">
         <div class="stage">
+        <time class="clock" aria-label="Aktuální čas"></time>
         <svg class="circuit" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           ${wire("pv","M19 28 V42 Q19 50 27 50 H36")}
           ${wire("grid","M72 19 H56 Q50 19 50 25 V37")}
