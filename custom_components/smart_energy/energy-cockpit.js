@@ -2693,6 +2693,12 @@ function appliancePhase(entry) {
 }
 
 // Since the given moment: how often the appliance started, when last, how long it ran and its highest power.
+// Without a meter the graph is drawn from when the device ran and the draw HEM's estimate gives it.
+export function estimateStates(states, watts) {
+  return states.map(({ state, last_changed }) => ({ last_changed,
+    state:["unavailable", "unknown"].includes(state) ? "" : state === "off" ? "0" : String(watts) }));
+}
+
 export function powerRuns(points, from, to, threshold = 5) {
   let on = false, starts = 0, last = null, peak = null, peakAt = null, ran = 0;
   for (const [index, [time, watts]] of points.entries()) {
@@ -3326,31 +3332,35 @@ class SmartEnergyAppliances extends HTMLElement {
     this.canvas.hidden = true;
     const unit = meter?.attributes?.unit_of_measurement;
     const supported = ["W", "kW", "MW"].includes(unit);
-    this.note.textContent = entry.sensor && supported ? "Načítám historii…" : "Graf nemá přiřazený senzor příkonu.";
+    const estimate = !entry.sensor && entry.device?.estimated ? entry.device.automation.estimate_w : 0;
+    const source = supported ? entry.sensor : estimate ? entry.id : null;
+    this.note.textContent = source ? "Načítám historii…" : "Graf nemá přiřazený senzor příkonu.";
     this.dialog.showModal();
     this.loadWeek(entry, supported, token);
-    if (!entry.sensor || !supported) return;
+    if (!source) return;
 
     try {
       const end = Date.now();
       const start = end - 24 * 60 * 60 * 1000;
       const query = new URLSearchParams({
-        filter_entity_id: entry.sensor, end_time: new Date(end).toISOString(),
+        filter_entity_id: source, end_time: new Date(end).toISOString(),
         minimal_response: "", no_attributes: "", significant_changes_only: "0",
       });
       const response = await this.hass.callApi("GET", "history/period/" + new Date(start).toISOString() + "?" + query);
       if (token !== this.request || !this.dialog.open) return;
-      const points = historyWatts(response?.[0] ?? [], unit);
+      const history = response?.[0] ?? [];
+      const points = historyWatts(estimate ? estimateStates(history, estimate) : history, estimate ? "W" : unit);
       if (!points.some(([, watts]) => watts != null)) {
         this.note.textContent = "Za posledních 24 hodin nejsou v historii platná měření příkonu.";
         return;
       }
       const midnight = new Date(end).setHours(0, 0, 0, 0);
-      this.day.runs = powerRuns(points, midnight, end);
+      // A small device may draw less than the threshold that tells running from standby on a meter.
+      this.day.runs = powerRuns(points, midnight, end, estimate ? 0 : undefined);
       this.drawDay(this.entries.get(this.openId) ?? entry);
       drawPower(this.canvas, points, start, end);
       this.canvas.hidden = false;
-      this.note.textContent = "";
+      this.note.textContent = estimate ? `Virtuální odhad: ${estimate} W, když běží.` : "";
     } catch {
       if (token === this.request && this.dialog.open) this.note.textContent = "Historii příkonu se nepodařilo načíst.";
     }
