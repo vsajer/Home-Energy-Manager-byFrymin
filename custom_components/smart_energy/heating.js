@@ -56,18 +56,32 @@ const blade = (turn) => {
   };
   return `M${at(0, 0)}C${at(-3.6, -3)} ${at(-2.6, -7.4)} ${at(.8, -7.2)}C${at(4, -6.6)} ${at(3, -2.6)} ${at(0, 0)}z`;
 };
-const TH_ICONS = {
-  // Four ribs on two rails and the thermostatic head at the side.
-  radiator:[1.5, 5.7, 9.9, 14.1].map((x) => block(x, 5, 3.2, 14.5, 1.6)).join("") + block(2, 8, 17.5, 1.8, .6)
-    + block(2, 14.8, 17.5, 1.8, .6) + block(2.3, 18.5, 1.6, 3, .6) + block(14.9, 18.5, 1.6, 3, .6) + block(18.2, 5.6, 5, 6.6, 2.2),
-  // A cabinet on feet with the drop it takes out of the air.
-  dryer:block(4, 2, 16, 18.5, 3.2) + hole(6, 4, 12, 14.5, 1.6) + drop(12, 6.2, 3.4) + block(6, 20, 2.4, 2.4, .8) + block(15.6, 20, 2.4, 2.4, .8),
-  fan:disc(12, 12, 10.6) + disc(12, 12, 8.9, 0) + blade(0) + blade(120) + blade(240) + disc(12, 12, 2),
+// Each picture in parts: [what moves, outline, drawn as a line]. A part moves only while its device runs.
+const TH_PARTS = {
+  // Four ribs on two rails with the thermostatic head; warmth rises from them.
+  radiator:[["wave", "M5.3 6c-1.5-1.5 1.5-2.5 0-4.6", true], ["wave", "M10 6c-1.5-1.5 1.5-2.5 0-4.6", true], ["wave", "M14.7 6c-1.5-1.5 1.5-2.5 0-4.6", true],
+    ["", [1.5, 5.7, 9.9, 14.1].map((x) => block(x, 8, 3.2, 12, 1.6)).join("") + block(2, 10.4, 17.5, 1.7, .6) + block(2, 16, 17.5, 1.7, .6)
+      + block(2.3, 19.2, 1.6, 3, .6) + block(14.9, 19.2, 1.6, 3, .6) + block(18.2, 8.4, 5, 6, 2.2)]],
+  // A cabinet on feet; the drop it takes out of the air falls.
+  dryer:[["", block(4, 2, 16, 18.5, 3.2) + hole(6, 4, 12, 14.5, 1.6) + block(6, 20, 2.4, 2.4, .8) + block(15.6, 20, 2.4, 2.4, .8)], ["drip", drop(12, 6.2, 3.4)]],
+  fan:[["", disc(12, 12, 10.6) + disc(12, 12, 8.9, 0)], ["rotor", blade(0) + blade(120) + blade(240) + disc(12, 12, 2)]],
   // A unit on the wall and the air it blows down.
-  ac:block(1.5, 3.5, 21, 9, 2.6) + hole(4, 8.8, 16, 1.6, .7) + block(5.6, 14.5, 2, 5, 1) + block(11, 14.5, 2, 7.5, 1) + block(16.4, 14.5, 2, 5, 1),
-  // The full tank of a dehumidifier.
-  tank:"M3.5 5H20.5L18.3 21.5H5.7Z" + "M6 7.4L6.5 11.2H17.5L18 7.4Z",
-  boiler:block(5.5, 1.5, 13, 17.5, 5) + hole(8.5, 7, 7, 2.2, 1) + block(7.8, 19, 2, 3.5, .8) + block(14.2, 19, 2, 3.5, .8),
+  ac:[["", block(1.5, 3.5, 21, 9, 2.6) + hole(4, 8.8, 16, 1.6, .7)], ["air", block(5.6, 14.5, 2, 5, 1)], ["air", block(11, 14.5, 2, 7.5, 1)], ["air", block(16.4, 14.5, 2, 5, 1)]],
+  // The full tank of a dehumidifier, its water moving.
+  tank:[["", "M3.5 5H20.5L18.3 21.5H5.7ZM5.6 7L7 19.5H17L18.4 7Z"], ["water", "M7 12.5q2.5-1.8 5 0t5 0L16.5 19H7.5Z"]],
+  // A gas boiler on the wall: the flame in its window and the pipes under it.
+  boiler:[["", block(4, 1, 16, 17.5, 3) + hole(6.5, 3.4, 11, 10, 2) + disc(8.4, 16, 1.1, 0) + disc(15.6, 16, 1.1, 0)
+    + "M7.2 18.5h2v4.5h-2zM14.8 18.5h2v4.5h-2z"], ["flame", "M12 4.4c.6 2.2 3.2 3.2 3.2 5.6a3.2 3.2 0 0 1-6.4 0c0-1.4.8-2.2 1.4-2.8.1.9.5 1.4 1.1 1.6-.4-1.6-.2-3.1.7-4.4z"]],
+};
+const TH_ICONS = Object.fromEntries(Object.entries(TH_PARTS).map(([name, parts]) => [name, parts.filter(([, , line]) => !line).map(([, path]) => path).join("")]));
+// The drawing itself, for the places where it may move; run sets it going.
+const thIcon = (name, run) => {
+  const holder = document.createElement("template");
+  holder.innerHTML = `<svg class="th-icon" viewBox="0 0 24 24" aria-hidden="true">${TH_PARTS[name].map(([kind, path, line]) =>
+    `<path class="${kind}${line ? " line" : ""}" d="${path}"/>`).join("")}</svg>`;
+  const icon = holder.content.firstChild;
+  icon.toggleAttribute("data-run", Boolean(run));
+  return icon;
 };
 window.customIcons = { ...window.customIcons, hemth:{ getIcon:async (name) => ({ path:TH_ICONS[name], viewBox:"0 0 24 24" }) } };
 const MODE_NAMES = { off:"OFF", home:"DOMA", away:"PRYČ", hand:"RUČNĚ" };
@@ -2589,16 +2603,28 @@ class SmartEnergyHeatingZones extends HeatingPart {
         .zone-tile em[data-level=mid] { color:#ffc45e; } .zone-tile em[data-level=bad] { color:#fff; background:#d9331a; border-radius:6px; padding:0 5px; }
         .zone-advice { justify-content:center !important; border-radius:7px; font-size:12.5px; font-weight:700; border:1px solid #ffffff33; color:#c5d4e2; }
         .zone-advice[data-kind=vent] { background:#1597ff; border-color:#1597ff; color:#fff; } .zone-advice[data-kind=airing] { background:#06294a; color:#fff; } .zone-advice[data-kind=close] { background:#0f7a45; border-color:#0f7a45; color:#fff; }
-        .zone-head { display:flex; align-items:center; gap:2px; font-style:normal; font-size:12px; font-weight:700; color:#8fa3b6; } .zone-head ha-icon { --mdc-icon-size:19px; }
+        .zone-head { display:flex; align-items:center; gap:2px; font-style:normal; font-size:12px; font-weight:700; color:#8fa3b6; } .zone-head .th-icon { width:19px; height:19px; }
+        .th-icon { fill:currentColor; overflow:visible; } .th-icon .line { fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; }
+        .th-icon .wave { opacity:.3; } .th-icon .rotor { transform-origin:12px 12px; } .th-icon .flame { transform-origin:12px 13px; }
+        .th-icon[data-run] .wave { animation:th-rise 1.5s ease-in-out infinite; } .th-icon[data-run] .wave:nth-child(2) { animation-delay:-1s; } .th-icon[data-run] .wave:nth-child(3) { animation-delay:-.5s; }
+        .th-icon[data-run] .rotor { animation:th-spin 1.2s linear infinite; } .th-icon[data-run] .drip { animation:th-drip 1.6s ease-in infinite; }
+        .th-icon[data-run] .air { animation:th-blow 1.2s linear infinite; } .th-icon[data-run] .air:nth-child(3) { animation-delay:-.8s; } .th-icon[data-run] .air:nth-child(4) { animation-delay:-.4s; }
+        .th-icon[data-run] .flame { animation:th-flicker .7s ease-in-out infinite alternate; } .th-icon[data-run] .water { animation:th-slosh 1.4s ease-in-out infinite alternate; }
+        @keyframes th-rise { 0% { opacity:0; transform:translateY(1.5px); } 50% { opacity:1; } 100% { opacity:0; transform:translateY(-1.5px); } }
+        @keyframes th-spin { to { transform:rotate(360deg); } }
+        @keyframes th-drip { 0% { opacity:0; transform:translateY(-2px); } 25% { opacity:1; } 100% { opacity:0; transform:translateY(3px); } }
+        @keyframes th-blow { 0% { opacity:0; transform:translateY(-2px); } 40% { opacity:1; } 100% { opacity:0; transform:translateY(2px); } }
+        @keyframes th-flicker { from { transform:scale(.92, .86); } to { transform:scale(1.03, 1.06); } }
+        @keyframes th-slosh { from { transform:translateY(-1px); } to { transform:translateY(1px); } }
         .zone-head[data-state=on] { color:#ff9d45; } .zone-head[data-state=mute] { color:#ff6a52; }
-        .zone-dryer { display:grid; place-items:center; width:22px; height:22px; color:#8fa3b6; } .zone-dryer ha-icon { --mdc-icon-size:21px; }
-        .zone-dryer[data-state=on] { color:#ffdd33; } .zone-dryer[data-state=on] ha-icon { animation:zone-spin 1.6s linear infinite; }
-        .zone-dryer[data-state=full] { color:#fff; background:#e0311a; border-radius:50%; animation:zone-blink 1s ease-in-out infinite; } .zone-dryer[data-state=full] ha-icon { --mdc-icon-size:15px; }
-        @keyframes zone-spin { to { rotate:360deg; } } @keyframes zone-blink { 50% { scale:1.18; } }
+        .zone-dryer { display:grid; place-items:center; width:22px; height:22px; color:#8fa3b6; } .zone-dryer .th-icon { width:21px; height:21px; }
+        .zone-dryer[data-state=on] { color:#ffdd33; }
+        .zone-dryer[data-state=full] { color:#fff; background:#e0311a; border-radius:50%; animation:zone-blink 1s ease-in-out infinite; } .zone-dryer[data-state=full] .th-icon { width:15px; height:15px; }
+        @keyframes zone-blink { 50% { scale:1.18; } }
         .zone-detail:empty { display:none; } .zone-detail { margin-top:10px; padding:12px; border:1px solid #6d94b566; border-radius:16px; background:linear-gradient(150deg,#1b2f45,#0e1826 70%); }
         .zone-detail h4 { margin:12px 0 6px; font-size:12px; text-transform:uppercase; color:#8fa3b6; }
         .zone-values { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; text-align:center; } .zone-values > * { padding:8px; border:1px solid transparent; border-radius:12px; background:#ffffff0d; color:inherit; font:inherit; } .zone-values button, .zone-icons button { cursor:pointer; } .zone-values [aria-pressed=true], .zone-icons [aria-pressed=true] { border-color:#8fd2ff; background:#1597ff55; }
-        .zone-icons { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; } .zone-icons button { display:grid; justify-items:center; align-content:start; gap:2px; flex:1 1 84px; max-width:160px; min-width:0; padding:8px 6px; color:inherit; font:inherit; border:1px solid #ffffff22; border-radius:13px; background:#ffffff0d; } .zone-icons ha-icon { --mdc-icon-size:30px; } .zone-icons b, .zone-icons small { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; } .zone-icons small { color:#b8cbdc; } .zone-values strong { display:block; font-size:24px; } .zone-values small { font-size:11.5px; color:#a9bccd; }
+        .zone-icons { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; } .zone-icons button { display:grid; justify-items:center; align-content:start; gap:2px; flex:1 1 84px; max-width:160px; min-width:0; padding:8px 6px; color:inherit; font:inherit; border:1px solid #ffffff22; border-radius:13px; background:#ffffff0d; } .zone-icons ha-icon { --mdc-icon-size:30px; } .zone-icons .th-icon { width:30px; height:30px; } .zone-icons b, .zone-icons small { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; } .zone-icons small { color:#b8cbdc; } .zone-values strong { display:block; font-size:24px; } .zone-values small { font-size:11.5px; color:#a9bccd; }
         .zone-banner { margin-top:10px; padding:10px 12px; border-radius:12px; background:#ffffff0d; } .zone-banner b { display:block; font-size:18px; } .zone-banner small { color:#d6e6f5; } .zone-banner[data-kind=vent] { background:linear-gradient(160deg,#1597ff,#0758ad); } .zone-banner[data-kind=close] { background:#0f7a45; }
         .zone-detail p { margin:8px 0 0; font-size:13px; color:#d6e6f5; } .zone-device-told { display:grid; gap:2px; margin-top:8px; padding:9px 11px; border-radius:12px; background:#ffffff0d; font-size:13px; overflow-wrap:anywhere; } .zone-device-told small { font-size:12px; color:#b8cbdc; } .zone-charts smart-energy-history { margin-top:10px; }
         .zone-bar { display:flex; align-items:center; gap:8px; margin-top:6px; } .zone-bar > em { width:62px; font-style:normal; font-size:12px; color:#a9bccd; } .zone-bar > div { flex:1; display:flex; height:28px; overflow:hidden; border-radius:8px; }
@@ -2712,16 +2738,15 @@ class SmartEnergyHeatingZones extends HeatingPart {
       // What the radiator heads of the zone do; a valve also tells the setpoint it has been given.
       const { setpoints } = heating, silent = setpoints && !setpoints.length;
       const warms = heating.runs && heating.on && !heating.window && (setpoints ? heating.text === "Přitápí." : Boolean(heating.active));
-      const state = silent ? "mute" : warms ? "on" : "off", icon = make("ha-icon");
-      icon.setAttribute("icon", "hemth:radiator");
+      const state = silent ? "mute" : warms ? "on" : "off", icon = thIcon("radiator", warms);
       const told = setpoints?.length ? [...new Set(setpoints)].map((value) => number(value)).join("/") + "°" : "";
       const mark = make("i", { className:"zone-head", title:silent ? "Hlavice neodpovídá" : `Hlavice: ${heating.text}${told ? ` Nastaveno ${told}.` : ""}` }, icon, told);
       mark.dataset.state = state;
       head.append(mark);
     }
     if (dryer && marked) {
-      const drying = drawing(dryer), state = dryer.full ? "full" : drying ? "on" : "off", icon = make("ha-icon");
-      icon.setAttribute("icon", dryer.full ? "hemth:tank" : dryer.vent ? "hemth:fan" : "hemth:dryer");
+      const drying = drawing(dryer), state = dryer.full ? "full" : drying ? "on" : "off";
+      const icon = thIcon(dryer.full ? "tank" : dryer.vent ? "fan" : "dryer", dryer.full || drying);
       const mark = make("i", { className:"zone-dryer", title:dryer.full ? "Plná nádobka" : dryer.vent ? (dryer.fan ? "Ventilátor " : "Rekuperace ") + (drying ? "větrá" : "stojí") : drying ? "Odvlhčovač suší" : "Odvlhčovač stojí" }, icon);
       mark.dataset.state = state;
       head.append(mark);
@@ -2783,8 +2808,9 @@ class SmartEnergyHeatingZones extends HeatingPart {
     }
     if (devices.length) {
       const icons = devices.map((device) => {
-        const icon = make("ha-icon");
-        icon.setAttribute("icon", device.icon);
+        const [set, picture] = device.icon.split(":");
+        const icon = set === "hemth" ? thIcon(picture, device.run) : make("ha-icon");
+        if (set !== "hemth") icon.setAttribute("icon", device.icon);
         const button = make("button", { type:"button", title:device.name }, icon, make("b", { textContent:device.kind }), make("small", { textContent:device.short }));
         button.setAttribute("aria-pressed", String(this.shown === device.key));
         button.addEventListener("click", () => this.choose(device.key));
@@ -2835,7 +2861,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
       const order = !heating ? "nic, TH zóna hlavice neřídí"
         : heating.output !== "valve" ? heating.active ? "zapnout" : "vypnout"
         : !known(value) ? heating.runs ? "zatím nic" : "teď nic, kotel netopí" : heating.runs ? `nastavit ${number(value)} °C` : `teď nic, naposledy ${number(value)} °C`;
-      rows.push({ key:"head:" + head, icon:"hemth:radiator", kind:heads.length > 1 ? named(head) : valve ? "Hlavice" : "Topidlo",
+      rows.push({ key:"head:" + head, icon:"hemth:radiator", run:!lost(state) && Boolean(heating?.runs && heating.active), kind:heads.length > 1 ? named(head) : valve ? "Hlavice" : "Topidlo",
         short:lost(state) ? "neodpovídá" : valve && known(state.attributes.temperature) ? `${number(state.attributes.temperature)} °C` : power(state),
         name:named(head), order, told:lost(state) ? "neodpovídá" : valve ? climate(state) : power(state),
         graph:{ entity:head, title:`${named(head)} · ${valve ? "nastavená teplota" : "zapnutí"}`, ...valve ? { read:set } : {} } });
@@ -2843,7 +2869,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
     if (dryer && settings.dryer) {
       const state = states[settings.dryer];
       const order = !dryer.controlled ? "nic, HEM jen ukazuje" : dryer.wanted === undefined ? "teď nic" : dryer.wanted ? "zapnout" : "vypnout";
-      rows.push({ key:"dryer", icon:dryer.full ? "hemth:tank" : dryer.vent ? "hemth:fan" : "hemth:dryer",
+      rows.push({ key:"dryer", run:dryer.full || drawing(dryer), icon:dryer.full ? "hemth:tank" : dryer.vent ? "hemth:fan" : "hemth:dryer",
         kind:dryer.fan ? "Ventilátor" : dryer.vent ? "Rekuperace" : "Odvlhčovač",
         short:lost(state) ? "neodpovídá" : dryer.full ? "plná nádobka" : drawing(dryer) ? "běží" : power(state),
         name:dryer.name, order, told:lost(state) ? "neodpovídá" : [power(state), known(state.attributes.humidity) ? `cílová vlhkost ${number(state.attributes.humidity, 0)} %` : "",
@@ -2853,7 +2879,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
     if (ac && settings.ac) {
       const state = states[settings.ac], sent = ac.sent;
       const order = !ac.controlled ? "nic, HEM jen ukazuje" : !sent ? "teď nic" : sent.mode === "off" ? "vypnout" : [modes[sent.mode] ?? sent.mode, degrees("na", sent.temperature)].filter(Boolean).join(" ");
-      rows.push({ key:"ac", icon:"hemth:ac", kind:"Klima", short:lost(state) ? "neodpovídá" : modes[state.state] ?? state.state,
+      rows.push({ key:"ac", icon:"hemth:ac", run:["cool", "dry", "heat", "fan_only"].includes(state?.state), kind:"Klima", short:lost(state) ? "neodpovídá" : modes[state.state] ?? state.state,
         name:named(settings.ac), order, told:lost(state) ? "neodpovídá" : climate(state), note:ac.reason,
         graph:{ entity:settings.ac, title:`${named(settings.ac)} · nastavená teplota`, read:set } });
     }
@@ -2862,7 +2888,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
       // Nothing is asked of a boiler that stands, whether that is told as nothing or as zero.
       const water = boiler.setpoint > 0 ? `${number(boiler.setpoint)} °C` : "netopí";
       const entities = this.state?.entities ?? {};
-      rows.push({ key:"boiler", icon:"hemth:boiler", kind:"Kotel", short:water,
+      rows.push({ key:"boiler", icon:"hemth:boiler", run:boiler.setpoint > 0, kind:"Kotel", short:water,
         name:"Kotel", order:boiler.setpoint > 0 ? `teplota vody ${water}` : "netopit", told:boiler.text ?? "", label:"Stav",
         graph:{ entity:entities.target || entities.supply, title:"Kotel · teplota vody" } });
     }
