@@ -396,26 +396,25 @@ class SmartEnergySolar extends HTMLElement {
       .node.battery { left:calc(var(--x) - 14px); transform:translateY(-50%); width:auto; padding:0; grid-template-columns:auto auto;
         column-gap:7px; justify-items:start; align-content:center; text-align:left; white-space:nowrap; }
       .node.battery .cell { grid-row:1 / span 4; align-self:center; }
-      .cell { position:relative; width:38px; height:68px; box-sizing:border-box; margin:6px 0 0; border-radius:4px; --battery-color:#6fdc2c;
-        --metal:linear-gradient(90deg,#8b9297,#f7f9fa 28%,#a4abb0 55%,#eef1f2 78%,#7d858a);
-        background:linear-gradient(90deg,#0b0d0e,#17191a 16%,#5a5d5f 27%,#3b3e40 42%,#2b2d2f 70%,#141617); box-shadow:0 4px 7px #02070dcc; }
-      .cell::before, .cell::after { content:""; position:absolute; z-index:2; left:-1px; right:-1px; height:4px; background:var(--metal); }
-      .cell::before { top:0; border-radius:4px 4px 1px 1px; }
-      .cell::after { bottom:0; border-radius:1px 1px 4px 4px; }
-      .cell .tip { position:absolute; bottom:100%; left:50%; translate:-50% 0; width:14px; height:5px; border-radius:3px 3px 0 0; background:var(--metal); }
+      /* Both batteries are a dark casing with a stack of slices: lit ones are the charge, silver ones the room left. */
+      .cell { position:relative; width:40px; height:68px; box-sizing:border-box; margin:6px 0 0; border-radius:10px / 7px; --battery-color:#8fd12a;
+        background:linear-gradient(90deg,#05070a,#2b3236 30%,#15191c 70%,#05070a); box-shadow:0 0 0 1px #4a565d,0 4px 7px #02070dcc; }
+      .cell .tip { position:absolute; z-index:1; top:3px; left:4px; right:4px; height:7px; border-radius:50%; background:linear-gradient(#59646a,#1b2124); }
       .cell[data-level="low"] { --battery-color:#ff5a52; }
       .cell[data-level="medium"] { --battery-color:#ffb52e; }
-      .cell .charge { position:absolute; inset:4px 0; overflow:hidden; }
-      .cell .charge > i { position:absolute; inset:auto 0 0; height:var(--soc,0%); transition:height .6s ease;
-        background:linear-gradient(90deg,#fff3 0,#ffffffb8 24%,#fff6 46%,transparent 50%,#0002 92%),var(--battery-color); }
-      .cell .charge > i::before { content:""; position:absolute; inset:auto 0 100%; height:14px;
-        background:linear-gradient(to top,var(--battery-color),transparent); opacity:.55; }
+      .cell .charge { position:absolute; inset:auto 4px 5px; height:55px; overflow:hidden; border-radius:3px / 5px; }
+      .cell .charge::before, .cell .charge > i { content:""; position:absolute; inset:auto 0 0; }
+      .cell .charge::before { height:100%; opacity:.75; background:repeating-linear-gradient(to top,#b9c2c7 0 4px,#0000 4px 5.5px); }
+      .cell .charge > i { height:var(--soc,0%); transition:height .6s ease;
+        background:repeating-linear-gradient(to top,var(--battery-color) 0 4px,#101518 4px 5.5px); }
+      .cell .charge::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,#0006,#fff6 28%,#0000 55%,#0007); }
       .cell[data-empty] .charge > i { display:none; }
-      .cell svg { position:absolute; z-index:1; inset:0; width:100%; height:100%; overflow:visible; }
+      .cell svg { position:absolute; z-index:2; inset:0; width:100%; height:100%; overflow:visible; }
       .cell svg path { fill:color-mix(in srgb,var(--battery-color) var(--bolt,20%),#fff); stroke:#0b0d0e99; stroke-width:.8; filter:drop-shadow(0 0 4px var(--battery-color)); }
       /* Above a low charge the bolt has a dark ground, so it can keep the colour. */
       .cell[data-low-charge] { --bolt:85%; }
-      .cell:not([data-flow]) svg path { fill:#d5dbde; filter:none; opacity:.4; }
+      /* The slices speak for themselves; the bolt comes only with a flow. */
+      .cell:not([data-flow]) svg { display:none; }
       .cell[data-flow="charge"] svg path { animation:cell-charge 1.6s ease-in-out infinite; }
       @keyframes cell-charge { 50% { opacity:.45; } }
       @media (prefers-reduced-motion: reduce) { .cell svg path { animation:none !important; } .cell .charge > i { transition:none; } }
@@ -1417,17 +1416,17 @@ class SmartEnergyVehicle extends HTMLElement {
       .soc { display:grid; gap:8px; font-size:12px; color:#c1d9e8; padding:0 5px 10px; }
       .soc-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
       .soc strong { color:#f0ffe7; }
-      .battery-track { position:relative; height:24px; margin-right:6px; padding:3px 4px; border:1px solid #87a7ae;
-        border-radius:7px 5px 5px 7px; background:linear-gradient(#263b48,#0a1926 35%,#102631);
-        box-shadow:inset 0 1px 2px #cce5e544,0 2px 4px #07111b99; --battery-color:#8de474; }
+      .battery-track { position:relative; height:28px; margin-right:6px; padding:4px 5px; border:1px solid #4a565d;
+        border-radius:9px / 13px; background:linear-gradient(#05070a,#2b3236 30%,#15191c 70%,#05070a);
+        box-shadow:0 2px 4px #07111b99; --battery-color:#8fd12a; }
       .battery-track[data-level="low"] { --battery-color:#ff726f; }
       .battery-track[data-level="medium"] { --battery-color:#ffc45e; }
       .battery-track::after { content:""; position:absolute; left:100%; top:50%; translate:0 -50%;
         width:6px; height:12px; background:linear-gradient(#b8cbd0,#5c7c8a); border-radius:0 3px 3px 0; }
-      .battery-segments { display:grid; position:relative; grid-template-columns:repeat(10,minmax(0,1fr)); gap:3px; height:100%; }
-      .battery-segment { overflow:hidden; border-radius:2px; background:#253845; }
+      .battery-segments { display:grid; position:relative; grid-template-columns:repeat(10,minmax(0,1fr)); gap:2px; height:100%; }
+      .battery-segment { position:relative; overflow:hidden; border-radius:3px / 8px; background:linear-gradient(#d3dadd,#939da3 55%,#5f696f); }
       .battery-segment::before { content:""; display:block; height:100%; width:var(--segment-fill,0%);
-        background:linear-gradient(#ffffff60,transparent 55%,#0003),var(--battery-color); }
+        background:linear-gradient(#ffffff90,transparent 45%,#0005),var(--battery-color); }
       .battery-limit { position:absolute; left:clamp(1px,var(--soc-limit,0%),calc(100% - 1px));
         inset-block:-2px; width:2px; border-radius:2px; background:#f3faff; box-shadow:0 0 0 1px #172e41; }
       .charge-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin:0; }
