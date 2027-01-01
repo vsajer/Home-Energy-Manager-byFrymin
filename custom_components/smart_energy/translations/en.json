@@ -3,8 +3,15 @@
   "config": {
     "step": {
       "user": {
+        "title": "Advice from AI (optional)",
+        "description": "HEM suggests entities from the Energy panel and by device, unit and name. With a Google key it also asks AI about the fields it is not sure of, and the same key later serves the daily review. **Without a key leave the field empty and continue.**\n\n1. Open [aistudio.google.com/apikey]({key_url}) and sign in with a Google account.\n2. Click \"Create API key\" and copy the key.\n3. Paste it here.\n\nWith a key, the names and units of the entities of unclear fields are sent to Google; names may contain people or rooms. [Google's terms]({terms_url}) speak of professional use and may require the paid service for apps in Europe.",
+        "data": {
+          "ai_key": "Google key (Gemini), optional"
+        }
+      },
+      "entities": {
         "title": "Map the entities",
-        "description": "Select the entities from your own Home Assistant. The controller starts in preview mode.",
+        "description": "Select the entities from your own Home Assistant. The controller starts in preview mode.\n\n{suggestions}",
         "data": {
           "pv": "PV production",
           "eps": "EPS load",
@@ -56,7 +63,16 @@
         }
       },
       "reconfigure": {
+        "title": "Advice from AI (optional)",
+        "description": "HEM suggests entities from the Energy panel and by device, unit and name. With a Google key it also asks AI about the fields it is not sure of, and the same key later serves the daily review. **Without a key leave the field empty and continue.**\n\n1. Open [aistudio.google.com/apikey]({key_url}) and sign in with a Google account.\n2. Click \"Create API key\" and copy the key.\n3. Paste it here.\n\nWith a key, the names and units of the entities of unclear fields are sent to Google; names may contain people or rooms. [Google's terms]({terms_url}) speak of professional use and may require the paid service for apps in Europe.",
+        "data": {
+          "ai_key": "Google key (Gemini), optional",
+          "ask_ai": "Ask about unclear fields with the stored key"
+        }
+      },
+      "reconfigure_entities": {
         "title": "Change entity mapping",
+        "description": "{suggestions}",
         "data": {
           "pv": "PV production",
           "eps": "EPS load",
@@ -110,7 +126,8 @@
     },
     "error": {
       "entities_conflict": "The ATS and the charging session switch must be different entities.",
-      "invalid_measurement": "The entity uses an incompatible measurement type or unit."
+      "invalid_measurement": "The entity uses an incompatible measurement type or unit.",
+      "invalid_key": "This does not look like a key."
     },
     "abort": {
       "already_configured": "The controller is already configured.",

@@ -20,6 +20,8 @@ Integrace pro Home Assistant, která řídí nabíjení auta, bojler a spotřebi
 - Regulace topení podle počasí a teploty doma pro kotel s nastavitelnou teplotou vody (například přes EMS‑ESP). Princip vychází z integrace [Smart Autotune Thermostat](https://github.com/Alexwijn/SAT).
 - Spotřebiče řízené pravidly skládanými z vět, včetně termostatů a hygrostatů.
 - Nabíjení domácí baterie ze sítě, ochrana měniče (EPS) a přepínání ATS.
+- Denní vyhodnocení topení a spotřeby s návrhem úpravy, volitelně s radou od AI. Nic nezmění bez potvrzení.
+- Při instalaci sám navrhne entity podle panelu Energie, zařízení, jednotek a názvů.
 - Oznámení na telefon i reproduktor a protokol povelů a změn.
 
 ## Instalace

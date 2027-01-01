@@ -35,7 +35,7 @@ def test_stopping_home_assistant_saves_the_counters(monkeypatch):
     hass.config_entries.async_forward_entry_setups = AsyncMock()
 
     async def run():
-        await module.async_setup_entry(hass, MagicMock())
+        await module.async_setup_entry(hass, MagicMock(data={}))
         event, save = hass.bus.async_listen.call_args.args
         assert event is module.EVENT_HOMEASSISTANT_STOP
         for store in stores.values():
@@ -45,3 +45,23 @@ def test_stopping_home_assistant_saves_the_counters(monkeypatch):
     asyncio.run(run())
     for store in stores.values():
         store.flush.assert_awaited_once()
+
+
+def test_a_key_typed_in_the_setup_moves_to_the_private_store(monkeypatch):
+    module = load_setup(monkeypatch)
+    for name in ("AuditLog", "EnergyStatistics", "EnergyHistory", "EnergyCosts"):
+        setattr(module, name, MagicMock(return_value=AsyncMock()))
+    heating = AsyncMock()
+    heating.set_ai_key = MagicMock()
+    module.HeatingMonitor = MagicMock(return_value=heating)
+    module.EnergyController = MagicMock(return_value=MagicMock(heating=heating))
+    module.panel_custom.async_register_panel = AsyncMock()
+    hass = MagicMock()
+    hass.config_entries.async_forward_entry_setups = AsyncMock()
+    entry = MagicMock(data={"pv": "sensor.pv", "ai_key": "abc"})
+
+    asyncio.run(module.async_setup_entry(hass, entry))
+
+    heating.set_ai_key.assert_called_once_with("abc")
+    heating.flush.assert_awaited_once()
+    assert any(call.kwargs.get("data") == {"pv": "sensor.pv"} for call in hass.config_entries.async_update_entry.call_args_list)

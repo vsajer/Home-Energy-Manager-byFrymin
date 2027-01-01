@@ -58,6 +58,7 @@ class HeatingMonitor:
         self.counters = HeatingCounters()
         self.messages = []
         self.memory = {}  # what must not be announced twice, even after a restart
+        self.ai_key = ""  # the person's own key to Gemini, kept here and never shown again
         self.settings = self._stored()
         self.entities = {}
         self.values = {}
@@ -76,7 +77,6 @@ class HeatingMonitor:
         self.tank = TankRules(hass, entry, controller, self)
         self.review = Review()
         self._asking = False
-        self.ai_key = ""  # the person's own key to Gemini, kept here and never shown again
 
     def _stored(self):
         try:
@@ -86,6 +86,9 @@ class HeatingMonitor:
             settings = clean(None)
         if not settings["notice_rules"]:
             settings["notice_rules"] = default_rules(settings, self.controller.config.get("ev_notify_service", ""))
+        # A key typed in turns the advice on until the person says otherwise.
+        if self.ai_key and "review_ai" not in (self.entry.options.get("heating") or {}):
+            settings["review_ai"] = True
         return settings
 
     async def load(self):
@@ -93,6 +96,7 @@ class HeatingMonitor:
         self.counters = HeatingCounters(data.get("counters"))
         self.review = Review(data.get("review"))
         self.ai_key = data.get("ai_key") or ""
+        self.settings = self._stored()
         self.messages = data.get("messages") or []
         self.memory = data.get("memory") or {}
         self.thermostat.load(data.get("control"), data.get("heads"), data.get("pace"), data.get("airings"))
@@ -360,6 +364,7 @@ class HeatingMonitor:
 
     def set_ai_key(self, key):
         self.ai_key = key
+        self.settings = self._stored()
         # Asked again today, now that it can be.
         self.memory.pop("review_ai", None)
         self.save_soon()

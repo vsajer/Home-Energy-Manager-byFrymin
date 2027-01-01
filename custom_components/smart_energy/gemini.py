@@ -9,10 +9,10 @@ SCHEMA = {"type": "object", "required": ["advice"], "properties": {
     "advice": {"type": "string"}, "setting": {"type": "string"}, "value": {"type": "number"}, "why": {"type": "string"}}}
 
 
-def request(question):
+def request(question, schema=SCHEMA):
     # Nothing is kept on Google's side after the answer.
     return {"model": MODEL, "input": question, "store": False,
-            "response_format": {"type": "text", "mime_type": "application/json", "schema": SCHEMA}}
+            "response_format": {"type": "text", "mime_type": "application/json", "schema": schema}}
 
 
 def reply(body):
@@ -24,8 +24,8 @@ def reply(body):
     raise ValueError("Gemini returned no answer")
 
 
-async def ask(session, key, question):
+async def ask(session, key, question, schema=SCHEMA):
     headers = {"x-goog-api-key": key, "Api-Revision": REVISION}
-    async with session.post(URL, json=request(question), headers=headers) as response:
+    async with session.post(URL, json=request(question, schema), headers=headers) as response:
         response.raise_for_status()
         return reply(await response.json())

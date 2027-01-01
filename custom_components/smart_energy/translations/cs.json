@@ -3,8 +3,15 @@
   "config": {
     "step": {
       "user": {
+        "title": "Rada od AI (nepovinné)",
+        "description": "HEM teď navrhne entity z panelu Energie a podle zařízení, jednotek a názvů. S klíčem od Googlu se navíc zeptá AI na pole, u kterých si není jistý, a stejný klíč pak slouží dennímu vyhodnocení. **Bez klíče nech pole prázdné a pokračuj.**\n\n1. Otevři [aistudio.google.com/apikey]({key_url}) a přihlas se účtem Google.\n2. Klikni na „Create API key“ a klíč zkopíruj.\n3. Vlož ho sem.\n\nS klíčem odejdou Googlu názvy a jednotky entit u nejasných polí; v názvech mohou být jména lidí nebo místností. [Podmínky Googlu]({terms_url}) mluví o profesním využití a v Evropě mohou u aplikací vyžadovat placenou verzi.",
+        "data": {
+          "ai_key": "Klíč od Googlu (Gemini), nepovinný"
+        }
+      },
+      "entities": {
         "title": "Přiřazení entit",
-        "description": "Vyber entity svého Home Assistantu. Po přidání běží regulátor v náhledu.",
+        "description": "Vyber entity svého Home Assistantu. Po přidání běží regulátor v náhledu.\n\n{suggestions}",
         "data": {
           "pv": "Výroba FVE",
           "eps": "Odběr EPS",
@@ -56,7 +63,16 @@
         }
       },
       "reconfigure": {
-        "title": "Změna entit",
+        "title": "Rada od AI (nepovinné)",
+        "description": "HEM teď navrhne entity z panelu Energie a podle zařízení, jednotek a názvů. S klíčem od Googlu se navíc zeptá AI na pole, u kterých si není jistý, a stejný klíč pak slouží dennímu vyhodnocení. **Bez klíče nech pole prázdné a pokračuj.**\n\n1. Otevři [aistudio.google.com/apikey]({key_url}) a přihlas se účtem Google.\n2. Klikni na „Create API key“ a klíč zkopíruj.\n3. Vlož ho sem.\n\nS klíčem odejdou Googlu názvy a jednotky entit u nejasných polí; v názvech mohou být jména lidí nebo místností. [Podmínky Googlu]({terms_url}) mluví o profesním využití a v Evropě mohou u aplikací vyžadovat placenou verzi.",
+        "data": {
+          "ai_key": "Klíč od Googlu (Gemini), nepovinný",
+          "ask_ai": "Poradit se s uloženým klíčem u nejasných polí"
+        }
+      },
+      "reconfigure_entities": {
+        "title": "Změna přiřazení entit",
+        "description": "{suggestions}",
         "data": {
           "pv": "Výroba FVE",
           "eps": "Odběr EPS",
@@ -110,7 +126,8 @@
     },
     "error": {
       "entities_conflict": "ATS přepínač a spínač nabíjecí relace musí být dvě různé entity.",
-      "invalid_measurement": "Entita nemá vhodný typ nebo jednotku měření."
+      "invalid_measurement": "Entita nemá vhodný typ nebo jednotku měření.",
+      "invalid_key": "Tohle nevypadá jako klíč."
     },
     "abort": {
       "already_configured": "Regulátor už je přidaný.",

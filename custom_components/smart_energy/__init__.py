@@ -122,6 +122,12 @@ async def async_setup_entry(hass, entry):
     controller = entry.runtime_data = EnergyController(hass, entry, audit, statistics, history, costs)
     controller.heating = HeatingMonitor(hass, entry, controller)
     await controller.heating.load()
+    if key := entry.data.get("ai_key"):
+        # Typed in during the setup: it belongs with the other private data, not in the entry.
+        controller.heating.set_ai_key(key)
+        await controller.heating.flush()
+        hass.config_entries.async_update_entry(
+            entry, data={name: value for name, value in entry.data.items() if name != "ai_key"})
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     registry = er.async_get(hass)
     diagnostics = {

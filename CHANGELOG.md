@@ -1,5 +1,12 @@
 # Změny
 
+## 7.4.0
+
+- Instalace a „Přenastavit“ samy navrhnou entity podle panelu Energie, zařízení, jednotek a názvů. U každého návrhu je důvod a nic se neuloží bez potvrzení.
+- Nepovinný klíč od Googlu (Gemini): AI poradí jen s poli, u kterých si HEM není jistý.
+- Denní vyhodnocení v kartě topení: co se proti obvyklému stavu domu zlepšilo nebo zhoršilo a návrh úpravy nejkratšího běhu kotle nebo překmitu. Tlačítkem Použít se rovnou nastaví, po týdnu se zkontroluje výsledek.
+- Volitelná rada od AI k dennímu vyhodnocení (klíč v nastavení topení, jinak AI vybraná v Home Assistantu).
+
 ## 7.3.0
 
 - Regulace topení: u plynu jde nastavit nejkratší běh a pauzu hořáku a překmit nad cíl. Kotel pak jede jeden dlouhý běh a potom odpočívá, místo mnoha krátkých startů.
