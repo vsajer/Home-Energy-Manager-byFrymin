@@ -292,7 +292,7 @@ class HeatingThermostat:
     def came_home(self):
         """End being away once something starts to move; True when it did."""
         stored, control = self.stored, self.control
-        if not (control["enabled"] and control["away_return"] and stored["on"] and stored["hold"]):
+        if not (control["enabled"] and stored["on"] and stored["hold"]):
             return False
         after = stored["at"] + control["away_return_after"] * 60
         if not any((state := self.hass.states.get(entity)) is not None and state.state == "on"
@@ -323,8 +323,8 @@ class HeatingThermostat:
         return bool(program["enabled"]) and resting(program["rows"], now, program_at(program, control["sleep"], now)[0])
 
     def house_lowered(self):
-        return (self.control["enabled"] and self.control["house_motion_away"] and self.house_empty() is True
-                and not self.night())
+        # Where the axis forbids Away, its record says so; see away_now.
+        return self.control["enabled"] and self.house_empty() is True and not self.night()
 
     def aired(self, entity):
         return self._open(entity) is not None

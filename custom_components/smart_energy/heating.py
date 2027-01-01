@@ -323,9 +323,7 @@ def clean_control(raw, emitter):
     # Nobody anywhere: by a sensor of the whole house, or else by all sensors of the zones.
     result["house_motion"] = _entity(raw["house_motion"], ("binary_sensor",)) if raw.get("house_motion") else ""
     result["house_motion_delay"] = _number(raw.get("house_motion_delay", 60), 5, 720, "prodleva pohybu v domě")
-    result["house_motion_away"] = raw.get("house_motion_away", False) is True
     # Motion at home ends being away, but not the motion of leaving: it has to start this long after.
-    result["away_return"] = raw.get("away_return", True) is not False
     result["away_return_after"] = _number(raw.get("away_return_after", 15), 0, 240, "návrat z režimu PRYČ")
     # Too warm water would harm a floor, so its limits are lower.
     result["design"] = min(_number(raw.get("design", 35 if floor else 50), 25, 80, "teplota vody při mrazu"), 45 if floor else 80)
