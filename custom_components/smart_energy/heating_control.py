@@ -284,6 +284,7 @@ class Regulation:
         self.advice = Advice(data.get("days"))
         self.wanted = self.frost = self.warm = False
         self.warmed = None  # when the room got too warm
+        self.running, self.stopped = False, None  # a long run, and when the last one ended
         self.hot = self.cooling = None
 
     def snapshot(self):
@@ -293,6 +294,7 @@ class Regulation:
     def rest(self, now, room=None):
         """No heating is wanted now; timers of a running cycle still move."""
         self.wanted = False
+        self.running, self.stopped = False, now if self.running else self.stopped
         self.cycling.update(now, None, room, None, False, False, 0, "gas")
 
     def step(self, now, settings, source, emitter, rooms, outside, supply, burning, water, *, allowed=True, day="", dark=False):
@@ -303,14 +305,17 @@ class Regulation:
         # Over the target nothing is heated, however cold it is outside; every room has to be that warm.
         over = [None if temperature is None else round(temperature - target, 2) for temperature, target in rooms.values()]
         least = None if None in over else min(over)
+        # Long runs, where asked for: one run up to the overshoot, then a rest at least as long as the shortest run.
+        long_run = settings.get("min_run", 0) * 60 if source == "gas" else 0
+        overshoot = settings.get("overshoot", WARM)
         if least is None:
             self.warm = False
         elif not self.warm:
-            if least >= WARM:
+            if least >= overshoot:
                 self.warm, self.warmed = True, now
         else:
             # A short stop is waited out, unless a room got clearly colder than its target (the program raised it).
-            self.warm = least > 0 or least > -WARM and now - self.warmed < WARM_REST
+            self.warm = least > 0 or least > -WARM and now - self.warmed < max(WARM_REST, long_run)
         answers = {}
         for key, (temperature, target) in rooms.items():
             answers[key] = self.rooms.setdefault(key, Room()).update(
@@ -323,6 +328,16 @@ class Regulation:
         request = answer["request"]
         # Water barely warmer than the room heats nothing.
         self.wanted = allowed and not self.warm and request >= target + (3 if self.wanted else 6)
+        if long_run:
+            if self.running:
+                # A run once begun goes on until the rooms are that warm, however little the curve asks meanwhile.
+                self.wanted = allowed and not self.warm
+            elif self.wanted and self.stopped is not None and now - self.stopped < long_run:
+                # Resting between runs, unless a room got clearly cold.
+                self.wanted = least is not None and least <= -1
+            if self.running and not self.wanted:
+                self.stopped = now
+        self.running = bool(long_run) and self.wanted
         state = "heating" if self.wanted else "idle"
         if self.frost and not self.wanted:
             state, request = "frost", min(top, FROST_WATER)
@@ -337,6 +352,10 @@ class Regulation:
         if self.cooling is not None:
             state, asked = "too_hot", None
         setpoint = self.cycling.update(now, asked, temperature if temperature is not None else target, supply, burning, water, top, source)
+        if self.running and asked is not None and not water and supply is not None:
+            # Just under the present water the burner stays at its lowest; not lit yet, it is asked to light.
+            self.cycling.active, self.cycling.duty = False, None
+            setpoint = min(top, max(asked, supply - 1 if burning else supply + 10))
         main = next(iter(rooms))
         self.advice.add(now, day, dark, state == "heating" and lead == main and not water and answers[main]["error"] is not None
                         and abs(answers[main]["error"]) <= .2, request, target, outside, emitter)

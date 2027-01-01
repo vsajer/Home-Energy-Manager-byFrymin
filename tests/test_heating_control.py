@@ -221,3 +221,27 @@ def test_the_weather_ahead_moves_the_outdoor_temperature():
     # The floor sees a cold front that radiators do not have to mind yet.
     front = [5] * 3 + [-5] * 3
     assert ahead(5, front, "radiator")["trend"] == 0 and ahead(5, front, "floor")["trend"] == -2.5
+
+
+def test_long_runs_light_the_boiler_far_less_often():
+    short = House(5, lowest=3500)
+    short.run(24)
+    long = House(5, lowest=3500, settings=SETTINGS | {"min_run": 30, "overshoot": 1.0})
+    long.run(24)
+    assert long.starts < short.starts
+    assert max(long.rooms) < 22.6 and min(long.rooms[len(long.rooms) // 2:]) > 20.3
+    print(short.starts, long.starts, min(long.rooms), max(long.rooms))
+
+
+def test_a_long_run_goes_on_to_the_overshoot_and_then_rests():
+    regulation = Regulation()
+    settings = SETTINGS | {"min_run": 30, "overshoot": 1.0}
+
+    def step(now, room, burning):
+        return regulation.step(now, settings, "gas", "radiator", {"main": (room, 21)}, -5, 35.0, burning, False)
+
+    assert step(0, 20.5, False)["setpoint"] >= 45
+    assert step(600, 21.7, True)["setpoint"] >= 34
+    assert step(1200, 22.0, True)["setpoint"] == 0
+    assert step(1800, 20.9, False)["setpoint"] == 0
+    assert step(4000, 20.9, False)["setpoint"] > 0

@@ -363,6 +363,9 @@ def clean_control(raw, emitter):
     # Too warm water would harm a floor, so its limits are lower.
     result["design"] = min(_number(raw.get("design", 35 if floor else 50), 25, 80, "teplota vody při mrazu"), 45 if floor else 80)
     result["max_flow"] = min(_number(raw.get("max_flow", 40 if floor else 60), 25, 80, "nejvyšší teplota vody"), 50 if floor else 80)
+    # A boiler whose lowest power is more than the house takes: one long run and a long rest instead of many short.
+    result["min_run"] = _number(raw.get("min_run", 0), 0, 120, "nejkratší běh hořáku")
+    result["overshoot"] = _number(raw.get("overshoot", .3), .3, 2, "překmit nad cíl")
     for key, default in zip(PRESETS, (21, 19)):
         result[key] = _number(raw.get(key, default), 5, 28, "teplota režimu")
     # Being away is a step down from being at home, never up. Until 5.3.1 it was a temperature of its own.

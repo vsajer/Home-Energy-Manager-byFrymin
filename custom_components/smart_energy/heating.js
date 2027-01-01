@@ -1089,6 +1089,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <div class="form-grid">
             ${field("Teplota vody při −12 °C venku", '<input type="number" min="25" max="80" step="0.5" data-control="design">')}
             ${field("Nejvyšší teplota vody (°C)", '<input type="number" min="25" max="80" step="1" data-control="max_flow">')}
+            ${field("Plyn: nejkratší běh a pauza (min, 0 = neurčovat)", '<input type="number" min="0" max="120" step="5" data-control="min_run">')}
+            ${field("Topit až do překmitu nad cíl (°C)", '<input type="number" min="0.3" max="2" step="0.1" data-control="overshoot">')}
             ${field("PRYČ: o kolik méně než DOMA (°C)", '<input type="number" min="-10" max="0" step="0.1" data-control="away_offset">')}
             ${field("Teplota při otevřeném okně (°C)", '<input type="number" min="5" max="25" step="0.1" data-control="window_target">')}
           </div>
