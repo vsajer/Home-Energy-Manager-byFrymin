@@ -1,5 +1,9 @@
 # Změny
 
+## 6.12.0
+
+- **Nový vzhled baterií:** domácí baterie i baterie auta je prostorový hranol z deseti plátků. Svítící plátky ukazují nabití, stříbrné volné místo; u auta bílá linka značí nastavený limit.
+
 ## 6.11.1
 
 - **Kotel v okně zóny:** když netopí, píše „netopí“ místo „0 °C“ a má graf teploty vody.
