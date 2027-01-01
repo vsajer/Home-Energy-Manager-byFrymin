@@ -1,5 +1,10 @@
 # Změny
 
+## 6.12.1
+
+- **Přehled spotřebičů:** nahoře běžící, pak v klidu a vypnuté; v každé skupině je první ten, který dnes spotřeboval nejvíc kWh.
+- **Karta Spotřebiče na nástěnce:** zadaný počet sloupců se teď vejde, řádky se kvůli němu mohou zúžit.
+
 ## 6.12.0
 
 - **Nový vzhled baterií:** domácí baterie i baterie auta je prostorový hranol z deseti plátků. Svítící plátky ukazují nabití, stříbrné volné místo; u auta bílá linka značí nastavený limit.
