@@ -207,7 +207,7 @@ const layout = `
     .entity-suggestions { display:grid; gap:3px; }
     .entity-suggestions button { text-align:start; white-space:normal; overflow-wrap:anywhere; }
     .appliance-rule { padding:10px; margin:8px 0; }
-    #heating-zones[data-one] :is(.zone-cards, smart-energy-heating-settings) { display:none; }
+    #heating-zones[data-one] .zone-cards { display:none; }
     ${zonesFrame}
     /* Beside a taller card the tiles share the height, no empty ground stays under them. */
     .overview-zones, .overview-zones > smart-energy-heating-zones { display:flex; flex-direction:column; }
@@ -593,9 +593,8 @@ const layout = `
     </dialog>
     <dialog class="detail-dialog" data-detail="heating-zones" aria-labelledby="zones-detail-title">
       <section class="card" id="heating-zones">
-        <div class="panel-heading"><ha-icon icon="mdi:radiator"></ha-icon><h2 id="zones-detail-title">TH zóny a hlavice</h2><button class="action dialog-close" type="button" aria-label="Zavřít" autofocus>✕</button></div>
+        <div class="panel-heading"><ha-icon icon="mdi:radiator"></ha-icon><h2 id="zones-detail-title">TH zóny</h2><button class="action dialog-close" type="button" aria-label="Zavřít" autofocus>✕</button></div>
         <smart-energy-heating-zones></smart-energy-heating-zones>
-        <smart-energy-heating-settings data-rooms data-zones></smart-energy-heating-settings>
       </section>
     </dialog>
   </main>
@@ -1329,9 +1328,9 @@ class SmartEnergyPanel extends HTMLElement {
           const section = this.shadowRoot.querySelector("#heating-zones"), view = section.querySelector("smart-energy-heating-zones");
           section.toggleAttribute("data-one", Boolean(one));
           view.chosen = one ?? null;
-          section.querySelector("h2").textContent = view.data?.rooms?.find((room) => room.id === one)?.name ?? "TH zóny a hlavice";
-          view.live();
-          this.openHeating("settings", "#heating-zones ");
+          section.querySelector("h2").textContent = view.data?.rooms?.find((room) => room.id === one)?.name ?? "TH zóny";
+          // Only for reading: the zones are set up in the settings.
+          this.openHeating("zones", "#heating-zones ");
         } else {
           if (event.detail === "boiler") this.openHeating("boiler");
           this.loadDetailRules();
