@@ -797,7 +797,7 @@ class SmartEnergySolar extends HTMLElement {
       const name = config.name || attributes.friendly_name || item.entity;
       const look = applianceLook(name, attributes);
       return { key:item.entity, name, icon:config.icon || look[0], color:config.icon_color || look[1], sensor:item.power_sensor,
-        watts:item.measured_w, cost:item.cost_today, saved:item.saved_today, ...usedToday(item, states) };
+        watts:item.measured_w, cost:item.cost_today, saved:item.saved_today, ...usedToday(item) };
     });
     // The car and the boiler are named as HEM names them in the stored history too.
     this.named = [
@@ -1221,12 +1221,8 @@ async function storedEnergy(hass, period, now) {
 }
 
 // Today's energy of one appliance: its own meter when one is assigned, otherwise HEM's estimate.
-function usedToday(item, states) {
-  const meter = states[item.automation?.energy];
-  const value = meter && !["unavailable", "unknown"].includes(meter.state) ? Number(meter.state) : NaN;
-  if (Number.isFinite(value)) {
-    return { kwh:meter.attributes.unit_of_measurement === "Wh" ? value / 1000 : value, estimated:false };
-  }
+// HEM works the day out itself, also from an energy entity that counts for ever.
+function usedToday(item) {
   return { kwh:item.statistics?.today_kwh ?? null, estimated:item.statistics?.estimated === true };
 }
 
@@ -3047,15 +3043,7 @@ class SmartEnergyAppliances extends HTMLElement {
     const drawing = (entry) => !["stale", "waiting"].includes(entry.meterStatus) && entry.watts > 5;
     const groupOf = (entry) => drawing(entry) ? 0 : ["Vypnuto", "Nedostupné"].includes(appliancePhase(entry)[0]) ? 2 : 1;
     this.states = states;
-    // An assigned energy entity wins over HEM's own estimate from measured power.
-    const meterOf = (entry) => {
-      const meter = states[entry.device?.automation?.energy];
-      return meter && !["unavailable", "unknown"].includes(meter.state) ? meter : null;
-    };
-    const kwhToday = (entry) => {
-      const meter = meterOf(entry);
-      return meter ? Number(meter.state) * ({ Wh:.001, MWh:1000 }[meter.attributes.unit_of_measurement] ?? 1) : entry.stats?.today_kwh;
-    };
+    const kwhToday = (entry) => entry.stats?.today_kwh;
     // What has used the most today leads its group.
     const most = (entry) => { const value = kwhToday(entry); return Number.isFinite(value) ? value : 0; };
     if (!order) entries.sort((a, b) => groupOf(a) - groupOf(b) || most(b) - most(a) || byName(a, b));
@@ -3087,9 +3075,7 @@ class SmartEnergyAppliances extends HTMLElement {
       reading.textContent = entry.reading || jobLeft(entry.device?.job);
       const stale = entry.meterStatus === "stale" || entry.meterStatus === "waiting";
       const watts = display(entry.watts, "W");
-      const meter = meterOf(entry);
-      const used = meter ? display(Number(meter.state), meter.attributes.unit_of_measurement)
-        : Number.isFinite(entry.stats?.today_kwh) ? energy(entry.stats.today_kwh, entry.stats.estimated) : "—";
+      const used = Number.isFinite(entry.stats?.today_kwh) ? energy(entry.stats.today_kwh, entry.stats.estimated) : "—";
       today.textContent = used === "—" && !entry.sensor ? "bez měření" : used;
       cost.textContent = priced("", entry.cost, entry.saved);
       const running = Number.isFinite(entry.stats?.today_s) ? duration(entry.stats.today_s) : "";
@@ -3296,7 +3282,7 @@ class SmartEnergyAppliances extends HTMLElement {
     // The plug's own energy meter is better than HEM's estimate from the power.
     const metered = week && !estimated && week[6] !== null;
     const used = metered ? { kwh:week[6], estimated:false }
-      : entry.device ? usedToday(entry.device, this.states)
+      : entry.device ? usedToday(entry.device)
         : { kwh:entry.stats?.today_kwh, estimated:entry.stats?.estimated };
     const ran = runs ? runs.seconds : entry.stats?.today_s;
     const money = priced("", entry.cost, entry.saved);

@@ -84,3 +84,12 @@ def test_total_keeps_growing_over_midnight():
     stats.record("switch.pool", late + timedelta(seconds=10), 720, True)
     assert stats.total_kwh("switch.pool") == 0.002
     assert stats.total_kwh("switch.unknown") == 0
+
+
+def test_total_counter_taken_up_during_the_day_keeps_what_was_counted():
+    stats = make_statistics()
+    for second in range(0, 181, 10):
+        stats.record("socket", START + timedelta(seconds=second), 1000, True)
+    later = START + timedelta(minutes=4)
+    assert stats.meter_today("socket", later, "sensor.socket_total", 120.0, True, False) == 0.05
+    assert stats.meter_today("socket", later, "sensor.socket_total", 120.2, True, False) == 0.25

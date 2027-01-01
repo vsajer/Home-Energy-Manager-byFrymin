@@ -1127,7 +1127,8 @@ export class ApplianceEditor {
       "Spotřebič jen se spínačem: HEM počítá spotřebu po dobu sepnutí a vytvoří entitu kWh pro panel Energie.";
     for (const [label, key, options] of [
       ["Vlastní název", "name"], ["Místnost", "room"], ["Ikona MDI", "icon"],
-      ["Energie dnes · entita", "energy", { entities: this.entityIds, maxLength: 255 }],
+      ["Energie · entita (dnešní i celková)", "energy", { maxLength: 255, entities: this.entityIds.filter((id) =>
+        ["Wh", "kWh", "MWh"].includes(this.getStates()[id].attributes.unit_of_measurement)) }],
       ["Fáze programu · entita", "program", { entities: this.entityIds, maxLength: 255 }],
       ["Popisky fází (např. 10=Doprala, 2=Pere)", "program_labels", { maxLength: 500 }],
     ]) {

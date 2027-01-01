@@ -876,14 +876,22 @@ class EnergyController:
             return {}
         now = dt_util.now()
         return self.statistics.record(key, now, watts, drawing,
-                                      daily_meter=self._meter_today(key, meter, now) if meter else None)
+                                      daily_meter=self._meter_today(
+                                          key, self.entities[meter], self._state(meter), now) if meter else None)
 
-    def _meter_today(self, key, role, now):
-        state = self._state(role)
+    def _appliance_statistics(self, key, watts, drawing, entity):
+        """As _statistics, for an appliance that may name its own energy meter."""
+        if self.statistics is None:
+            return {}
+        now = dt_util.now()
+        meter = self.hass.states.get(entity) if entity else None
+        return self.statistics.record(key, now, watts, drawing,
+                                      daily_meter=self._meter_today(key, entity, meter, now) if meter else None)
+
+    def _meter_today(self, key, entity, state, now):
         value = None if state is None else quantity_value(state, "energy")
         if value is None:
             return None
-        entity = self.entities[role]
         name = f"{entity} {state.attributes.get('friendly_name', '')}".lower()
         daily = bool(state.attributes.get("last_reset") and str(state.attributes["last_reset"])[:10] == now.date().isoformat()) \
             or any(word in name for word in ("today", "daily", "dnes", "denn", "den_"))
@@ -2934,9 +2942,10 @@ class EnergyController:
                 runtimes[item.entity] = round(self.history.runtime(item.entity, stamp, active))
             self.history.save_later(stamp)
         # A boiler's socket on the appliance list is counted as the boiler.
-        used = {item.entity: None if item.entity == self.entities["boiler"] else self._statistics(
+        used = {item.entity: None if item.entity == self.entities["boiler"] else self._appliance_statistics(
             item.entity, item.measured_w, False if plugged[item.entity] is False else
-            item.measured_w >= max(1, item.indicator_w) if item.measured_w is not None else None)
+            item.measured_w >= max(1, item.indicator_w) if item.measured_w is not None else None,
+            (item.automation or {}).get("energy"))
             for item in outlets}
         jobs = self._jobs(outlets, plugged)
         self._publish("outlets", {

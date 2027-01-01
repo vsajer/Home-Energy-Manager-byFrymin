@@ -3726,7 +3726,7 @@ class SmartEnergyPanel extends HTMLElement {
       const seconds = Number.isFinite(finishes) ? Math.max(0, (finishes - Date.now()) / 1000) : item.remaining_s;
       const program = applianceProgram(config, states, item.on ? item.measured_w : null);
       const alert = applianceAlert(config, states);
-      const energy = config.energy && states[config.energy];
+      const energy = item.statistics?.today_kwh;
       const hours = config.hours && states[config.hours];
       const mode = config.mode ?? (item.protection_only ? "protection" : item.enabled ? "solar" : "manual");
       // A running appliance has a green frame, so only the other states are written out.
@@ -3744,9 +3744,12 @@ class SmartEnergyPanel extends HTMLElement {
       const extra = seconds != null ? "Zbývá " + duration(Math.ceil(seconds / 10) * 10)
         
         : item.error || (/^(Pravidlo|Ručně)/.test(item.rule_reason ?? "") ? "" : item.rule_reason) || item.decision;
-      const readings = [["Energie dnes", energy], ["Motohodiny", hours]]
+      const readings = [["Motohodiny", hours]]
         .filter(([, value]) => value && !unavailable.includes(value.state)).map(([label, value]) =>
           [label, value.state, value.attributes.unit_of_measurement].filter(Boolean).join(" "));
+      if (config.energy && Number.isFinite(energy)) {
+        readings.unshift("Energie dnes " + energy.toLocaleString("cs-CZ", { maximumFractionDigits: 3 }) + " kWh");
+      }
       if (config.cycles && item.cycles != null) readings.push("Cykly " + Math.max(0, item.cycles - (config.cycles_offset ?? 0)));
       if (item.entity === this.selectedOutlet?.entity) {
         const detail = this.form.querySelector(".appliance-readings");

@@ -39,7 +39,10 @@ class EnergyStatistics:
         row = self.records.setdefault(identifier, {})
         meter = row.get("meter")
         if meter is None or meter["entity"] != entity:
-            meter = row["meter"] = {"entity": entity, "day": day, "base": value, "last": value, "resets": False}
+            # What record() has already counted today stays in the figure when a total counter is taken up.
+            counted = row.get("wh", 0) / 1000 if row.get("day") == day else 0
+            meter = row["meter"] = {"entity": entity, "day": day, "base": max(0, value - counted), "last": value,
+                                    "resets": False}
         if meter["day"] != day:
             meter.update(day=day, base=meter["last"])
         if daily_hint or value < meter["last"] * 0.5:
