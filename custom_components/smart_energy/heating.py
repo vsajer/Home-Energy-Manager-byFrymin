@@ -155,6 +155,41 @@ def clean_gas(raw):
             "pulse_m3": _number(raw.get("pulse_m3", PULSE_M3), .0001, 10, "m³ na pulz")}
 
 
+NOTICE_KINDS = ("air", "aired", "tank")
+NOTICE_WHEN = ("binary_sensor", "switch", "input_boolean", "media_player", "remote", "person", "device_tracker",
+               "sensor", "input_select", "select", "climate", "fan", "light", "vacuum", "lock", "cover", "timer",
+               "schedule", "calendar", "sun", "zone", "alarm_control_panel")
+
+
+def _notice_rules(rows):
+    """Who is told what in which situation; the first rule that fits wins."""
+    if not isinstance(rows, list) or len(rows) > 20:
+        raise ValueError("Neplatná pravidla upozornění.")
+    result = []
+    for raw in rows:
+        if not isinstance(raw, dict):
+            raise ValueError("Neplatné pravidlo upozornění.")
+        rule = {"name": _text(raw.get("name", ""), 60, "název pravidla"), "zone": _text(raw.get("zone", ""), 64, "TH zóna")}
+        rule["days"] = _choice(raw.get("days", "all"), ("all", "work", "weekend"), "dny pravidla")
+        for key in ("from", "to"):
+            rule[key] = raw.get(key, "00:00")
+            if not isinstance(rule[key], str) or not fullmatch(r"([01]\d|2[0-3]):[0-5]\d", rule[key]):
+                raise ValueError("Neplatný čas pravidla.")
+        rule["entity"] = _entity(raw["entity"], NOTICE_WHEN) if raw.get("entity") else ""
+        rule["state"] = _choice(raw.get("state", "on"), ("on", "off", "is"), "stav podmínky")
+        rule["value"] = _text(raw.get("value", ""), 64, "hodnota podmínky")
+        what = raw.get("what", ["air"])
+        if not isinstance(what, list) or any(kind not in NOTICE_KINDS for kind in what):
+            raise ValueError("Neplatný druh upozornění.")
+        rule["what"] = [kind for kind in NOTICE_KINDS if kind in what]
+        for key in ("screens", "voices"):
+            rule[key] = _text(raw.get(key, ""), 512, "výstupy pravidla")
+            if not valid_notify_targets(rule[key]):
+                raise ValueError("Neplatný výstup pravidla.")
+        result.append(rule)
+    return result
+
+
 def _entity(value, domains):
     if (not isinstance(value, str) or not fullmatch(r"[a-z_]+\.[a-z0-9_]+", value) or value.partition(".")[0] not in domains
             or value == "climate.smart_energy_heating"):
@@ -515,7 +550,7 @@ def clean(raw):
     if not valid_notify_targets(result["voice_to"]):
         raise ValueError("Neplatný hlasový výstup.")
     result["voice_presence"] = _entity(raw["voice_presence"], ("binary_sensor",)) if raw.get("voice_presence") else ""
-    result["voice_quiet"] = _entity(raw["voice_quiet"], QUIET_WITH) if raw.get("voice_quiet") else ""
+    result["notice_rules"] = _notice_rules(raw.get("notice_rules", []))
     result["mqtt_base"] = _text(raw.get("mqtt_base", DEFAULT_BASE), 100, "základ MQTT") or DEFAULT_BASE
     entities = {}
     for field, entity in _dict(raw.get("entities", {}), "entity").items():

@@ -1055,7 +1055,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         summary.heat-house-windows { list-style:none; cursor:pointer; } summary.heat-house-windows::-webkit-details-marker { display:none; }
         summary.heat-house-windows::after { content:"▸"; opacity:.7; } .heat-house[open] > summary::after { content:"▾"; }
         .heat-house-windows span { margin-inline-start:auto; text-align:end; } .heat-house-windows[data-open] :is(ha-icon, span) { color:#ffc45e; }
-        .heat-room-list { margin-bottom:12px; } .heat-notify { min-width:0; }
+        .heat-room-list { margin-bottom:12px; } .heat-rule > summary small { margin-inline-start:8px; opacity:.8; } .heat-notify { min-width:0; }
         .zone-device b { flex:1; }
         .zone-device { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 0; border-bottom:1px solid var(--energy-line); }
         .zone-part { margin-top:8px; padding:9px 12px; border:1px solid var(--energy-line); border-radius:10px; }
@@ -1118,7 +1118,15 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <details class="heat-house"><summary class="heat-house-windows heat-house-motion"><ha-icon></ha-icon><b>Pohyb v domě</b><span></span></summary>
           <div class="entity-lines heat-house-sensor"></div>
           <div class="form-grid">${field("Dům je prázdný po době bez pohybu (min)", '<input type="number" min="5" max="720" step="5" data-control="house_motion_delay">')}</div>
-          <p class="hint">Bez vlastního čidla bere HEM dům jako prázdný, až když se nehýbe nic v žádné TH zóně. V noci (nejnižší hodnota na ose) se pohyb nepočítá. Prázdný dům sníží teplotu jen v úseku, kde to osa povoluje (PRYČ povoleno); pohyb po návratu zase zapne DOMA.</p></details></div>
+          <p class="hint">Bez vlastního čidla bere HEM dům jako prázdný, až když se nehýbe nic v žádné TH zóně. V noci (nejnižší hodnota na ose) se pohyb nepočítá. Prázdný dům sníží teplotu jen v úseku, kde to osa povoluje (PRYČ povoleno); pohyb po návratu zase zapne DOMA.</p></details>
+          <details class="heat-house"><summary class="heat-house-windows heat-house-notices"><ha-icon icon="mdi:bell-cog-outline"></ha-icon><b>Pravidla upozornění</b><span></span></summary>
+          <p class="hint">Větrání a plná nádobka u zón se zapnutým upozorněním. Platí první pravidlo shora, které se hodí na čas a situaci; pravidlo bez zařízení znamená mlčet. Když se žádné nehodí, platí zařízení zóny, na telefonu od 7 do 22 a hlasem od 8 do 21 hodin.</p>
+          <div class="heat-rules"></div>
+          <div class="buttons"><button type="button" class="action heat-rule-add">Přidat pravidlo</button></div>
+          <div class="form-grid"><div class="form-row"><span>Bez pravidla říkat nahlas na</span><div class="heat-voice"></div></div></div>
+          <div class="entity-lines heat-voice-when"></div>
+          <p class="hint">Hlas mluví jednou větou za všechny místnosti, k větrání vyzve nejvýš třikrát denně a aspoň po dvou hodinách, po dvou nevyslyšených výzvách ten den mlčí.</p>
+          </details></div>
         <details class="fold heat-meter"><summary>Plynoměr</summary>
           <p class="hint">Máš-li v Home Assistantu stav plynoměru, vyber ho. Když ho nemáš, stačí jazýčkový kontakt na plynoměru: HEM počítá jeho sepnutí sám
             a vytvoří čidlo <b>HEM Gas Meter</b>, které jde použít i v panelu Energie.</p>
@@ -1142,9 +1150,6 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         <details class="fold heat-notices"><summary>Upozornění</summary>
           <div class="form-grid"><div class="form-row"><span>Kam posílat</span><div class="heat-notify"></div></div></div>
           <p class="hint heat-notify-now"></p>
-          <div class="form-grid"><div class="form-row"><span>Větrání říkat nahlas na</span><div class="heat-voice"></div></div></div>
-          <div class="entity-lines heat-voice-when"></div>
-          <p class="hint">Tablet, telefon nebo reproduktor. Platí pro zóny se zapnutým upozorněním na větrání. Mluví od 8 do 21 hodin, jednou větou za všechny místnosti, nejvýš třikrát denně a aspoň po dvou hodinách; po dvou nevyslyšených výzvách ten den mlčí. Že je vyvětráno, řekne i přes televizi.</p>
           <div class="form-grid">${tick("notify_fault", "Porucha kotle nebo čerpadla")}${tick("notify_offline", "Topení neposílá údaje")}
             ${tick("notify_pressure", "Tlak vody mimo meze")}${tick("notify_task", "Termín údržby")}
             ${field("Nejnižší tlak (bar, 0 = nehlídat)", amount("low_pressure", 0, 10, .1))}
@@ -1365,7 +1370,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       ? `Podle plynoměru a tepla z kotle vychází ${efficiency} %.` : "Používá se pro cenu tepla.";
     this.showControl(typing);
     this.showRooms(typing);
-    this.showNotify(); this.showVoice();
+    this.showNotify(); this.showVoice(); this.showRules();
     this.showFields(typing);
     this.showTasks();
   }
@@ -1424,19 +1429,94 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       : shared ? `Dokud nic nevybereš, chodí tam, co oznámení auta: ${shared}.` : "Zatím není vybrané žádné zařízení, upozornění se nikam neposílají.";
   }
 
-  // The voice of the airing: where it speaks, who has to be there and what it must not talk over.
+  // The airing said aloud without a rule, and who has to be there to hear it.
   showVoice() {
-    const { voice_to:to = "", voice_presence:presence = "", voice_quiet:over = "" } = this.state.settings;
+    const { voice_to:to = "", voice_presence:presence = "" } = this.state.settings;
     const targets = outputTargets(this.hass).filter((id) => id.startsWith("media_player.") || id.startsWith("notify.mobile_app_"));
-    const states = this.hass.states;
-    const drawn = JSON.stringify([to, targets, presence, over, states[presence]?.state, states[over]?.state]);
+    const drawn = JSON.stringify([to, targets, presence, this.hass.states[presence]?.state]);
     if (drawn === this.voiceDrawn) return;
     this.voiceDrawn = drawn;
     this.find(".heat-voice").replaceChildren(phonePicker(targets, to, (value) => this.save((settings) => { settings.voice_to = value; })));
-    const row = (key, label, id, domains) => this.entityRow({ label, id, fits:(entity) => domains.includes(entity.split(".")[0]),
-      clear:id && "Bez entity", choose:(entity) => this.save((settings) => { settings[key] = entity ?? ""; }) });
-    this.find(".heat-voice-when").replaceChildren(row("voice_presence", "Mluvit, jen když je někdo tady", presence, ["binary_sensor"]),
-      row("voice_quiet", "Mlčet, když hraje", over, ["media_player", "remote", "switch", "input_boolean", "binary_sensor"]));
+    this.find(".heat-voice-when").replaceChildren(this.entityRow({ label:"Mluvit, jen když je někdo tady", id:presence,
+      fits:(entity) => entity.startsWith("binary_sensor."), clear:presence && "Bez entity",
+      choose:(entity) => this.save((settings) => { settings.voice_presence = entity ?? ""; }) }));
+  }
+
+  // The user's rules of the notices: when, in what situation, what and to whom.
+  showRules() {
+    const rules = this.state.settings.notice_rules ?? [], zones = this.state.settings.control.zones ?? [];
+    const targets = outputTargets(this.hass);
+    const voices = targets.filter((id) => id.startsWith("media_player.") || id.startsWith("notify.mobile_app_"));
+    const screens = targets.filter((id) => id.startsWith("notify."));
+    this.find(".heat-house-notices span").textContent = rules.length ? "pravidel: " + rules.length : "žádné vlastní";
+    const add = this.find(".heat-rule-add");
+    add.onclick = () => {
+      (this.openRules ??= new Set()).add(rules.length);
+      this.save((settings) => { (settings.notice_rules ??= []).push({ name:"", zone:"", days:"all", from:"00:00", to:"00:00",
+        entity:"", state:"on", value:"", what:["air"], screens:"", voices:"" }); });
+    };
+    add.disabled = rules.length >= 20;
+    const drawn = JSON.stringify([rules, targets, zones.map((zone) => [zone.id, zone.name]), rules.map((rule) => this.hass.states[rule.entity]?.state)]);
+    const host = this.find(".heat-rules");
+    // A field being typed in is not drawn over.
+    if (drawn === this.rulesDrawn || host.contains(this.getRootNode().activeElement) && this.getRootNode().activeElement.matches("input[type=text], input[type=time]")) return;
+    this.rulesDrawn = drawn;
+    this.openRules ??= new Set();
+    const kinds = { air:"Výzva k větrání", aired:"Vyvětráno", tank:"Plná nádobka" };
+    host.replaceChildren(...rules.map((rule, index) => {
+      const change = (apply) => this.save((settings) => { apply(settings.notice_rules[index]); });
+      const field = (label, input) => make("label", { className:"form-row" }, make("span", { textContent:label }), input);
+      const bind = (input, apply) => {
+        input.addEventListener("change", (event) => { event.stopPropagation(); change((target) => apply(target, input)); });
+        return input;
+      };
+      const pick = (key, options) => bind(make("select", {}, ...options.map(([value, textContent]) =>
+        make("option", { value, textContent, selected:value === rule[key] }))), (target, input) => { target[key] = input.value; });
+      const time = (key) => bind(make("input", { type:"time", value:rule[key] }), (target, input) => { target[key] = input.value.slice(0, 5) || "00:00"; });
+      const name = bind(make("input", { type:"text", maxLength:60, value:rule.name, placeholder:"například Noc nebo Film" }),
+        (target, input) => { target.name = input.value; });
+      const what = Object.entries(kinds).map(([kind, label]) => field(label,
+        bind(make("input", { type:"checkbox", checked:rule.what.includes(kind) }), (target, input) => {
+          target.what = input.checked ? [...target.what, kind] : target.what.filter((item) => item !== kind);
+        })));
+      const entity = this.entityRow({ label:"Jen v situaci (nepovinné)", id:rule.entity, clear:rule.entity && "Bez entity",
+        fits:(id) => /^(binary_sensor|switch|input_boolean|media_player|remote|person|device_tracker|sensor|input_select|select|climate|fan|light|vacuum|lock|cover|timer|schedule|calendar|sun|zone|alarm_control_panel)\./.test(id),
+        choose:(found) => change((target) => { target.entity = found ?? ""; }) });
+      const button = (textContent, disabled, run) => {
+        const element = make("button", { type:"button", className:"action", textContent, disabled });
+        element.addEventListener("click", run);
+        return element;
+      };
+      const silent = !rule.screens && !rule.voices;
+      const summary = [rule.from === rule.to ? "celý den" : `${rule.from}–${rule.to}`, rule.what.map((kind) => kinds[kind].toLowerCase()).join(", "),
+        silent ? "mlčet" : ""].filter(Boolean).join(" · ");
+      const box = make("details", { className:"fold heat-rule", open:this.openRules.has(index) },
+        make("summary", {}, make("b", { textContent:rule.name || `Pravidlo ${index + 1}` }), make("small", { textContent:summary })),
+        make("div", { className:"form-grid" }, field("Název", name),
+          field("TH zóna", pick("zone", [["", "všechny"], ...zones.map((zone, at) => [zone.id, zone.name || `TH zóna ${at + 1}`])])),
+          field("Dny", pick("days", [["all", "každý den"], ["work", "pracovní"], ["weekend", "víkend"]])),
+          field("Od", time("from")), field("Do (stejné jako Od = celý den)", time("to"))),
+        make("div", { className:"entity-lines" }, entity),
+        ...rule.entity ? [make("div", { className:"form-grid" }, field("Platí, když",
+          pick("state", [["on", "je zapnuto, hraje nebo je doma"], ["off", "není zapnuto, nehraje, není doma"], ["is", "má hodnotu"]])),
+          ...rule.state === "is" ? [field(`Hodnota (teď ${this.hass.states[rule.entity]?.state ?? "—"})`,
+            bind(make("input", { type:"text", maxLength:64, value:rule.value ?? "" }), (target, input) => { target.value = input.value; }))] : [])] : [],
+        make("div", { className:"form-grid" }, ...what),
+        make("div", { className:"form-grid" },
+          make("div", { className:"form-row" }, make("span", { textContent:"Poslat na" }), phonePicker(screens, rule.screens, (value) => change((target) => { target.screens = value; }))),
+          make("div", { className:"form-row" }, make("span", { textContent:"Říct nahlas na" }), phonePicker(voices, rule.voices, (value) => change((target) => { target.voices = value; })))),
+        make("div", { className:"buttons" },
+          button("Posunout výš", index === 0, () => this.save((settings) => {
+            const list = settings.notice_rules;
+            [list[index - 1], list[index]] = [list[index], list[index - 1]];
+          })),
+          button("Smazat pravidlo", false, () => {
+            this.openRules.clear();
+            this.save((settings) => { settings.notice_rules.splice(index, 1); });
+          })));
+      box.addEventListener("toggle", () => { if (box.isConnected) this.openRules[box.open ? "add" : "delete"](index); });
+      return box;
+    }));
   }
 
   zoneTick(zone, index) {

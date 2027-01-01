@@ -1,7 +1,10 @@
 """Tell the phone when a zone is worth airing and when it has been aired; it may also be said aloud.
 
 The voice is the careful one: only by day, to somebody who is there and not over what they are watching,
-all rooms in one sentence, a few times a day, and not again once it has been ignored."""
+all rooms in one sentence, a few times a day, and not again once it has been ignored.
+
+The user's rules come first: the first one that fits the room, the moment and the situation says who is told,
+and an empty one keeps quiet. Only where no rule fits do the zone's devices and the usual hours apply."""
 
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
@@ -18,6 +21,24 @@ VOICE_DAILY, VOICE_APART, VOICE_IGNORED = 3, 2 * 3600, 2
 
 def quiet(local):
     return local.hour >= QUIET_FROM or local.hour < QUIET_TO
+
+
+def fits(rule, kind, zone, local, states):
+    """Whether the rule speaks about this notice of this zone now."""
+    if kind not in rule["what"] or rule["zone"] not in ("", zone):
+        return False
+    if rule["days"] != "all" and (local.weekday() >= 5) != (rule["days"] == "weekend"):
+        return False
+    now, start, end = f"{local.hour:02}:{local.minute:02}", rule["from"], rule["to"]
+    if start != end and not (start <= now < end if start < end else now >= start or now < end):
+        return False
+    if not rule["entity"]:
+        return True
+    state = states.get(rule["entity"])
+    if rule["state"] == "is":
+        return state is not None and state.state.casefold() == rule["value"].casefold()
+    active = state is not None and state.state in ("on", "playing", "home")
+    return active == (rule["state"] == "on")
 
 
 def data(zone):
@@ -42,11 +63,11 @@ class AiringNotices:
         self.asked = set()  # zones the last spoken wish was about and whose window has not opened since
         self.later = {}  # {zone: time} put off on the phone
 
-    def due(self, zone, local):
+    def due(self, zone, local, ruled=False):
         """Whether the zone may be told about now; counts the notice when it may."""
         now = local.timestamp()
         found = self._record(zone, local)
-        if (quiet(local) or found["stopped"]
+        if (not ruled and quiet(local) or found["stopped"]
                 or found["count"] >= DAILY or now < found["after"]):
             return False
         found["count"], found["after"] = found["count"] + 1, now + APART
@@ -61,18 +82,15 @@ class AiringNotices:
 
     @callback
     def look(self, rooms):
-        self._tanks(rooms)
         zones = {zone["id"] for zone in self.monitor.settings["control"]["zones"] if zone["air_notify"]}
         local = dt_util.as_local(dt_util.utcnow())
-        wanted, shut, speakers = [], [], set()
+        self._tanks(rooms, local)
+        wanted, shut = [], []
         for room in rooms:
             if room["id"] not in zones:
                 continue
             air = room.get("air") or {}
             kind, key = air.get("kind"), room["id"]
-            targets = self.targets(key)
-            speakers.update(target for target in targets if target.startswith("media_player."))
-            screens = [target for target in targets if not target.startswith("media_player.")]
             if kind in ("airing", "close"):
                 if key in self.asked:  # the wish was heard
                     self.asked.discard(key)
@@ -81,33 +99,43 @@ class AiringNotices:
                 self.closing.discard(key)
                 self.said.discard(key)
             if kind == "close":
-                if screens and not quiet(local) and key not in self.closing:
+                screens, voices, ruled = self.route("aired", key, local)
+                if screens and (ruled or not quiet(local)) and key not in self.closing:
                     self.closing.add(key)
                     self._task(self._tell("💧 Vyvětráno", f"{room['name']}: zavři okno.", data(key), key, screens))
-                if key not in self.said:
-                    shut.append(room)
+                if voices and key not in self.said:
+                    shut.append((room, voices))
             elif kind == "vent" and (room.get("humidity") or 0) >= 65:
-                if screens and self.due(key, local):
+                screens, voices, ruled = self.route("air", key, local)
+                if screens and self.due(key, local, ruled):
                     self._task(self._send(room, screens))
-                if not (self._record(key, local)["stopped"] or local.timestamp() < self.later.get(key, 0)):
-                    wanted.append(room)
-        self._speak(local, wanted, shut, speakers)
+                if voices and not (self._record(key, local)["stopped"] or local.timestamp() < self.later.get(key, 0)):
+                    wanted.append((room, voices))
+        self._speak(local, wanted, shut)
 
-    def _speak(self, local, wanted, shut, speakers):
+    def route(self, kind, zone, local):
+        """(screens, voices, ruled) for a notice of a zone; a voice outside a rule keeps to the usual hours."""
         settings = self.monitor.settings
-        chosen = notify_targets(settings.get("voice_to")) or sorted(speakers)
-        if not chosen or not (wanted or shut) or not VOICE_FROM <= local.hour < VOICE_TO:
+        for rule in settings.get("notice_rules") or []:
+            if fits(rule, kind, zone, local, self.hass.states):
+                return notify_targets(rule["screens"]), notify_targets(rule["voices"]), True
+        targets = self.targets(zone)
+        speakers = [target for target in targets if target.startswith("media_player.")]
+        voices = notify_targets(settings.get("voice_to")) or speakers
+        return ([target for target in targets if target not in speakers],
+                voices if VOICE_FROM <= local.hour < VOICE_TO else [], False)
+
+    def _speak(self, local, wanted, shut):
+        """One sentence for all the rooms, on every device their routes name."""
+        presence = self.monitor.settings.get("voice_presence")
+        if not (wanted or shut) or presence and not self._is(presence, ("on",)):
             return
-        presence = settings.get("voice_presence")
-        if presence and not self._is(presence, ("on",)):
-            return
+        rooms = [room for room, _ in shut or wanted]
+        chosen = list(dict.fromkeys(target for _, voices in shut or wanted for target in voices))
+        names = together([room["name"] for room in rooms])
         if shut:
-            # Said over a programme too: an open window costs heat.
-            self.said.update(room["id"] for room in shut)
-            self._task(self._say(chosen, f"Vyvětráno: {together([room['name'] for room in shut])}. Můžeš zavřít."))
-            return
-        watched = settings.get("voice_quiet")
-        if watched and self._is(watched, ("on", "playing")):
+            self.said.update(room["id"] for room in rooms)
+            self._task(self._say(chosen, f"Vyvětráno: {names}. Můžeš zavřít."))
             return
         now, today, voice = local.timestamp(), local.date().isoformat(), self.voice
         if voice["day"] != today:
@@ -121,11 +149,10 @@ class AiringNotices:
         if voice["ignored"] >= VOICE_IGNORED:
             return
         voice.update(count=voice["count"] + 1, after=now + VOICE_APART)
-        self.asked = {room["id"] for room in wanted}
-        longest = max(room["air"]["minutes"] for room in wanted)
-        windows = "okno" if len(wanted) == 1 else "okna"
-        self._task(self._say(chosen, f"Je dobrá chvíle vyvětrat: {together([room['name'] for room in wanted])}. "
-                                     f"Otevři {windows} dokořán na {minutes(longest)}."))
+        self.asked = {room["id"] for room in rooms}
+        longest = max(room["air"]["minutes"] for room in rooms)
+        windows = "okno" if len(rooms) == 1 else "okna"
+        self._task(self._say(chosen, f"Je dobrá chvíle vyvětrat: {names}. Otevři {windows} dokořán na {minutes(longest)}."))
 
     def _is(self, entity, values):
         state = self.hass.states.get(entity)
@@ -144,13 +171,21 @@ class AiringNotices:
     def _task(self, job):
         self.entry.async_create_background_task(self.hass, job, "HEM airing notice")
 
-    def _tanks(self, rooms):
+    def _tanks(self, rooms, local):
         wanted = {zone["id"] for zone in self.monitor.settings["control"]["zones"] if zone["air_notify"]}
         full = {room["id"]: room["name"] for room in rooms if (room.get("dryer") or {}).get("full")}
         for zone in wanted & full.keys() - self.full:
-            self.entry.async_create_background_task(self.hass, self._tell(
-                "💧 Plná nádobka", f"{full[zone]}: odvlhčovač má plnou nádobku, vylij ji.",
-                {"tag": "hem-tank-" + zone, "url": "/smart-energy", "clickAction": "/smart-energy"}, zone), "HEM tank notice")
+            text = f"{full[zone]}: odvlhčovač má plnou nádobku, vylij ji."
+            screens, voices, ruled = self.route("tank", zone, local)
+            if not ruled:  # a full tank is said on the zone's own speakers at any hour
+                screens, voices = self.targets(zone), []
+            if screens:
+                self.entry.async_create_background_task(self.hass, self._tell(
+                    "💧 Plná nádobka", text,
+                    {"tag": "hem-tank-" + zone, "url": "/smart-energy", "clickAction": "/smart-energy"}, zone, screens),
+                    "HEM tank notice")
+            if voices:
+                self.entry.async_create_background_task(self.hass, self._say(voices, text), "HEM tank notice")
         self.full = set(full)
 
     def targets(self, zone):

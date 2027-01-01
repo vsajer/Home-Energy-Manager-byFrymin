@@ -79,7 +79,8 @@ def test_the_voice_is_careful(load, monkeypatch):
     module = load("airing_notices")
     monitor = SimpleNamespace(
         settings={"notify": "", "voice_to": "notify.mobile_app_tablet", "voice_presence": "binary_sensor.hall",
-                  "voice_quiet": "media_player.tv",
+                  "notice_rules": [{"what": ["air"], "zone": "", "days": "all", "from": "00:00", "to": "00:00",
+                                    "entity": "media_player.tv", "state": "on", "screens": "", "voices": ""}],
                   "control": {"zones": [{"id": "1", "air_notify": True}, {"id": "2", "air_notify": True}]}},
         controller=SimpleNamespace(config={"ev_notify_service": ""}))
     notices = module.AiringNotices(SimpleNamespace(states=states), None, monitor)
@@ -95,7 +96,7 @@ def test_the_voice_is_careful(load, monkeypatch):
 
     look("vent", 9)  # nobody there
     states["binary_sensor.hall"].state = "on"
-    look("vent", 9)  # over the television
+    look("vent", 9)  # a rule keeps quiet over the television
     states["media_player.tv"].state = "off"
     look("vent", 7)  # too early
     assert said == []
@@ -125,3 +126,21 @@ def test_the_voice_gives_up_when_ignored(load, monkeypatch):
         clock[0] = datetime(2026, 1, 5, hour)
         notices.look([{"id": "1", "name": "Bath", "humidity": 70, "air": {"kind": "vent", "minutes": 3}}])
     assert said == [["media_player.hall"], ["media_player.hall"]]
+
+
+def test_a_rule_of_the_notices_fits_its_time_day_and_situation(load):
+    module = load("airing_notices")
+    rule = {"what": ["air"], "zone": "1", "days": "work", "from": "22:00", "to": "06:00",
+            "entity": "person.me", "state": "off"}
+    states = {"person.me": SimpleNamespace(state="not_home")}
+    monday, saturday = datetime(2026, 1, 5, 23), datetime(2026, 1, 10, 23)
+    assert module.fits(rule, "air", "1", monday, states)
+    assert module.fits(rule, "air", "1", datetime(2026, 1, 5, 5, 59), states)
+    assert not module.fits(rule, "air", "1", datetime(2026, 1, 5, 12), states)
+    assert not module.fits(rule, "air", "1", saturday, states)
+    assert not module.fits(rule, "air", "2", monday, states)
+    assert not module.fits(rule, "tank", "1", monday, states)
+    states["person.me"].state = "home"
+    assert not module.fits(rule, "air", "1", monday, states)
+    rule |= {"state": "is", "value": "Home"}
+    assert module.fits(rule, "air", "1", monday, states)
