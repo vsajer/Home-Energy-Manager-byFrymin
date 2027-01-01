@@ -1,5 +1,12 @@
 # Změny
 
+## 7.0.0
+
+- **Pravidla upozornění:** nové menu pod „Pohyb v domě“. U každého pravidla si nastavíš TH zónu, dny, čas, situaci (libovolné zařízení nebo čidlo), čeho se týká, kam poslat a kde říct nahlas. Bez zařízení HEM mlčí.
+- **Hlas:** tablet, telefon nebo reproduktor řekne, kdy je dobré vyvětrat a kdy už je vyvětráno. Ohleduplně: jen když je někdo tady, jednou větou za všechny místnosti, nejvýš třikrát denně.
+- **Graf bez měřiče:** příkon za 24 hodin se kreslí z virtuálního odhadu.
+- **Dlaždice TH zóny:** symbol okna a stáří posledního větrání.
+
 ## 6.14.0
 
 - **PRYČ řídí časová osa:** každý záznam topení, vlhkosti i chlazení má volbu „PRYČ povoleno / zakázáno“ a vlastní posun, kladný i záporný. Platí pro hlavice, kotel, klimu, odvlhčovač, ventilátor i přímotop s regulátorem. Přepínače PRYČ z nastavení zmizely.
