@@ -1,9 +1,9 @@
 // The heating: its picture, the detail behind the card, the settings tab and the gas price list.
 // The elements are rendered into the panel's own tree, so the panel's styles apply.
 
-import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.11.0";
-import { DAYS, clock, dayParts, recordTime, sunTimes, today, valueNow } from "./axis.js?v=6.11.0";
-import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.11.0";
+import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.11.1";
+import { DAYS, clock, dayParts, recordTime, sunTimes, today, valueNow } from "./axis.js?v=6.11.1";
+import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.11.1";
 
 const number = (value, digits = 1) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
 const known = Number.isFinite;
@@ -2793,7 +2793,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
       const state = states[head], value = heating?.sent?.[head], valve = head.startsWith("climate.");
       const order = !heating ? "nic, TH zóna hlavice neřídí"
         : heating.output !== "valve" ? heating.active ? "zapnout" : "vypnout"
-        : !known(value) ? "zatím nic" : heating.runs ? `nastavit ${number(value)} °C` : `teď nic, naposledy ${number(value)} °C`;
+        : !known(value) ? heating.runs ? "zatím nic" : "teď nic, kotel netopí" : heating.runs ? `nastavit ${number(value)} °C` : `teď nic, naposledy ${number(value)} °C`;
       rows.push({ key:"head:" + head, icon:"mdi:radiator", kind:heads.length > 1 ? named(head) : valve ? "Hlavice" : "Topidlo",
         short:lost(state) ? "neodpovídá" : valve && known(state.attributes.temperature) ? `${number(state.attributes.temperature)} °C` : power(state),
         name:named(head), order, told:lost(state) ? "neodpovídá" : valve ? climate(state) : power(state),
@@ -2818,10 +2818,12 @@ class SmartEnergyHeatingZones extends HeatingPart {
     }
     const boiler = states["sensor.smart_energy_heating"]?.attributes.control;
     if (settings.drives && boiler?.enabled) {
-      const order = known(boiler.setpoint) ? `teplota vody ${number(boiler.setpoint)} °C` : "teď nic";
-      const entities = this.state?.settings.entities ?? {};
-      rows.push({ key:"boiler", icon:"mdi:water-boiler", kind:"Kotel", short:known(boiler.setpoint) ? `${number(boiler.setpoint)} °C` : "teď nic",
-        name:"Kotel", order, told:boiler.text ?? "", label:"Stav", graph:{ entity:entities.target || entities.supply, title:"Kotel · teplota vody" } });
+      // Nothing is asked of a boiler that stands, whether that is told as nothing or as zero.
+      const water = boiler.setpoint > 0 ? `${number(boiler.setpoint)} °C` : "netopí";
+      const entities = this.state?.entities ?? {};
+      rows.push({ key:"boiler", icon:"mdi:water-boiler", kind:"Kotel", short:water,
+        name:"Kotel", order:boiler.setpoint > 0 ? `teplota vody ${water}` : "netopit", told:boiler.text ?? "", label:"Stav",
+        graph:{ entity:entities.target || entities.supply, title:"Kotel · teplota vody" } });
     }
     return rows;
   }

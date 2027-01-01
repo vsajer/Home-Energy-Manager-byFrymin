@@ -1,5 +1,10 @@
 # Změny
 
+## 6.11.1
+
+- **Kotel v okně zóny:** když netopí, píše „netopí“ místo „0 °C“ a má graf teploty vody.
+- **Hlavice:** dokud kotel netopí, je u povelu napsáno proč nic nedostávají.
+
 ## 6.11.0
 
 - **Okno TH zón je jen pro čtení:** hodnoty, stav a grafy. Zóny se nastavují v Nastavení → TH zóny; ruční tlačítka z okna zmizela.
