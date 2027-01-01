@@ -1486,6 +1486,10 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const kinds = { air:"Výzva k větrání", aired:"Vyvětráno", tank:"Plná nádobka" };
     host.replaceChildren(...rules.map((rule, index) => {
       const change = (apply) => this.save((settings) => { apply(settings.notice_rules[index]); });
+      // Only a dehumidifier whose zone has a full tank sensor and notices on can ever send the third kind.
+      const chosen = rule.zone.split(",").filter(Boolean);
+      const tanks = zones.filter((zone) => zone.air_notify && zone.dryer && zone.dry_tank && (!chosen.length || chosen.includes(zone.id)))
+        .map((zone) => this.hass.states[zone.dryer]?.attributes.friendly_name ?? zone.dryer);
       const field = (label, input) => make("label", { className:"form-row" }, make("span", { textContent:label }), input);
       const bind = (input, apply) => {
         input.addEventListener("change", (event) => { event.stopPropagation(); change((target) => apply(target, input)); });
@@ -1496,7 +1500,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       const time = (key) => bind(make("input", { type:"time", value:rule[key] }), (target, input) => { target[key] = input.value.slice(0, 5) || "00:00"; });
       const name = bind(make("input", { type:"text", maxLength:60, value:rule.name, placeholder:"například Noc nebo Film" }),
         (target, input) => { target.name = input.value; });
-      const what = Object.entries(kinds).map(([kind, label]) => field(label,
+      const named = { ...kinds, tank:`${kinds.tank}: ${tanks.length ? tanks.join(", ") : "žádný odvlhčovač ji nehlásí"}` };
+      const what = Object.entries(named).map(([kind, label]) => field(label,
         bind(make("input", { type:"checkbox", checked:rule.what.includes(kind) }), (target, input) => {
           target.what = input.checked ? [...target.what, kind] : target.what.filter((item) => item !== kind);
         })));
