@@ -2738,7 +2738,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
       // What the radiator heads of the zone do; a valve also tells the setpoint it has been given.
       const { setpoints } = heating, silent = setpoints && !setpoints.length;
       const warms = heating.runs && heating.on && !heating.window && (setpoints ? heating.text === "Přitápí." : Boolean(heating.active));
-      const state = silent ? "mute" : warms ? "on" : "off", icon = thIcon("radiator", warms);
+      const state = silent ? "mute" : warms ? "on" : "off", icon = thIcon("radiator", warms && !silent);
       const told = setpoints?.length ? [...new Set(setpoints)].map((value) => number(value)).join("/") + "°" : "";
       const mark = make("i", { className:"zone-head", title:silent ? "Hlavice neodpovídá" : `Hlavice: ${heating.text}${told ? ` Nastaveno ${told}.` : ""}` }, icon, told);
       mark.dataset.state = state;
