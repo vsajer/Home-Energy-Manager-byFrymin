@@ -1,5 +1,12 @@
 # Změny
 
+## 6.14.0
+
+- **PRYČ řídí časová osa:** každý záznam topení, vlhkosti i chlazení má volbu „PRYČ povoleno / zakázáno“ a vlastní posun, kladný i záporný. Platí pro hlavice, kotel, klimu, odvlhčovač, ventilátor i přímotop s regulátorem. Přepínače PRYČ z nastavení zmizely.
+- **Hodiny:** velký čas nad schématem energie.
+- **Ostatní:** bez skutečného měření domu ukazuje nulu.
+- **Ikony TH zón:** vlastní a pohyblivé, když zařízení běží; nový obrázek kotle.
+
 ## 6.13.0
 
 - **Baterie:** u domácí baterie i u auta je vidět, kolik kWh v ní je z celé kapacity; u auta i odhad skutečné kapacity z nabíjení.

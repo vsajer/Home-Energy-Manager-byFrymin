@@ -3,7 +3,7 @@
 from re import fullmatch
 
 DOMAIN = "smart_energy"
-VERSION = "6.13.0"
+VERSION = "6.14.0"
 NAME = "Home Energy Manager by Frymin"
 SHORT_NAME = "HEM"
 
