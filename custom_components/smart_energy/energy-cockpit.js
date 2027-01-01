@@ -376,6 +376,39 @@ function updateFields(root, values) {
 const wire = (id, path) => `<g data-wire="${id}">
   <path class="track" d="${path}"/><path class="pulse" d="${path}"/></g>`;
 
+// A battery of both cards: a prism of thin slices seen a little from above. Lit slices are the charge, silver ones the room left.
+const STACK_STEP = 34.5;
+const batteryStack = (extra = "") => `<svg class="stack" viewBox="112 70 350 460" preserveAspectRatio="none" aria-hidden="true">
+  <defs><linearGradient id="stack-shade" gradientUnits="userSpaceOnUse" x1="118" x2="455" y1="0" y2="0">
+    <stop offset="0" stop-color="#000" stop-opacity=".14"/><stop offset=".16" stop-color="#fff" stop-opacity=".05"/>
+    <stop offset=".28" stop-color="#fff" stop-opacity=".72"/><stop offset=".4" stop-color="#fff" stop-opacity=".03"/>
+    <stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient></defs>
+  <path class="casing" d="M118 468 212 495 455 462V480Q452 499 425 504L240 527Q220 529 198 523L138 508Q118 502 118 488Z"/>
+  ${Array.from({ length:10 }, (_, index) => {
+    const y = (base) => base - index * STACK_STEP;
+    return `<path class="slice" d="M118 ${y(468)} 212 ${y(495)} 455 ${y(462)}V${y(462 - STACK_STEP)}L212 ${y(495 - STACK_STEP)} 118 ${y(468 - STACK_STEP)}Z"/>`;
+  }).join("")}
+  <path class="shade" d="M118 123 212 150 455 117V462L212 495 118 468Z"/>
+  <path class="casing" d="M118 123V96Q120 79 150 76L425 72Q453 72 455 92V117L212 150Z"/>
+  ${extra}</svg>`;
+
+const stackStyles = `
+  .stack { display:block; width:50px; height:64px; overflow:visible; filter:drop-shadow(0 3px 5px #02070dcc); }
+  .stack .casing { fill:#0b0c0f; }
+  .stack .slice { fill:#c6c3c6; stroke:#575257; stroke-width:4.5; stroke-linejoin:round; }
+  .stack .slice[data-lit] { fill:var(--battery-color); stroke:#3f5c0d; stroke-opacity:.8; }
+  .stack [data-lit] ~ .shade { opacity:1; }
+  .stack .shade { fill:url(#stack-shade); pointer-events:none; }
+  [data-level] { --battery-color:#a9d53a; } [data-level="low"] { --battery-color:#ff5a52; } [data-level="medium"] { --battery-color:#ffb52e; }
+`;
+
+function fillStack(element, soc) {
+  element.dataset.level = soc === null || soc > 40 ? "high" : soc <= 20 ? "low" : "medium";
+  // What little is left still shows as one slice.
+  const lit = soc > 0 ? Math.max(1, Math.round(soc / 10)) : 0;
+  element.querySelectorAll(".slice").forEach((slice, index) => slice.toggleAttribute("data-lit", index < lit));
+}
+
 class SmartEnergySolar extends HTMLElement {
   constructor() {
     super();
@@ -396,28 +429,16 @@ class SmartEnergySolar extends HTMLElement {
       .node.battery { left:calc(var(--x) - 14px); transform:translateY(-50%); width:auto; padding:0; grid-template-columns:auto auto;
         column-gap:7px; justify-items:start; align-content:center; text-align:left; white-space:nowrap; }
       .node.battery .cell { grid-row:1 / span 4; align-self:center; }
-      /* Both batteries are a dark casing with a stack of slices: lit ones are the charge, silver ones the room left. */
-      .cell { position:relative; width:40px; height:68px; box-sizing:border-box; margin:6px 0 0; border-radius:10px / 7px; --battery-color:#8fd12a;
-        background:linear-gradient(90deg,#05070a,#2b3236 30%,#15191c 70%,#05070a); box-shadow:0 0 0 1px #4a565d,0 4px 7px #02070dcc; }
-      .cell .tip { position:absolute; z-index:1; top:3px; left:4px; right:4px; height:7px; border-radius:50%; background:linear-gradient(#59646a,#1b2124); }
-      .cell[data-level="low"] { --battery-color:#ff5a52; }
-      .cell[data-level="medium"] { --battery-color:#ffb52e; }
-      .cell .charge { position:absolute; inset:auto 4px 5px; height:55px; overflow:hidden; border-radius:3px / 5px; }
-      .cell .charge::before, .cell .charge > i { content:""; position:absolute; inset:auto 0 0; }
-      .cell .charge::before { height:100%; opacity:.75; background:repeating-linear-gradient(to top,#b9c2c7 0 4px,#0000 4px 5.5px); }
-      .cell .charge > i { height:var(--soc,0%); transition:height .6s ease;
-        background:repeating-linear-gradient(to top,var(--battery-color) 0 4px,#101518 4px 5.5px); }
-      .cell .charge::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,#0006,#fff6 28%,#0000 55%,#0007); }
-      .cell[data-empty] .charge > i { display:none; }
-      .cell svg { position:absolute; z-index:2; inset:0; width:100%; height:100%; overflow:visible; }
-      .cell svg path { fill:color-mix(in srgb,var(--battery-color) var(--bolt,20%),#fff); stroke:#0b0d0e99; stroke-width:.8; filter:drop-shadow(0 0 4px var(--battery-color)); }
+      .cell { position:relative; width:50px; height:64px; margin:6px 0 0; --battery-color:#a6d832; }
+      ${stackStyles}
+      .cell .bolt { fill:color-mix(in srgb,var(--battery-color) var(--bolt,20%),#fff); stroke:#0b0d0e; stroke-width:7; filter:drop-shadow(0 0 4px var(--battery-color)); }
       /* Above a low charge the bolt has a dark ground, so it can keep the colour. */
       .cell[data-low-charge] { --bolt:85%; }
       /* The slices speak for themselves; the bolt comes only with a flow. */
-      .cell:not([data-flow]) svg { display:none; }
-      .cell[data-flow="charge"] svg path { animation:cell-charge 1.6s ease-in-out infinite; }
+      .cell:not([data-flow]) .bolt { display:none; }
+      .cell[data-flow="charge"] .bolt { animation:cell-charge 1.6s ease-in-out infinite; }
       @keyframes cell-charge { 50% { opacity:.45; } }
-      @media (prefers-reduced-motion: reduce) { .cell svg path { animation:none !important; } .cell .charge > i { transition:none; } }
+      @media (prefers-reduced-motion: reduce) { .cell .bolt { animation:none !important; } }
       .loads[data-five] .node { width:19.5%; padding-inline:1px; }
       .loads .boiler { --x:13%; }
       .loads .wallbox { --x:36.5%; }
@@ -634,7 +655,7 @@ class SmartEnergySolar extends HTMLElement {
         <span class="chip chip-pv" data-field="chip-pv"></span>
         <span class="chip chip-grid" data-field="chip-grid"></span>
         <span class="chip chip-house" data-field="chip-house"></span>
-        <div class="node battery"><span class="cell" aria-hidden="true"><span class="tip"></span><span class="charge"><i></i></span><svg viewBox="0 0 38 68"><path d="M22.5 17 L11 36.5 H18.6 L15.4 52 L27.4 31 H19.8 Z"/></svg></span>
+        <div class="node battery"><span class="cell" aria-hidden="true">${batteryStack('<path class="bolt" d="M318 200 230 330h50L258 440 360 295h-55Z"/>')}</span>
           <span class="name">Baterie</span><strong data-field="soc"></strong><small data-field="battery"></small>
           <div class="battery-daily"><small title="Dnes do baterie" data-field="battery-plus"></small>
           <small title="Dnes z baterie" data-field="battery-minus"></small></div></div>
@@ -903,9 +924,7 @@ class SmartEnergySolar extends HTMLElement {
     const alarmInfo = data.inverter_alarm_status === "normal" ? "" :
       faultWords(data);
     const cell = root.querySelector(".cell"), soc = Number.isFinite(data.battery_soc) ? data.battery_soc : null;
-    cell.dataset.level = soc === null || soc > 40 ? "high" : soc <= 20 ? "low" : "medium";
-    cell.style.setProperty("--soc", Math.max(0, Math.min(100, soc ?? 0)) + "%");
-    cell.toggleAttribute("data-empty", !(soc > 0));
+    fillStack(cell, soc);
     cell.toggleAttribute("data-low-charge", soc === null || soc < 35);
     // The bolt glows while the battery works and pulses while it charges.
     if (battery) cell.dataset.flow = battery > 0 ? "charge" : "discharge";
@@ -1416,19 +1435,10 @@ class SmartEnergyVehicle extends HTMLElement {
       .soc { display:grid; gap:8px; font-size:12px; color:#c1d9e8; padding:0 5px 10px; }
       .soc-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
       .soc strong { color:#f0ffe7; }
-      .battery-track { position:relative; height:28px; margin-right:6px; padding:4px 5px; border:1px solid #4a565d;
-        border-radius:9px / 13px; background:linear-gradient(#05070a,#2b3236 30%,#15191c 70%,#05070a);
-        box-shadow:0 2px 4px #07111b99; --battery-color:#8fd12a; }
-      .battery-track[data-level="low"] { --battery-color:#ff726f; }
-      .battery-track[data-level="medium"] { --battery-color:#ffc45e; }
-      .battery-track::after { content:""; position:absolute; left:100%; top:50%; translate:0 -50%;
-        width:6px; height:12px; background:linear-gradient(#b8cbd0,#5c7c8a); border-radius:0 3px 3px 0; }
-      .battery-segments { display:grid; position:relative; grid-template-columns:repeat(10,minmax(0,1fr)); gap:2px; height:100%; }
-      .battery-segment { position:relative; overflow:hidden; border-radius:3px / 8px; background:linear-gradient(#d3dadd,#939da3 55%,#5f696f); }
-      .battery-segment::before { content:""; display:block; height:100%; width:var(--segment-fill,0%);
-        background:linear-gradient(#ffffff90,transparent 45%,#0005),var(--battery-color); }
-      .battery-limit { position:absolute; left:clamp(1px,var(--soc-limit,0%),calc(100% - 1px));
-        inset-block:-2px; width:2px; border-radius:2px; background:#f3faff; box-shadow:0 0 0 1px #172e41; }
+      ${stackStyles}
+      .soc-top { display:flex; align-items:center; gap:12px; } .soc-top .soc-heading { flex:1; }
+      .battery-track { --battery-color:#a6d832; }
+      .stack .battery-limit { fill:none; stroke:#fff; stroke-width:11; stroke-linejoin:round; } .stack .battery-limit[hidden] { display:none; }
       .charge-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin:0; }
       .charge-stats dd { color:#f0ffe7; }
       .charge-stats > div[hidden] { display:none; }
@@ -1499,12 +1509,11 @@ class SmartEnergyVehicle extends HTMLElement {
           </g>
         </svg>
         <div class="soc">
-          <div class="soc-heading"><span>Nabití auta</span><strong data-field="soc"></strong></div>
-          <div class="battery-track" role="progressbar" aria-label="Nabití auta" aria-valuemin="0" aria-valuemax="100">
-            <div class="battery-segments" aria-hidden="true">
-              ${'<span class="battery-segment"></span>'.repeat(10)}
-              <span class="battery-limit" hidden></span>
+          <div class="soc-top">
+            <div class="battery-track" role="progressbar" aria-label="Nabití auta" aria-valuemin="0" aria-valuemax="100">
+              ${batteryStack('<path class="battery-limit" d="M118 468 212 495 455 462" hidden><title></title></path>')}
             </div>
+            <div class="soc-heading"><span>Nabití auta</span><strong data-field="soc"></strong></div>
           </div>
           <dl class="charge-stats">
             <div><dt>Rychlost nabíjení</dt><dd data-field="rate"></dd></div>
@@ -1606,19 +1615,15 @@ class SmartEnergyVehicle extends HTMLElement {
       button.title = step > 0 && data.vehicle_car_limit != null && target >= data.vehicle_car_limit ? "Výš nedovolí limit v autě" : "";
     }
     const battery = root.querySelector(".battery-track");
-    battery.dataset.level = soc === null || soc > 40 ? "high" : soc <= 20 ? "low" : "medium";
-    battery.querySelectorAll(".battery-segment").forEach((segment, index) => {
-      const percent = Math.max(0, Math.min(100, ((soc ?? 0) - index * 10) * 10));
-      segment.style.setProperty("--segment-fill", percent + "%");
-    });
-    battery.style.setProperty("--soc-limit", (target ?? 0) + "%");
+    fillStack(battery, soc);
     if (soc === null) battery.removeAttribute("aria-valuenow");
     else battery.setAttribute("aria-valuenow", soc);
     const socText = lastReading(liveSoc, soc, (value) => display(value, "%"));
     battery.setAttribute("aria-valuetext", soc === null ? "Neznámý stav" : socText);
     const marker = root.querySelector(".battery-limit");
-    marker.hidden = target === null;
-    marker.title = target === null ? "" : "Limit HEM " + display(target, "%");
+    marker.toggleAttribute("hidden", target === null);
+    marker.style.transform = `translateY(${-(target ?? 0) / 10 * STACK_STEP}px)`;
+    marker.querySelector("title").textContent = target === null ? "" : "Limit HEM " + display(target, "%");
     const reached = liveSoc !== null && target !== null && liveSoc >= target;
     const eta = charging && data.ev_w > 0 && capacity > 0 && liveSoc !== null && target !== null && !reached
       ? Math.ceil((target - liveSoc) / 100 * capacity * 60000 / (data.ev_w * efficiency)) : null;
