@@ -108,6 +108,7 @@ class ZoneDryers:
                 wanted, forced, told["reason"] = False, True, hush
             if full:
                 wanted, forced, told["reason"] = False, True, "Plná nádobka, vylij ji."
+            told["wanted"] = wanted
             if wanted == on:
                 continue
             rested = forced or (dt_util.utcnow() - state.last_changed).total_seconds() >= REST_SECONDS

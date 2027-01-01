@@ -62,6 +62,7 @@ def test_a_valve_goes_to_manual_and_its_setpoint_follows_its_own_thermometer(fla
     flat.start(VALVE)
     # The room lacks 1 °C, so the valve has to want 2 °C more than it measures by the hot radiator.
     assert flat.calls == [("climate.kitchen", "set_hvac_mode", None), ("climate.kitchen", "set_temperature", 27)]
+    assert flat.shown["sent"] == {"climate.kitchen": 27}
     flat.calls.clear()
     flat.house.states["climate.kitchen"].attributes["current_temperature"] = 26
     flat.house.run(200)

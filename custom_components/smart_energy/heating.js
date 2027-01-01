@@ -2292,7 +2292,7 @@ class SmartEnergyHistory extends ChartPart {
   }
 
   chart() {
-    const { entity, title } = this.graph, state = this.hass.states[entity], source = historyOf(entity);
+    const { entity, title, read } = this.graph, state = this.hass.states[entity], source = read ? { entity, read } : historyOf(entity);
     const boolean = state?.state === "on" || state?.state === "off";
     const unit = source.read ? "°C" : state?.attributes.unit_of_measurement ?? "";
     return this.plot({ title, ...source, boolean, text:(value) => number(value) + (unit ? " " + unit : "") });
@@ -2556,13 +2556,14 @@ class SmartEnergyHeatingZones extends HeatingPart {
         @keyframes zone-spin { to { rotate:360deg; } } @keyframes zone-blink { 50% { scale:1.18; } }
         .zone-detail:empty { display:none; } .zone-detail { margin-top:10px; padding:12px; border:1px solid #6d94b566; border-radius:16px; background:linear-gradient(150deg,#1b2f45,#0e1826 70%); }
         .zone-detail h4 { margin:12px 0 6px; font-size:12px; text-transform:uppercase; color:#8fa3b6; }
-        .zone-values { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; text-align:center; } .zone-values div { padding:8px; border-radius:12px; background:#ffffff0d; } .zone-values strong { display:block; font-size:24px; } .zone-values small { font-size:11.5px; color:#a9bccd; }
+        .zone-values { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; text-align:center; } .zone-values > * { padding:8px; border:1px solid transparent; border-radius:12px; background:#ffffff0d; color:inherit; font:inherit; } .zone-values button, .zone-icons button { cursor:pointer; } .zone-values [aria-pressed=true], .zone-icons [aria-pressed=true] { border-color:#8fd2ff; background:#1597ff55; }
+        .zone-icons { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; } .zone-icons button { display:grid; justify-items:center; align-content:start; gap:2px; flex:1 1 84px; max-width:160px; min-width:0; padding:8px 6px; color:inherit; font:inherit; border:1px solid #ffffff22; border-radius:13px; background:#ffffff0d; } .zone-icons ha-icon { --mdc-icon-size:30px; } .zone-icons b, .zone-icons small { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; } .zone-icons small { color:#b8cbdc; } .zone-values strong { display:block; font-size:24px; } .zone-values small { font-size:11.5px; color:#a9bccd; }
         .zone-banner { margin-top:10px; padding:10px 12px; border-radius:12px; background:#ffffff0d; } .zone-banner b { display:block; font-size:18px; } .zone-banner small { color:#d6e6f5; } .zone-banner[data-kind=vent] { background:linear-gradient(160deg,#1597ff,#0758ad); } .zone-banner[data-kind=close] { background:#0f7a45; }
-        .zone-detail p { margin:8px 0 0; font-size:13px; color:#d6e6f5; } .zone-charts:empty, .zone-charts[hidden] { display:none; } .zone-charts smart-energy-history { margin-top:10px; }
+        .zone-detail p { margin:8px 0 0; font-size:13px; color:#d6e6f5; } .zone-device-told { display:grid; gap:2px; margin-top:8px; padding:9px 11px; border-radius:12px; background:#ffffff0d; font-size:13px; overflow-wrap:anywhere; } .zone-device-told small { font-size:12px; color:#b8cbdc; } .zone-charts smart-energy-history { margin-top:10px; }
         .zone-bar { display:flex; align-items:center; gap:8px; margin-top:6px; } .zone-bar > em { width:62px; font-style:normal; font-size:12px; color:#a9bccd; } .zone-bar > div { flex:1; display:flex; height:28px; overflow:hidden; border-radius:8px; }
         .zone-bar span { display:flex; align-items:center; justify-content:center; overflow:hidden; font-size:11.5px; font-weight:700; background:#1f6f96; border-right:1px solid #0e1826; } .zone-bar[data-warm] span { background:#8a5026; }
         .zone-airings { margin:0; padding:0; list-style:none; } .zone-airings li { display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-top:1px solid #ffffff17; font-size:13px; }
-      </style><div class="zone-cards"></div><div class="zone-detail"></div><div class="zone-charts"><smart-energy-history data-of="temperature" hidden></smart-energy-history><smart-energy-history data-of="humidity" hidden></smart-energy-history></div><p class="hint zone-none" hidden>Zatím tu není žádná TH zóna. Přidej ji v Nastavení → TH zóny.</p><p class="message heat-message" role="status"></p>`;
+      </style><div class="zone-cards"></div><div class="zone-detail"></div><div class="zone-charts"><smart-energy-history hidden></smart-energy-history></div><p class="hint zone-none" hidden>Zatím tu není žádná TH zóna. Přidej ji v Nastavení → TH zóny.</p><p class="message heat-message" role="status"></p>`;
     if (this.hasAttribute("card")) this.live();
   }
 
@@ -2575,7 +2576,8 @@ class SmartEnergyHeatingZones extends HeatingPart {
   // The window of the zones only reads: which sensors a zone has and what its day looks like.
   open(hass, call) {
     this.hass = hass;
-    this.drawn = this.graphed = null;
+    this.drawn = this.graphed = this.shown = null;
+    this.chartHost ??= this.querySelector(".zone-charts");
     this.live();
     return super.open(hass, call);
   }
@@ -2592,15 +2594,17 @@ class SmartEnergyHeatingZones extends HeatingPart {
     const sensors = this.state?.settings.control.zones ?? [];
     // The window always has one zone to tell about.
     if (!this.hasAttribute("card") && !zones.some(({ id }) => id === this.chosen)) this.chosen = zones[0]?.id ?? null;
-    const key = JSON.stringify([zones, sensors, this.chosen, this.options]);
+    const zone = zones.find(({ id }) => id === this.chosen), found = sensors.find(({ id }) => id === this.chosen);
+    const devices = zone && found ? this.devices(zone, found) : [];
+    const key = JSON.stringify([zones, sensors, devices, this.chosen, this.shown, this.options]);
     if (key === this.drawn) return;
     this.drawn = key;
     const active = this.getRootNode().activeElement, focused = [...this.querySelectorAll("button")].indexOf(active);
+    this.chartHost ??= this.querySelector(".zone-charts");
     this.find(".zone-none").hidden = zones.length > 0;
     this.find(".zone-cards").replaceChildren(...zones.map((zone) => this.tile(zone)));
-    const zone = zones.find(({ id }) => id === this.chosen), found = sensors.find(({ id }) => id === this.chosen);
-    this.find(".zone-detail").replaceChildren(...zone ? this.detail(zone, found) : []);
-    this.charts(zone, found);
+    this.find(".zone-detail").replaceChildren(...zone ? this.detail(zone, found, devices) : []);
+    if (!this.hasAttribute("card")) this.charts(zone, found, devices);
     if (focused >= 0) this.querySelectorAll("button")[focused]?.focus();
   }
 
@@ -2620,19 +2624,26 @@ class SmartEnergyHeatingZones extends HeatingPart {
     return rooms.sort(order);
   }
 
-  // Fetched again only for another zone, not with every change of a value.
-  charts(zone, found) {
-    const entities = ["temperature", "humidity"].map((kind) => zone && found?.[kind] || "");
-    const key = JSON.stringify([zone?.id, entities]);
+  // A graph appears for what has been clicked; it is fetched again only for another choice.
+  charts(zone, found, devices) {
+    const chart = this.chartHost.firstElementChild;
+    const measured = ["temperature", "humidity"].includes(this.shown);
+    const graph = measured ? { entity:found?.[this.shown], title:`${zone?.name} · ${this.shown === "temperature" ? "teplota" : "vlhkost"}` }
+      : devices.find(({ key }) => key === this.shown)?.graph;
+    const key = JSON.stringify([zone?.id, this.shown, graph?.entity]);
+    chart.hidden = !graph?.entity;
     if (key === this.graphed) return;
     this.graphed = key;
-    this.querySelectorAll(".zone-charts smart-energy-history").forEach((chart, index) => {
-      chart.hidden = !entities[index];
-      if (chart.hidden) return;
-      chart.hass = this.hass;
-      chart.graph = { entity:entities[index], title:`${zone.name} · ${index ? "vlhkost" : "teplota"}` };
-      chart.chart();
-    });
+    if (chart.hidden) return;
+    chart.hass = this.hass;
+    chart.graph = graph;
+    chart.chart();
+  }
+
+  choose(key) {
+    this.shown = this.shown === key ? null : key;
+    this.live();
+    if (this.shown) this.chartHost.scrollIntoView({ block:"nearest" });
   }
 
   adviceText(air) {
@@ -2683,18 +2694,27 @@ class SmartEnergyHeatingZones extends HeatingPart {
     tile.addEventListener("click", () => {
       // On a dashboard the tile opens the window of the zones.
       if (this.hasAttribute("card")) return this.dispatchEvent(new CustomEvent("hem-open-detail", { detail:"heating-zones:" + id, bubbles:true, composed:true }));
+      if (this.chosen !== id) this.shown = null;
       this.chosen = id;
       this.live();
     });
     return tile;
   }
 
-  detail(zone, settings) {
+  detail(zone, settings, devices) {
     const { name, temperature, humidity, window, motion, heating, air, airings, dryer, ac, absolute, outside_absolute:outside } = zone;
-    const value = (text, label) => make("div", {}, make("strong", { textContent:text }), make("small", { textContent:label }));
+    // A value with a sensor behind it opens its graph.
+    const value = (text, label, kind) => {
+      const inside = [make("strong", { textContent:text }), make("small", { textContent:label })];
+      if (!kind || !settings?.[kind]) return make("div", {}, ...inside);
+      const button = make("button", { type:"button", title:`${label}: ukázat graf` }, ...inside);
+      button.setAttribute("aria-pressed", String(this.shown === kind));
+      button.addEventListener("click", () => this.choose(kind));
+      return button;
+    };
     const parts = [make("b", { textContent:name }), make("div", { className:"zone-values" },
-      value(known(temperature) ? number(temperature) + " °C" : "—", "teplota"),
-      value(known(humidity) ? number(humidity, 0) + " %" : "—", "vlhkost"),
+      value(known(temperature) ? number(temperature) + " °C" : "—", "teplota", "temperature"),
+      value(known(humidity) ? number(humidity, 0) + " %" : "—", "vlhkost", "humidity"),
       value(known(absolute) ? number(absolute) : "—", known(outside) ? `g vody v m³ · venku ${number(outside)}` : "g vody v m³"))];
     if (air) {
       const why = !known(outside) || !known(absolute) ? "" : air.kind === "no" ? "Venku není vzduch dost suchý." : `Venku je v m³ o ${number(absolute - outside)} g vody méně.`;
@@ -2720,8 +2740,24 @@ class SmartEnergyHeatingZones extends HeatingPart {
         ...settings.dry ? [bar("Vlhkost", settings.dry_program.rows, " %", false)] : []];
       if (bars.length) parts.push(make("h4", { textContent:"Program dnes" }), ...bars);
     }
-    if (dryer) parts.push(make("h4", { textContent:dryer.fan ? "Ventilátor" : dryer.vent ? "Rekuperace" : "Odvlhčovač" }), make("p", { textContent:this.dryerText(dryer) }));
-    if (ac) parts.push(make("h4", { textContent:"Klimatizace" }), make("p", { textContent:this.acText(ac) }));
+    if (devices.length) {
+      const icons = devices.map((device) => {
+        const icon = make("ha-icon");
+        icon.setAttribute("icon", device.icon);
+        const button = make("button", { type:"button", title:device.name }, icon, make("b", { textContent:device.kind }), make("small", { textContent:device.short }));
+        button.setAttribute("aria-pressed", String(this.shown === device.key));
+        button.addEventListener("click", () => this.choose(device.key));
+        return button;
+      });
+      parts.push(make("div", { className:"zone-icons" }, ...icons));
+      const device = devices.find(({ key }) => key === this.shown);
+      if (device) parts.push(make("div", { className:"zone-device-told" }, make("b", { textContent:device.name }),
+        make("span", { textContent:`${device.lead ?? "Povel HEM"}: ${device.order}` }),
+        ...device.told ? [make("small", { textContent:`${device.label ?? "Zařízení"}: ${device.told}` })] : [],
+        ...device.note ? [make("small", { textContent:device.note })] : [],
+        ...device.graph?.entity ? [] : [make("small", { textContent:"Graf tu není, chybí entita." })]));
+    }
+    parts.push(this.chartHost);
     if (airings?.length) {
       parts.push(make("h4", { textContent:"Poslední větrání" }), make("ul", { className:"zone-airings" }, ...airings.map((found) => make("li", {},
         make("span", { textContent:new Date(found.at * 1000).toLocaleString("cs-CZ", { day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit" }) }),
@@ -2730,6 +2766,64 @@ class SmartEnergyHeatingZones extends HeatingPart {
         make("b", { textContent:found.seconds < 180 ? "krátké" : found.seconds > 900 ? "moc dlouhé" : "v pořádku" })))));
     }
     return parts;
+  }
+
+  // One tile for each device of the zone: what HEM orders, what the device says and what its graph draws.
+  devices({ id, name:zone, heating, dryer, ac }, settings) {
+    const states = this.hass.states, rows = [];
+    const named = (entity) => states[entity]?.attributes.friendly_name ?? entity;
+    const lost = (state) => !state || ["unavailable", "unknown"].includes(state.state);
+    const degrees = (text, value) => known(value) ? `${text} ${number(value)} °C` : "";
+    const modes = { off:"vypnuto", auto:"automaticky", heat_cool:"topí i chladí", cool:"chladí", heat:"topí", dry:"suší", fan_only:"větrá" };
+    const climate = (state) => [modes[state.state] ?? state.state, degrees("nastaveno", state.attributes.temperature), degrees("měří", state.attributes.current_temperature)].filter(Boolean).join(" · ");
+    const power = (state) => state.state === "off" ? "vypnuto" : "zapnuto";
+    const set = (row) => Number(row.a?.temperature ?? NaN);
+    // The virtual regulator of the zone: what it is after and what it counts its order from.
+    if (settings.output && heating) {
+      const unit = heating.output === "valve" ? "°C" : "%";
+      const part = (text, value) => known(value) ? `${text} ${value > 0 ? "+" : ""}${number(value)} ${unit}` : "";
+      const own = Object.values(states).find((state) => state.entity_id.startsWith("climate.") && state.attributes.zone === id)?.entity_id;
+      const order = heating.on ? `${number(heating.target)} °C` : "vypnuto";
+      rows.push({ key:"regulator", icon:"mdi:tune-variant", kind:"Regulátor", short:order, name:"Virtuální regulátor HEM", lead:"Má být", order, label:"Počítá z",
+        told:[degrees("v místnosti", heating.temperature), part("za rozdíl v místnosti", heating.terms?.room), part("naučená oprava", heating.terms?.learned)].filter(Boolean).join(" · "),
+        note:heating.text, graph:{ entity:own, title:`${zone} · teplota regulátoru` } });
+    }
+    const heads = settings.output ? settings.heads ?? [] : [];
+    for (const head of heads) {
+      const state = states[head], value = heating?.sent?.[head], valve = head.startsWith("climate.");
+      const order = !heating ? "nic, TH zóna hlavice neřídí"
+        : heating.output !== "valve" ? heating.active ? "zapnout" : "vypnout"
+        : !known(value) ? "zatím nic" : heating.runs ? `nastavit ${number(value)} °C` : `teď nic, naposledy ${number(value)} °C`;
+      rows.push({ key:"head:" + head, icon:"mdi:radiator", kind:heads.length > 1 ? named(head) : valve ? "Hlavice" : "Topidlo",
+        short:lost(state) ? "neodpovídá" : valve && known(state.attributes.temperature) ? `${number(state.attributes.temperature)} °C` : power(state),
+        name:named(head), order, told:lost(state) ? "neodpovídá" : valve ? climate(state) : power(state),
+        graph:{ entity:head, title:`${named(head)} · ${valve ? "nastavená teplota" : "zapnutí"}`, ...valve ? { read:set } : {} } });
+    }
+    if (dryer && settings.dryer) {
+      const state = states[settings.dryer];
+      const order = !dryer.controlled ? "nic, HEM jen ukazuje" : dryer.wanted === undefined ? "teď nic" : dryer.wanted ? "zapnout" : "vypnout";
+      rows.push({ key:"dryer", icon:dryer.full ? "mdi:cup-water" : dryer.vent ? "mdi:fan" : "mdi:air-humidifier",
+        kind:dryer.fan ? "Ventilátor" : dryer.vent ? "Rekuperace" : "Odvlhčovač",
+        short:lost(state) ? "neodpovídá" : dryer.full ? "plná nádobka" : drawing(dryer) ? "běží" : power(state),
+        name:dryer.name, order, told:lost(state) ? "neodpovídá" : [power(state), known(state.attributes.humidity) ? `cílová vlhkost ${number(state.attributes.humidity, 0)} %` : "",
+          known(dryer.watts) ? `${number(dryer.watts, 0)} W` : ""].filter(Boolean).join(" · "),
+        note:this.dryerText(dryer), graph:{ entity:settings.dryer, title:`${dryer.name} · zapnutí` } });
+    }
+    if (ac && settings.ac) {
+      const state = states[settings.ac], sent = ac.sent;
+      const order = !ac.controlled ? "nic, HEM jen ukazuje" : !sent ? "teď nic" : sent.mode === "off" ? "vypnout" : [modes[sent.mode] ?? sent.mode, degrees("na", sent.temperature)].filter(Boolean).join(" ");
+      rows.push({ key:"ac", icon:"mdi:air-conditioner", kind:"Klima", short:lost(state) ? "neodpovídá" : modes[state.state] ?? state.state,
+        name:named(settings.ac), order, told:lost(state) ? "neodpovídá" : climate(state), note:ac.reason,
+        graph:{ entity:settings.ac, title:`${named(settings.ac)} · nastavená teplota`, read:set } });
+    }
+    const boiler = states["sensor.smart_energy_heating"]?.attributes.control;
+    if (settings.drives && boiler?.enabled) {
+      const order = known(boiler.setpoint) ? `teplota vody ${number(boiler.setpoint)} °C` : "teď nic";
+      const entities = this.state?.settings.entities ?? {};
+      rows.push({ key:"boiler", icon:"mdi:water-boiler", kind:"Kotel", short:known(boiler.setpoint) ? `${number(boiler.setpoint)} °C` : "teď nic",
+        name:"Kotel", order, told:boiler.text ?? "", label:"Stav", graph:{ entity:entities.target || entities.supply, title:"Kotel · teplota vody" } });
+    }
+    return rows;
   }
 
   dryerText(dryer) {
@@ -2763,11 +2857,6 @@ class SmartEnergyHeatingZones extends HeatingPart {
     if (swings.length) parts.push(make("p", { textContent:"Lamely" }), group(swings.map((value) => button(value, value === swing, () => call("set_swing_mode", { swing_mode:value })))));
     parts.push(make("p", { textContent:reason }));
     return parts;
-  }
-
-  acText({ entity, reason }) {
-    const temperature = this.hass.states[entity]?.attributes.temperature;
-    return [known(temperature) ? `Nastaveno ${number(temperature)} °C.` : "", reason].filter(Boolean).join(" ");
   }
 
   heatText(heating, motion) {

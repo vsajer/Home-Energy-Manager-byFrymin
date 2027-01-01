@@ -69,6 +69,7 @@ class ZoneClimates:
             # What somebody else has switched on is left running.
             if not wanted and zone["id"] not in self.mine:
                 continue
+            told["sent"] = {"mode": mode, "temperature": wanted[1] if wanted else None}
             same = state.state == mode and (not wanted or wanted[1] is None or state.attributes.get("temperature") == wanted[1])
             if same:
                 if not wanted:

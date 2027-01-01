@@ -232,6 +232,8 @@ class RoomHeads:
                     calls += self._valve(entity, state, head, error, target, closed, opened and not frozen, now, name)
                     values[-1] = self._sent[entity]["value"]
             shown["setpoints"] = [value for value in values if value is not None]
+            # The last order of each head, for the window of the zones.
+            shown["sent"] = {entity: self._sent[entity]["value"] for entity in zone["heads"] if entity in self._sent}
         else:
             if closed or not runs:
                 head.rest()
