@@ -61,6 +61,10 @@ class ZoneClimates:
             hush = controller.dryers.hush(zone)
             if hush:
                 wanted, told["reason"] = None, hush
+            # Told in its own steps, or an air conditioner that rounds would be told again and again.
+            step = state.attributes.get("target_temp_step")
+            if wanted and wanted[1] is not None and step:
+                wanted = wanted[0], round(round(wanted[1] / step) * step, 2)
             mode = wanted[0] if wanted else "off"
             # What somebody else has switched on is left running.
             if not wanted and zone["id"] not in self.mine:

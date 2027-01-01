@@ -55,16 +55,16 @@ const READING_ICONS = { room:"mdi:home-thermometer-outline", burner:"mdi:fire", 
   gas_meter:"mdi:meter-gas", electricity_meter:"mdi:meter-electric", power:"mdi:flash" };
 const CONTROL_DEFAULTS = { radiator:{ design:50, max_flow:60 }, both:{ design:45, max_flow:50 }, floor:{ design:35, max_flow:40 } };
 
-// Buttons of the heating dialog: half a degree less or more; at home, where the program decides, away and off.
+// Buttons of the heating dialog: a tenth of a degree less or more; at home, where the program decides, away and off.
 export function thermostatButtons(control) {
   if (!control?.enabled) return { steps:[], modes:[] };
   const call = (service, data = {}) => ({ service, data:{ entity_id:control.entity, ...data } });
-  const step = (change) => call("set_temperature", { temperature:Math.max(5, Math.min(28, Math.round((control.target + change) * 2) / 2)), hvac_mode:"heat" });
+  const step = (change) => call("set_temperature", { temperature:Math.max(5, Math.min(28, Math.round((control.target + change) * 10) / 10)), hvac_mode:"heat" });
   // While a window holds the heating, that is what goes on; the chosen mode comes back by itself.
   const held = Boolean(control.window) && control.on, open = control.windows ?? [];
   const window = { text:open.length > 1 ? "OKNA" : "OKNO", count:open.length, pressed:held || open.length > 0, window:true,
     label:open.length ? `Otevřeno: ${open.join(", ")}.` : "Všechna okna jsou zavřená." };
-  return { steps:[{ text:"−", label:"Ubrat půl stupně", ...step(-.5) }, { text:"+", label:"Přidat půl stupně", ...step(.5) }], modes:[
+  return { steps:[{ text:"−", label:"Ubrat 0,1 °C", ...step(-.1) }, { text:"+", label:"Přidat 0,1 °C", ...step(.1) }], modes:[
     ...Object.entries(control.presets).map(([key, value]) => ({ text:MODE_NAMES[key], pressed:!held && control.mode === key,
       label:key === "away" ? `O ${number(Math.abs(value))} °C méně než DOMA` : control.program?.enabled ? "Topit podle časového programu" : `${number(value)} °C doma`,
       ...call("set_preset_mode", { preset_mode:key }) })),
@@ -600,9 +600,9 @@ const planStyles = `.plans { --plan-line:color-mix(in srgb,currentColor 16%,tran
 
 // What a time axis sets: the temperature of a room or the humidity its dehumidifier aims at.
 const PLAN_KINDS = {
-  heat:{ unit:"°C", word:"teplota", one:"Teplota", usual:21, limits:{ min:5, max:28, step:.5 } },
+  heat:{ unit:"°C", word:"teplota", one:"Teplota", usual:21, limits:{ min:5, max:28, step:.1 } },
   dry:{ unit:"%", word:"vlhkost", one:"Vlhkost", usual:60, limits:{ min:35, max:80, step:1 } },
-  cool:{ unit:"°C", word:"teplota", one:"Chlazení", usual:26, limits:{ min:18, max:30, step:.5 } } };
+  cool:{ unit:"°C", word:"teplota", one:"Chlazení", usual:26, limits:{ min:18, max:30, step:.1 } } };
 
 const axisText = (value, unit) => value === null ? "OFF" : `${number(value)} ${unit}`;
 
@@ -724,7 +724,7 @@ class HeatingPart extends HTMLElement {
     return [make("div", { className:"plan-power" }, make("h4", { textContent:"Kdy a jak smí běžet podle proudu" }), make("b"), head("☀ SOLAR", "solar"), head("NT", "nt"), head("VT", "vt"),
       ...dries ? [make("b", { textContent:zone.vent ? this.ventName(zone) : "Odvlhčovač" }), field("dry_solar", zone.vent ? "větrá do" : "suší do", "%", { min:35, max:80, step:1 }), cell("drží program"),
         zone.vent ? cell("drží program") : field("dry_vt", "jen nad", "%", { min:35, max:90, step:1 })] : [],
-      ...cools ? [make("b", { textContent:"Klima chladí" }), field("ac_solar", "na", "°C", { min:18, max:30, step:.5 }), cell("drží program"), cell("jen od 28 °C")] : [],
+      ...cools ? [make("b", { textContent:"Klima chladí" }), field("ac_solar", "na", "°C", { min:18, max:30, step:.1 }), cell("drží program"), cell("jen od 28 °C")] : [],
       ...dries && zone.dry_mould ? [make("p", { textContent:`Od ${zone.dry_mould} % ${zone.vent ? "větrá" : "suší"} vždy, i ve VT, kvůli plísni.` })] : [])];
   }
 
@@ -1032,7 +1032,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             ${field("Teplota vody při −12 °C venku", '<input type="number" min="25" max="80" step="0.5" data-control="design">')}
             ${field("Nejvyšší teplota vody (°C)", '<input type="number" min="25" max="80" step="1" data-control="max_flow">')}
             ${field("PRYČ: o kolik méně než DOMA (°C)", '<input type="number" min="-10" max="0" step="0.1" data-control="away_offset">')}
-            ${field("Teplota při otevřeném okně (°C)", '<input type="number" min="5" max="25" step="0.5" data-control="window_target">')}
+            ${field("Teplota při otevřeném okně (°C)", '<input type="number" min="5" max="25" step="0.1" data-control="window_target">')}
           </div>
           <p class="hint"><span class="heat-day-now"></span> <a class="heat-day-edit" href="/smart-energy/nastaveni/mistnosti">Upravit časovou osu</a></p>
           <div class="heat-sky heat-output"><h3>Výstup termostatu</h3>
@@ -2443,7 +2443,7 @@ class SmartEnergyHeatingProgram extends HeatingPart {
         <p class="hint heat-pace"></p></div>
         <details class="heat-inner heat-vacation"><summary>Dovolená <small></small></summary>
           <div class="heat-degrees"><label>Od<input type="date" data-vacation="from"></label><label>Do<input type="date" data-vacation="to"></label>
-          <label>Teplota (°C)<input type="number" min="5" max="28" step="0.5" value="16" data-vacation="target"></label></div>
+          <label>Teplota (°C)<input type="number" min="5" max="28" step="0.1" value="16" data-vacation="target"></label></div>
           <div class="buttons"><button type="button" class="action heat-vacation-off">Zrušit dovolenou</button></div></details></details>
       </div><p class="message heat-message" role="status"></p>`;
     this.own((input) => this.changed(input));
@@ -2756,8 +2756,8 @@ class SmartEnergyHeatingZones extends HeatingPart {
     const group = (buttons) => make("div", { className:"heat-modes", role:"group" }, ...buttons);
     const parts = [group(modes.map((mode) => button(names[mode] ?? mode, state.state === mode, () => call("set_hvac_mode", { hvac_mode:mode }))))];
     if (known(temperature)) {
-      const step = (text, change) => button(text, false, () => call("set_temperature", { temperature:temperature + change }));
-      parts.push(make("div", { className:"heat-aim" }, step("−", -.5), make("b", { textContent:number(temperature) + " °C" }), step("+", .5)));
+      const step = (text, change) => button(text, false, () => call("set_temperature", { temperature:Math.round((temperature + change) * 10) / 10 }));
+      parts.push(make("div", { className:"heat-aim" }, step("−", -(state.attributes.target_temp_step || .5)), make("b", { textContent:number(temperature) + " °C" }), step("+", state.attributes.target_temp_step || .5)));
     }
     if (fans.length) parts.push(make("p", { textContent:"Ventilátor" }), group(fans.map((value) => button(value, value === fan, () => call("set_fan_mode", { fan_mode:value })))));
     if (swings.length) parts.push(make("p", { textContent:"Lamely" }), group(swings.map((value) => button(value, value === swing, () => call("set_swing_mode", { swing_mode:value })))));

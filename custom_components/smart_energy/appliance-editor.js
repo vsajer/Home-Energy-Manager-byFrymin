@@ -978,7 +978,7 @@ export class SentenceEditor {
         if (Number.isFinite(value)) rule.target = value;
         else delete rule.target;
       });
-      Object.assign(heat, { min: attributes.min_temp ?? 5, max: attributes.max_temp ?? 95, step: "0.5", placeholder: "beze změny", required: false });
+      Object.assign(heat, { min: attributes.min_temp ?? 5, max: attributes.max_temp ?? 95, step: "0.1", placeholder: "beze změny", required: false });
       parts.push("teplota", heat, "°C");
     }
     return this.line("Termostat", ...parts);

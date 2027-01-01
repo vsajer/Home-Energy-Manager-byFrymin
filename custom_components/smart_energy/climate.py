@@ -52,7 +52,7 @@ class HeatingThermostatEntity(ClimateEntity):
     _attr_should_poll = False
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
     _attr_min_temp, _attr_max_temp = 5, 28
-    _attr_target_temperature_step = .5
+    _attr_target_temperature_step = .1
     _attr_supported_features = (ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.PRESET_MODE
                                 | ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF)
     _attr_icon = "mdi:home-thermometer"
@@ -140,7 +140,7 @@ class RoomThermostatEntity(ClimateEntity):
     _attr_should_poll = False
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
     _attr_min_temp, _attr_max_temp = 5, 28
-    _attr_target_temperature_step = .5
+    _attr_target_temperature_step = .1
     _attr_supported_features = (ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.PRESET_MODE
                                 | ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TURN_OFF)
     _attr_preset_modes = ["home"]

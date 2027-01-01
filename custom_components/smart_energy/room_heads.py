@@ -51,9 +51,9 @@ class Head:
     def setpoint(self, error, target, inside, low, high, step):
         """What to tell a valve: its own thermometer sits by the hot radiator, so the setpoint moves with it."""
         if error is None:
-            return round(_clamp(target, low, high) / step) * step
+            return round(round(_clamp(target, low, high) / step) * step, 2)
         change = _clamp(STRENGTH * (error + self.integral), -REACH, REACH)
-        return round(_clamp((target if inside is None else inside) + change, low, high) / step) * step
+        return round(round(_clamp((target if inside is None else inside) + change, low, high) / step) * step, 2)
 
     def switched(self, now, error, output, period):
         """(on or off, share of the heat) for a drive on a relay."""
@@ -254,7 +254,7 @@ class RoomHeads:
     def _valve(self, entity, state, head, error, target, closed, aired, now, name):
         attributes = state.attributes
         low, high = max(CLOSED, attributes.get("min_temp") or CLOSED), attributes.get("max_temp") or 30
-        step = max(.5, attributes.get("target_temp_step") or .5)
+        step = max(.1, attributes.get("target_temp_step") or .5)
         # With the window open the valve is told the temperature for it as it is, so it does not chase the cold draught.
         value = low if closed else head.setpoint(None if aired else error, target, attributes.get("current_temperature"), low, high, step)
         calls = []
