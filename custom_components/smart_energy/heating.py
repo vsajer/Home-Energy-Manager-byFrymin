@@ -216,8 +216,6 @@ def _clean_dryer(item, zone):
             raise ValueError("Neplatná volba: klimatizace a větrání TH zóny.")
     zone["ac_cool"] = _number(item.get("ac_cool", 26), 18, 30, "chlazení TH zóny")
     zone["ac_solar"] = _number(item.get("ac_solar", 24), 18, 30, "chlazení ze slunce")
-    # A speaker of the zone talks only while this sensor sees somebody; empty means it always may.
-    zone["air_presence"] = _entity(item["air_presence"], ("binary_sensor",)) if item.get("air_presence") else ""
     # Where the zone's notices go; empty means the outputs chosen for the heating.
     zone["air_to"] = _text(item.get("air_to", ""), 512, "výstupy upozornění TH zóny")
     if not valid_notify_targets(zone["air_to"]):
@@ -512,6 +510,12 @@ def clean(raw):
     result["notify"] = _text(raw.get("notify", ""), 512, "výstupy upozornění")
     if not valid_notify_targets(result["notify"]):
         raise ValueError("Neplatný výstup upozornění.")
+    # Airing said aloud: where, only while this sensor sees somebody, and never over this device.
+    result["voice_to"] = _text(raw.get("voice_to", ""), 512, "hlasové výstupy")
+    if not valid_notify_targets(result["voice_to"]):
+        raise ValueError("Neplatný hlasový výstup.")
+    result["voice_presence"] = _entity(raw["voice_presence"], ("binary_sensor",)) if raw.get("voice_presence") else ""
+    result["voice_quiet"] = _entity(raw["voice_quiet"], QUIET_WITH) if raw.get("voice_quiet") else ""
     result["mqtt_base"] = _text(raw.get("mqtt_base", DEFAULT_BASE), 100, "základ MQTT") or DEFAULT_BASE
     entities = {}
     for field, entity in _dict(raw.get("entities", {}), "entity").items():

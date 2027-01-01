@@ -1142,6 +1142,9 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         <details class="fold heat-notices"><summary>Upozornění</summary>
           <div class="form-grid"><div class="form-row"><span>Kam posílat</span><div class="heat-notify"></div></div></div>
           <p class="hint heat-notify-now"></p>
+          <div class="form-grid"><div class="form-row"><span>Větrání říkat nahlas na</span><div class="heat-voice"></div></div></div>
+          <div class="entity-lines heat-voice-when"></div>
+          <p class="hint">Tablet, telefon nebo reproduktor. Platí pro zóny se zapnutým upozorněním na větrání. Mluví od 8 do 21 hodin, jednou větou za všechny místnosti, nejvýš třikrát denně a aspoň po dvou hodinách; po dvou nevyslyšených výzvách ten den mlčí. Že je vyvětráno, řekne i přes televizi.</p>
           <div class="form-grid">${tick("notify_fault", "Porucha kotle nebo čerpadla")}${tick("notify_offline", "Topení neposílá údaje")}
             ${tick("notify_pressure", "Tlak vody mimo meze")}${tick("notify_task", "Termín údržby")}
             ${field("Nejnižší tlak (bar, 0 = nehlídat)", amount("low_pressure", 0, 10, .1))}
@@ -1362,7 +1365,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       ? `Podle plynoměru a tepla z kotle vychází ${efficiency} %.` : "Používá se pro cenu tepla.";
     this.showControl(typing);
     this.showRooms(typing);
-    this.showNotify();
+    this.showNotify(); this.showVoice();
     this.showFields(typing);
     this.showTasks();
   }
@@ -1419,6 +1422,21 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const shared = phoneNames(this.state.notify_shared);
     this.find(".heat-notify-now").textContent = chosen ? "Upozornění topení chodí jen sem."
       : shared ? `Dokud nic nevybereš, chodí tam, co oznámení auta: ${shared}.` : "Zatím není vybrané žádné zařízení, upozornění se nikam neposílají.";
+  }
+
+  // The voice of the airing: where it speaks, who has to be there and what it must not talk over.
+  showVoice() {
+    const { voice_to:to = "", voice_presence:presence = "", voice_quiet:over = "" } = this.state.settings;
+    const targets = outputTargets(this.hass).filter((id) => id.startsWith("media_player.") || id.startsWith("notify.mobile_app_"));
+    const states = this.hass.states;
+    const drawn = JSON.stringify([to, targets, presence, over, states[presence]?.state, states[over]?.state]);
+    if (drawn === this.voiceDrawn) return;
+    this.voiceDrawn = drawn;
+    this.find(".heat-voice").replaceChildren(phonePicker(targets, to, (value) => this.save((settings) => { settings.voice_to = value; })));
+    const row = (key, label, id, domains) => this.entityRow({ label, id, fits:(entity) => domains.includes(entity.split(".")[0]),
+      clear:id && "Bez entity", choose:(entity) => this.save((settings) => { settings[key] = entity ?? ""; }) });
+    this.find(".heat-voice-when").replaceChildren(row("voice_presence", "Mluvit, jen když je někdo tady", presence, ["binary_sensor"]),
+      row("voice_quiet", "Mlčet, když hraje", over, ["media_player", "remote", "switch", "input_boolean", "binary_sensor"]));
   }
 
   zoneTick(zone, index) {
@@ -1648,11 +1666,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           ...zone.ac_auto && zone.ac ? [this.zonePart(index, "ac", "Klimatizace", "spíná HEM", this.roomAc(zone, index))] : [],
           this.zonePart(index, "air", "Větrání", zone.air_notify ? "posílá upozornění" : "jen rada na dlaždici", make("div", { className:"form-grid" }, tick("air_notify", "Posílat upozornění")),
             ...zone.air_notify ? [phonePicker(outputTargets(this.hass), zone.air_to ?? "", (value) => this.save((settings) => { settings.control.zones[index].air_to = value; })),
-              make("p", { className:"hint", textContent:zone.air_to ? "Upozornění této zóny chodí jen sem." : "Dokud tu nic nevybereš, chodí na zařízení vybraná u topení." }),
-              ...String(zone.air_to || this.state.settings.notify).includes("media_player.") ? [
-                lines(this.entityRow({ label:"Mluvit, jen když je někdo tady", id:zone.air_presence, fits:fits.motion, clear:zone.air_presence && "Bez entity",
-                  choose:(entity) => this.save((settings) => { settings.control.zones[index].air_presence = entity ?? ""; }) })),
-                make("p", { className:"hint", textContent:"Reproduktor řekne, kdy je dobré vyvětrat a kdy už je vyvětráno. Vyber třeba čidlo pohybu v obýváku; bez něj mluví i do prázdné místnosti." })] : []] : [],
+              make("p", { className:"hint", textContent:zone.air_to ? "Upozornění této zóny chodí jen sem." : "Dokud tu nic nevybereš, chodí na zařízení vybraná u topení." })] : [],
             make("p", { className:"hint", textContent:"Rada se ukazuje na dlaždici, když má zóna vlhkoměr a okno a venku je sušší vzduch. Upozornění chodí od 7 do 22 hodin; výzvu k větrání nejvýš třikrát denně, po vyvětrání přijde i zpráva, že můžeš zavřít. Na telefonu jde odložit o hodinu nebo pro ten den vypnout." })),
           make("div", { className:"buttons" }, remove));
         return box;
