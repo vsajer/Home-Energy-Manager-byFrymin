@@ -12,7 +12,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .airing_notices import AiringNotices
-from .const import DOMAIN, notify_targets
+from .const import DOMAIN, SPEAKERS, notify_targets
 from .costs import period_for
 from .heating import (FIELDS, METERS, MODE_FIELDS, HeatingCounters, clean, error_code, find_entities, gas_factor, gas_price, heat_price,
                       imported, main_source_wins, mode, reading, service_plan, water_cold)
@@ -447,7 +447,7 @@ class HeatingMonitor:
                 self.entry.async_create_background_task(self.hass, self._send(target, text), "HEM heating notification")
 
     async def _send(self, target, text):
-        if not target.startswith("media_player."):
+        if not target.startswith(SPEAKERS):
             text = f"{text}\n{dt_util.now().strftime('%H:%M')}"
         try:
             async with asyncio.timeout(8):

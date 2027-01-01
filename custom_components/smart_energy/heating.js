@@ -1432,7 +1432,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
   // The airing said aloud without a rule, and who has to be there to hear it.
   showVoice() {
     const { voice_to:to = "", voice_presence:presence = "" } = this.state.settings;
-    const targets = outputTargets(this.hass).filter((id) => id.startsWith("media_player.") || id.startsWith("notify.mobile_app_"));
+    const targets = outputTargets(this.hass).filter((id) => /^(media_player|assist_satellite)\.|^notify\.mobile_app_/.test(id));
     const drawn = JSON.stringify([to, targets, presence, this.hass.states[presence]?.state]);
     if (drawn === this.voiceDrawn) return;
     this.voiceDrawn = drawn;
@@ -1446,7 +1446,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
   showRules() {
     const rules = this.state.settings.notice_rules ?? [], zones = this.state.settings.control.zones ?? [];
     const targets = outputTargets(this.hass);
-    const voices = targets.filter((id) => id.startsWith("media_player.") || id.startsWith("notify.mobile_app_"));
+    const voices = targets.filter((id) => /^(media_player|assist_satellite)\.|^notify\.mobile_app_/.test(id));
     const screens = targets.filter((id) => id.startsWith("notify."));
     this.find(".heat-house-notices span").textContent = rules.length ? "pravidel: " + rules.length : "žádné vlastní";
     const add = this.find(".heat-rule-add");

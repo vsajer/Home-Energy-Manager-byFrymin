@@ -144,3 +144,9 @@ def test_a_rule_of_the_notices_fits_its_time_day_and_situation(load):
     assert not module.fits(rule, "air", "1", monday, states)
     rule |= {"state": "is", "value": "Home"}
     assert module.fits(rule, "air", "1", monday, states)
+
+
+def test_a_voice_satellite_is_an_output_that_speaks(load):
+    const = load("const")
+    assert const.valid_notify_targets("assist_satellite.tablet,notify.phone")
+    assert "assist_satellite.tablet".startswith(const.SPEAKERS)

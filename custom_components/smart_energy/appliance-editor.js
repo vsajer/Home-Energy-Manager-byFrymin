@@ -340,7 +340,7 @@ const span = (minutes) => minutes % 60 ? minutes + " min" : minutes / 60 + " h";
 // Names of speakers and notify entities, filled when the outputs are listed.
 const outputNames = new Map();
 const phoneName = (service) => outputNames.get(service)
-  ?? service.replace(/^(notify|media_player)\.(mobile_app_)?/, "").replaceAll("_", " ");
+  ?? service.replace(/^(notify|media_player|assist_satellite)\.(mobile_app_)?/, "").replaceAll("_", " ");
 
 // Everything a notice can go to: phones, other notify services and entities, and speakers.
 export function outputTargets(hass) {
@@ -349,7 +349,9 @@ export function outputTargets(hass) {
     .filter((name) => !["notify", "send_message"].includes(name)).map((name) => "notify." + name);
   const voice = Object.keys(states).some((id) => id.startsWith("tts."));
   for (const [id, state] of Object.entries(states)) {
-    const speaker = voice && id.startsWith("media_player.") && (state.attributes.supported_features & 512) !== 0;
+    // A voice satellite speaks by itself; a media player needs a text-to-speech voice in Home Assistant.
+    const speaker = voice && id.startsWith("media_player.") && (state.attributes.supported_features & 512) !== 0
+      || id.startsWith("assist_satellite.") && (state.attributes.supported_features & 1) !== 0;
     // The companion app offers each phone twice; only the service with links and buttons is listed.
     const twin = id.startsWith("notify.") && targets.includes("notify.mobile_app_" + id.slice("notify.".length));
     if (twin || !speaker && !id.startsWith("notify.")) continue;

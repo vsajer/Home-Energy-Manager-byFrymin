@@ -223,8 +223,12 @@ def notify_targets(value):
     return [item for item in (value or "").split(",") if item]
 
 
+# Outputs that only speak: a sentence goes there, no figures and no buttons.
+SPEAKERS = ("media_player.", "assist_satellite.")
+
+
 def valid_notify_targets(value):
-    return all(fullmatch(r"(notify|media_player)\.[a-z0-9_]+", item) is not None and item != "notify.send_message"
+    return all(fullmatch(r"(notify|media_player|assist_satellite)\.[a-z0-9_]+", item) is not None and item != "notify.send_message"
                for item in notify_targets(value))
 
 

@@ -6,7 +6,7 @@ from time import monotonic
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from .const import notify_targets
+from .const import SPEAKERS, notify_targets
 from .notify_out import amount, length, send_notice
 
 
@@ -122,7 +122,7 @@ class WallboxNotifications:
         figures = " · ".join([_clock(), *details])
         for output in notify_targets(self.controller.config["ev_notify_service"]):
             # A speaker reads the sentence only; figures belong on a screen.
-            text = message if output.startswith("media_player.") else f"{message}\n{figures}"
+            text = message if output.startswith(SPEAKERS) else f"{message}\n{figures}"
             await self._send_to(output, text, choices, warning)
 
     async def _send_to(self, target, message, choices, warning):

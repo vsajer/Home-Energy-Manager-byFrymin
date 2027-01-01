@@ -48,7 +48,12 @@ def _voice(hass):
 async def send_notice(hass, target, title, message, data=None):
     """Return False when the target cannot be reached now."""
     domain, _, name = target.partition(".")
-    if domain == "media_player":
+    if domain == "assist_satellite":
+        # A voice satellite, such as a tablet with Kiosk Satellite, speaks with its own voice.
+        if hass.states.get(target) is None:
+            return False
+        await hass.services.async_call("assist_satellite", "announce", {"entity_id": target, "message": message})
+    elif domain == "media_player":
         voice = _voice(hass)
         if voice is None or hass.states.get(target) is None:
             return False

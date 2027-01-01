@@ -9,7 +9,7 @@ and an empty one keeps quiet. Only where no rule fits do the zone's devices and 
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
-from .const import notify_targets
+from .const import SPEAKERS, notify_targets
 from .notify_out import send_notice
 
 QUIET_FROM, QUIET_TO = 22, 7
@@ -120,7 +120,7 @@ class AiringNotices:
             if fits(rule, kind, zone, local, self.hass.states):
                 return notify_targets(rule["screens"]), notify_targets(rule["voices"]), True
         targets = self.targets(zone)
-        speakers = [target for target in targets if target.startswith("media_player.")]
+        speakers = [target for target in targets if target.startswith(SPEAKERS)]
         voices = notify_targets(settings.get("voice_to")) or speakers
         return ([target for target in targets if target not in speakers],
                 voices if VOICE_FROM <= local.hour < VOICE_TO else [], False)

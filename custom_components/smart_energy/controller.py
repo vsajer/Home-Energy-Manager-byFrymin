@@ -19,7 +19,7 @@ from .allocation import allocate
 from .alarms import active_warning, alarm_status, code_and_text, code_name
 from .charge_plan import advance as advance_plan, holds as plan_holds, new_plan, worth_saving
 from .costs import clean as clean_prices, flows, period_for, price_history, unit_price
-from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, SOURCE_ROLES, notify_targets
+from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, SOURCE_ROLES, SPEAKERS, notify_targets
 from .departure import plan_departure
 from . import water_rules
 from .device_rules import decide
@@ -693,7 +693,7 @@ class EnergyController:
         self._tariff_warned = level
 
     async def _send_tariff_notice(self, message, target):
-        if not target.startswith("media_player."):
+        if not target.startswith(SPEAKERS):
             message = f"{message}\n{dt_util.as_local(dt_util.utcnow()).strftime('%H:%M')}"
         try:
             async with asyncio.timeout(8):
@@ -2603,7 +2603,7 @@ class EnergyController:
         return " · ".join(parts)
 
     async def _send_appliance_notice(self, item, message, target):
-        if not target.startswith("media_player."):
+        if not target.startswith(SPEAKERS):
             # A speaker reads the sentence only; figures belong on a screen.
             message = f"{message}\n{self._notice_details(item)}"
         try:
