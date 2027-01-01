@@ -2435,6 +2435,37 @@ class EnergyController:
             pair[1][0] not in {"off", "finish", "restart"}, not pair[0].on, -pair[0].age, pair[0].entity,
         ))
 
+    async def _learn_from_history(self, entity, sensor, rules, learned):
+        """The first lesson of an appliance: what the recorder kept of its last ten days."""
+        try:
+            from homeassistant.components.recorder import get_instance, history
+
+            end = dt_util.utcnow()
+            start = end - timedelta(days=10)
+            found = await get_instance(self.hass).async_add_executor_job(
+                lambda: history.get_significant_states(self.hass, start, end, [sensor, entity],
+                                                       significant_changes_only=False))
+        except Exception:  # without a recorder it learns only from now on
+            return
+        state = self.hass.states.get(sensor)
+        scale = 1000 if state and state.attributes.get("unit_of_measurement") == "kW" else 1
+
+        def watts(value):
+            try:
+                return float(value) * scale
+            except ValueError:
+                return None
+
+        past = await self.hass.async_add_executor_job(
+            learning.replay, rules,
+            [(item.last_changed.timestamp(), watts(item.state)) for item in found.get(sensor, [])],
+            [(item.last_changed.timestamp(), None if item.state in ("unknown", "unavailable") else item.state != "off")
+             for item in found.get(entity, [])],
+            start.timestamp(), end.timestamp())
+        if past.get("seen", 0) > learned.get("seen", 0):
+            learned.update(past)
+            self.history.save_later(dt_util.utcnow())
+
     def _apply_sentences(self, item, run, data, local, clock, surplus):
         """Turn the first active sentence rule into a pending request for the normal safety checks."""
         rules = item.automation["sentences"]
@@ -2442,6 +2473,10 @@ class EnergyController:
         learned = None
         if self.history is not None and any(rule.get("learn") for rule in rules):
             learned = self.history.data.setdefault("learned", {}).setdefault(item.entity, {})
+            if not learned.get("replayed") and item.power_sensor:
+                learned["replayed"] = True
+                self.entry.async_create_background_task(
+                    self.hass, self._learn_from_history(item.entity, item.power_sensor, rules, learned), "HEM learning")
             run.low = learning.observe(learned, run.low, rules, item.on, item.measured_w, clock)
         winner = run.sentences.evaluate(rules, facts, self.hass.states, local, clock,
                                         tune=(lambda rule: learning.tuned(rule, learned)) if learned is not None else None)

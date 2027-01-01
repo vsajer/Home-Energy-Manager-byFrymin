@@ -55,3 +55,21 @@ def observe(learned, low, rules, on, watts, clock):
         learned["work"] = round(work + (watts - work) * min(1, step / max(step, min(seen + step, 6 * 3600))), 1)
         learned["seen"] = seen + step
     return (None, clock)
+
+
+def replay(rules, powers, switches, start, end, step=60):
+    """What the recorded past teaches: look at it every `step` seconds as if it were now.
+
+    `powers` are (time, watts or None) and `switches` (time, whether on or None), both in order.
+    """
+    learned, low, watts, on = {}, None, None, None
+    powers, switches = list(powers), list(switches)
+    clock, power, switch = start, 0, 0
+    while clock <= end:
+        while power < len(powers) and powers[power][0] <= clock:
+            watts, power = powers[power][1], power + 1
+        while switch < len(switches) and switches[switch][0] <= clock:
+            on, switch = switches[switch][1], switch + 1
+        low = observe(learned, low, rules, on, watts, clock)
+        clock += step
+    return learned

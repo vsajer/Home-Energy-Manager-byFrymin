@@ -33,3 +33,12 @@ def test_the_hot_oven_is_told_once_for_each_baking():
         memory.evaluate(rules, {"device": "on", "power": watts}, {}, None, minute * 60)
         told += [minute] * len(memory.notices)
     assert told == [5, 53]
+
+
+def test_the_past_is_a_first_lesson():
+    from hem import learning
+    rule = {"action": "notify", "learn": True, "hold": 20, "when": [{"kind": "power", "op": "lt", "value": 10}]}
+    # Two hours of work with a quarter hour of rest in the middle, then switched off.
+    powers = [(0, 200), (3600, 2), (4500, 200), (8100, 0)]
+    learned = learning.replay([rule], powers, [(0, True), (8100, False)], 0, 10000)
+    assert learned["work"] == 200 and learned["seen"] > 6000 and learned["pauses"] == [900]
