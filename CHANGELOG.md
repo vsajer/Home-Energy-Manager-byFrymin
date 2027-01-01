@@ -1,5 +1,9 @@
 # Změny
 
+## 7.1.2
+
+- Hlášení o plné nádobce přijde jen poté, co odvlhčovač předtím sušil, a jen jednou.
+
 ## 7.1.1
 
 - Oprava: hlášení (např. plná nádobka) se vyhodnocují i u odvlhčovačů, které spíná TH zóna.

@@ -1,4 +1,4 @@
-import { switchAxis } from "./axis.js?v=7.1.1";
+import { switchAxis } from "./axis.js?v=7.1.2";
 
 const triggerLabels = { time: "Denní čas", interval: "Opakování", state: "Změna stavu nebo hodnoty", surplus: "Stabilní přebytek FVE" };
 const conditionLabels = { state: "Stav nebo hodnota", window: "Časové okno" };
@@ -508,7 +508,7 @@ export const applianceTypes = {
   dehumidifier: type("Topení a klima", "Odvlhčovač", /odvlh|dehumid/, "air-humidifier-off", 500, "normal",
     [[10, "Fouká"], [100, "Odvlhčuje"]], [solar(500, [{ kind: "soc", op: "ge", value: 60 }], { until: "minutes", until_value: 60 }),
       // Switched on and drawing next to nothing: with a full tank the machine stands.
-      notice("Odvlhčovač má asi plnou nádobku, zkontroluj ji.", below(10), 20)]),
+      notice("Odvlhčovač má asi plnou nádobku, zkontroluj ji.", below(10), 20, { after_w: 50 })]),
   humidifier: type("Topení a klima", "Zvlhčovač", /zvlhc|humidif/, "air-humidifier", 50, "normal",
     [[10, "Zvlhčuje"]], manual()),
   extractor: type("Topení a klima", "Odsavač, koupelnový ventilátor", /odsavac|koupel.*ventil|ventil.*koupel/, "fan-chevron-up", 40, "normal",
