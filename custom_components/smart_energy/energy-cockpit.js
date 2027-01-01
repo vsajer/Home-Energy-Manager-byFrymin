@@ -381,6 +381,19 @@ const kwhText = (value) => value.toLocaleString("cs-CZ", { maximumFractionDigits
 const stored = (soc, capacity) => Number.isFinite(soc) && capacity > 0
   ? "≈ " + kwhText(soc / 100 * capacity) + " z " + kwhText(capacity) + " kWh" : "";
 
+// When the home battery will be full or empty, from HEM's ten minute average. Only the way
+// it goes just now, and to ten minutes: more would change the line all the time.
+function batteryEta(data, now = Date.now()) {
+  const watts = data.battery_power_w;
+  const [minutes, reached, far] = watts > 50 ? [data.battery_eta_min, "plná", "plná za víc než den"]
+    : watts < -100 ? [data.battery_empty_min, "dojde", "vydrží přes den"] : [null];
+  if (!(minutes > 0)) return "";
+  if (minutes >= 1440) return far;
+  const at = new Date(Math.round((now + minutes * 60000) / 600000) * 600000);
+  return reached + " asi " + (at.toDateString() === new Date(now).toDateString() ? "v " : "zítra v ")
+    + at.toLocaleTimeString("cs-CZ", { hour:"numeric", minute:"2-digit" });
+}
+
 // A battery of both cards: a prism of thin slices seen a little from above. Lit slices are the charge, silver ones the room left.
 const STACK_STEP = 34.5;
 const batteryStack = (extra = "") => `<svg class="stack" viewBox="112 70 350 460" preserveAspectRatio="none" aria-hidden="true">
@@ -450,7 +463,7 @@ class SmartEnergySolar extends HTMLElement {
       /* A dark cell with metal caps standing on its end, a glowing charge at its bottom; the figures are beside it. */
       .node.battery { left:calc(var(--x) - 14px); transform:translateY(-50%); width:auto; padding:0; grid-template-columns:auto auto;
         column-gap:7px; justify-items:start; align-content:center; text-align:left; white-space:nowrap; }
-      .node.battery .cell { grid-row:1 / span 5; align-self:center; }
+      .node.battery .cell { grid-row:1 / span 6; align-self:center; }
       .cell { position:relative; width:50px; height:64px; margin:6px 0 0; --battery-color:#a6d832; }
       ${stackStyles}
       .cell .bolt { fill:color-mix(in srgb,var(--battery-color) var(--bolt,20%),#fff); stroke:#0b0d0e; stroke-width:7; filter:drop-shadow(0 0 4px var(--battery-color)); }
@@ -680,6 +693,7 @@ class SmartEnergySolar extends HTMLElement {
         <span class="chip chip-house" data-field="chip-house"></span>
         <div class="node battery"><span class="cell" aria-hidden="true">${batteryStack('<path class="bolt" d="M318 200 230 330h50L258 440 360 295h-55Z"/>')}</span>
           <span class="name">Baterie</span><strong data-field="soc"></strong><small data-field="battery-stored" title="Energie v baterii z celé kapacity"></small><small data-field="battery"></small>
+          <small data-field="battery-eta" title="Odhad z průměru posledních deseti minut"></small>
           <div class="battery-daily"><small title="Dnes do baterie" data-field="battery-plus"></small>
           <small title="Dnes z baterie" data-field="battery-minus"></small></div></div>
         <div class="node house">${gauge("house", "mdi:home-lightning-bolt-outline")}
@@ -993,6 +1007,7 @@ class SmartEnergySolar extends HTMLElement {
       soc: display(data.battery_soc, "%"),
       "battery-stored": stored(data.battery_soc, data.home_battery_capacity_kwh),
       battery: Number.isFinite(battery) ? (battery > 0 ? "▼ " : battery < 0 ? "▲ " : "") + power(Math.abs(battery)) : "Výkon neznámý",
+      "battery-eta": batteryEta(data),
       "battery-plus": Number.isFinite(data.battery_charge_today_kwh) ? "↓ " + energy(data.battery_charge_today_kwh, false) : "",
       "battery-minus": Number.isFinite(data.battery_discharge_today_kwh) ? "↑ " + energy(data.battery_discharge_today_kwh, false) : "",
       ats: inferredGrid ? "Bypass · odhad" : fromGrid ? "Bypass · síť" : inferredInverter ? "Měnič · odhad"
