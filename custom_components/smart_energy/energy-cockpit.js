@@ -781,8 +781,10 @@ class SmartEnergySolar extends HTMLElement {
     // The heating: what burns gas has a meter of its own, what takes electricity hangs on the house.
     const heats = heating?.enabled === true && heating.source !== "none", burnsGas = heats && heating.source === "gas", burns = heats && !takesPower(heating.source);
     const heaterWatts = heats && !burns && Number.isFinite(heating.power) ? heating.power : null;
-    const otherWatts = rest(house, has("has_wallbox") ? carWatts : 0, has("has_boiler") ? boilerWatts : 0,
-      monitoredWatts ?? 0, heaterWatts ?? 0);
+    // Only a metered house has a rest; from an estimate or from nothing it is zero.
+    const metered = source === "síť" ? data.house_bypass_w : source === "FVE" ? data.eps_w : null;
+    const otherWatts = rest(metered, has("has_wallbox") ? carWatts : 0, has("has_boiler") ? boilerWatts : 0,
+      monitoredWatts ?? 0, heaterWatts ?? 0) ?? 0;
     const partsToday = [has("has_wallbox") ? data.statistics?.today_kwh : 0,
       has("has_boiler") ? boiler?.statistics?.today_kwh : 0, monitoredToday ?? 0];
     // A house total smaller than its own parts was not measured the whole day.
