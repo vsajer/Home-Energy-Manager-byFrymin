@@ -11,7 +11,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .airing_notices import AiringNotices
+from .airing_notices import AiringNotices, default_rules
 from .const import DOMAIN, SPEAKERS, notify_targets
 from .costs import period_for
 from .heating import (FIELDS, METERS, MODE_FIELDS, HeatingCounters, clean, error_code, find_entities, gas_factor, gas_price, heat_price,
@@ -75,10 +75,13 @@ class HeatingMonitor:
 
     def _stored(self):
         try:
-            return clean(self.entry.options.get("heating"))
+            settings = clean(self.entry.options.get("heating"))
         except ValueError:
             _LOGGER.warning("The stored heating settings are not valid, heating is off")
-            return clean(None)
+            settings = clean(None)
+        if not settings["notice_rules"]:
+            settings["notice_rules"] = default_rules(settings, self.controller.config.get("ev_notify_service", ""))
+        return settings
 
     async def load(self):
         data = await self.store.async_load() or {}

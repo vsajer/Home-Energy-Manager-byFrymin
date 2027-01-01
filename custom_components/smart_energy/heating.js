@@ -1120,10 +1120,9 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <div class="form-grid">${field("Dům je prázdný po době bez pohybu (min)", '<input type="number" min="5" max="720" step="5" data-control="house_motion_delay">')}</div>
           <p class="hint">Bez vlastního čidla bere HEM dům jako prázdný, až když se nehýbe nic v žádné TH zóně. V noci (nejnižší hodnota na ose) se pohyb nepočítá. Prázdný dům sníží teplotu jen v úseku, kde to osa povoluje (PRYČ povoleno); pohyb po návratu zase zapne DOMA.</p></details>
           <details class="heat-house"><summary class="heat-house-windows heat-house-notices"><ha-icon icon="mdi:bell-cog-outline"></ha-icon><b>Pravidla upozornění</b><span></span></summary>
-          <p class="hint">Větrání a plná nádobka u zón se zapnutým upozorněním. Platí první pravidlo shora, které se hodí na čas a situaci; pravidlo bez zařízení znamená mlčet. Když se žádné nehodí, platí zařízení zóny, na telefonu od 7 do 22 a hlasem od 8 do 21 hodin.</p>
+          <p class="hint">Větrání a plná nádobka u zón se zapnutým upozorněním. Platí první pravidlo shora, které se hodí na zónu, čas a situaci. Pravidlo bez zařízení znamená mlčet; když se nehodí žádné, HEM mlčí také.</p>
           <div class="heat-rules"></div>
           <div class="buttons"><button type="button" class="action heat-rule-add">Přidat pravidlo</button></div>
-          <div class="form-grid"><div class="form-row"><span>Bez pravidla říkat nahlas na</span><div class="heat-voice"></div></div></div>
           <div class="entity-lines heat-voice-when"></div>
           <p class="hint">Hlas mluví jednou větou za všechny místnosti, k větrání vyzve nejvýš třikrát denně a aspoň po dvou hodinách, po dvou nevyslyšených výzvách ten den mlčí.</p>
           </details></div>
@@ -1429,14 +1428,12 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       : shared ? `Dokud nic nevybereš, chodí tam, co oznámení auta: ${shared}.` : "Zatím není vybrané žádné zařízení, upozornění se nikam neposílají.";
   }
 
-  // The airing said aloud without a rule, and who has to be there to hear it.
+  // Who has to be there for anything to be said aloud.
   showVoice() {
-    const { voice_to:to = "", voice_presence:presence = "" } = this.state.settings;
-    const targets = outputTargets(this.hass).filter((id) => /^(media_player|assist_satellite)\.|^notify\.mobile_app_/.test(id));
-    const drawn = JSON.stringify([to, targets, presence, this.hass.states[presence]?.state]);
+    const { voice_presence:presence = "" } = this.state.settings;
+    const drawn = JSON.stringify([presence, this.hass.states[presence]?.state]);
     if (drawn === this.voiceDrawn) return;
     this.voiceDrawn = drawn;
-    this.find(".heat-voice").replaceChildren(phonePicker(targets, to, (value) => this.save((settings) => { settings.voice_to = value; })));
     this.find(".heat-voice-when").replaceChildren(this.entityRow({ label:"Mluvit, jen když je někdo tady", id:presence,
       fits:(entity) => entity.startsWith("binary_sensor."), clear:presence && "Bez entity",
       choose:(entity) => this.save((settings) => { settings.voice_presence = entity ?? ""; }) }));
@@ -1469,7 +1466,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const targets = outputTargets(this.hass);
     const voices = targets.filter((id) => /^(media_player|assist_satellite)\.|^notify\.mobile_app_/.test(id));
     const screens = targets.filter((id) => id.startsWith("notify."));
-    this.find(".heat-house-notices span").textContent = rules.length ? "pravidel: " + rules.length : "žádné vlastní";
+    this.find(".heat-house-notices span").textContent = "pravidel: " + rules.length;
     const add = this.find(".heat-rule-add");
     add.onclick = () => {
       (this.openRules ??= new Set()).add(rules.length);
@@ -1536,7 +1533,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             const list = settings.notice_rules;
             [list[index - 1], list[index]] = [list[index], list[index - 1]];
           })),
-          button("Smazat pravidlo", false, () => {
+          button("Smazat pravidlo", rules.length === 1, () => {
             this.openRules.clear();
             this.save((settings) => { settings.notice_rules.splice(index, 1); });
           })));
@@ -1771,9 +1768,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           ...zone.dry && zone.dryer ? [this.zonePart(index, "dry", "Vlhkost", `spíná HEM · teď ${axisText(valueNow(zone.dry_program.rows, sunTimes(this.hass)) ?? null, "%")}`, this.roomDry(zone, index))] : [],
           ...zone.ac_auto && zone.ac ? [this.zonePart(index, "ac", "Klimatizace", "spíná HEM", this.roomAc(zone, index))] : [],
           this.zonePart(index, "air", "Větrání", zone.air_notify ? "posílá upozornění" : "jen rada na dlaždici", make("div", { className:"form-grid" }, tick("air_notify", "Posílat upozornění")),
-            ...zone.air_notify ? [phonePicker(outputTargets(this.hass), zone.air_to ?? "", (value) => this.save((settings) => { settings.control.zones[index].air_to = value; })),
-              make("p", { className:"hint", textContent:zone.air_to ? "Upozornění této zóny chodí jen sem." : "Dokud tu nic nevybereš, chodí na zařízení vybraná u topení." })] : [],
-            make("p", { className:"hint", textContent:"Rada se ukazuje na dlaždici, když má zóna vlhkoměr a okno a venku je sušší vzduch. Upozornění chodí od 7 do 22 hodin; výzvu k větrání nejvýš třikrát denně, po vyvětrání přijde i zpráva, že můžeš zavřít. Na telefonu jde odložit o hodinu nebo pro ten den vypnout." })),
+            make("p", { className:"hint", textContent:"Rada se ukazuje na dlaždici, když má zóna vlhkoměr a okno a venku je sušší vzduch. Kdy, komu a jestli nahlas se upozornění posílá, určují Pravidla upozornění níž. Na telefonu jde výzvu odložit o hodinu nebo pro ten den vypnout." })),
           make("div", { className:"buttons" }, remove));
         return box;
       }));

@@ -3,8 +3,8 @@
 The voice is the careful one: only by day, to somebody who is there and not over what they are watching,
 all rooms in one sentence, a few times a day, and not again once it has been ignored.
 
-The user's rules come first: the first one that fits the room, the moment and the situation says who is told,
-and an empty one keeps quiet. Only where no rule fits do the zone's devices and the usual hours apply."""
+Who is told is the user's rules and nothing else: the first one that fits the room, the moment and the situation
+names the devices, an empty one keeps quiet, and so does HEM when none fits."""
 
 from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
@@ -15,7 +15,6 @@ from .notify_out import send_notice
 QUIET_FROM, QUIET_TO = 22, 7
 DAILY, APART, LATER = 3, 3 * 3600, 3600
 LATER_ACTION, STOP_ACTION = "HEM_AIR_LATER_", "HEM_AIR_STOP_"
-VOICE_FROM, VOICE_TO = 8, 21
 VOICE_DAILY, VOICE_APART, VOICE_IGNORED = 3, 2 * 3600, 2
 
 
@@ -39,6 +38,20 @@ def fits(rule, kind, zone, local, states):
         return state is not None and state.state.casefold() == rule["value"].casefold()
     active = state is not None and state.state in ("on", "playing", "home")
     return active == (rule["state"] == "on")
+
+
+def default_rules(settings, fallback):
+    """The rules HEM starts with, from the devices chosen before there were rules: by day, to the same ones."""
+    def rule(name, zone, targets):
+        speakers = [target for target in targets if target.startswith(SPEAKERS)]
+        return {"name": name, "zone": zone, "days": "all", "from": "08:00", "to": "21:00", "entity": "", "state": "on",
+                "value": "", "what": ["air", "aired", "tank"],
+                "screens": ",".join(target for target in targets if target not in speakers),
+                "voices": ",".join(notify_targets(settings.get("voice_to")) or speakers)}
+
+    own = [rule(zone.get("name") or "Zóna s vlastními zařízeními", zone["id"], notify_targets(zone["air_to"]))
+           for zone in settings["control"]["zones"] if zone.get("air_notify") and zone.get("air_to")]
+    return own + [rule("Základní", "", notify_targets(settings.get("notify") or fallback))]
 
 
 def data(zone):
@@ -99,31 +112,28 @@ class AiringNotices:
                 self.closing.discard(key)
                 self.said.discard(key)
             if kind == "close":
-                screens, voices, ruled = self.route("aired", key, local)
-                if screens and (ruled or not quiet(local)) and key not in self.closing:
+                screens, voices = self.route("aired", key, local)
+                if screens and key not in self.closing:
                     self.closing.add(key)
-                    self._task(self._tell("💧 Vyvětráno", f"{room['name']}: zavři okno.", data(key), key, screens))
+                    self._task(self._tell("💧 Vyvětráno", f"{room['name']}: zavři okno.", data(key), screens))
                 if voices and key not in self.said:
                     shut.append((room, voices))
             elif kind == "vent" and (room.get("humidity") or 0) >= 65:
-                screens, voices, ruled = self.route("air", key, local)
-                if screens and self.due(key, local, ruled):
+                screens, voices = self.route("air", key, local)
+                if screens and self.due(key, local, True):
                     self._task(self._send(room, screens))
                 if voices and not (self._record(key, local)["stopped"] or local.timestamp() < self.later.get(key, 0)):
                     wanted.append((room, voices))
         self._speak(local, wanted, shut)
 
     def route(self, kind, zone, local):
-        """(screens, voices, ruled) for a notice of a zone; a voice outside a rule keeps to the usual hours."""
+        """(screens, voices) for a notice of a zone, by the first rule that fits; nobody when none does."""
         settings = self.monitor.settings
-        for rule in settings.get("notice_rules") or []:
+        rules = settings.get("notice_rules") or default_rules(settings, self.monitor.controller.config["ev_notify_service"])
+        for rule in rules:
             if fits(rule, kind, zone, local, self.hass.states):
-                return notify_targets(rule["screens"]), notify_targets(rule["voices"]), True
-        targets = self.targets(zone)
-        speakers = [target for target in targets if target.startswith(SPEAKERS)]
-        voices = notify_targets(settings.get("voice_to")) or speakers
-        return ([target for target in targets if target not in speakers],
-                voices if VOICE_FROM <= local.hour < VOICE_TO else [], False)
+                return notify_targets(rule["screens"]), notify_targets(rule["voices"])
+        return [], []
 
     def _speak(self, local, wanted, shut):
         """One sentence for all the rooms, on every device their routes name."""
@@ -176,33 +186,25 @@ class AiringNotices:
         full = {room["id"]: room["name"] for room in rooms if (room.get("dryer") or {}).get("full")}
         for zone in wanted & full.keys() - self.full:
             text = f"{full[zone]}: odvlhčovač má plnou nádobku, vylij ji."
-            screens, voices, ruled = self.route("tank", zone, local)
-            if not ruled:  # a full tank is said on the zone's own speakers at any hour
-                screens, voices = self.targets(zone), []
+            screens, voices = self.route("tank", zone, local)
             if screens:
                 self.entry.async_create_background_task(self.hass, self._tell(
                     "💧 Plná nádobka", text,
-                    {"tag": "hem-tank-" + zone, "url": "/smart-energy", "clickAction": "/smart-energy"}, zone, screens),
+                    {"tag": "hem-tank-" + zone, "url": "/smart-energy", "clickAction": "/smart-energy"}, screens),
                     "HEM tank notice")
             if voices:
                 self.entry.async_create_background_task(self.hass, self._say(voices, text), "HEM tank notice")
         self.full = set(full)
 
-    def targets(self, zone):
-        """The zone's own devices, else those of the heating, else those of the car."""
-        settings = self.monitor.settings
-        own = next((found.get("air_to") for found in settings["control"]["zones"] if found["id"] == zone), "")
-        return notify_targets(own or settings["notify"] or self.monitor.controller.config["ev_notify_service"])
-
-    async def _tell(self, title, text, data, zone, targets=None):
-        for target in self.targets(zone) if targets is None else targets:
+    async def _tell(self, title, text, data, targets):
+        for target in targets:
             await send_notice(self.hass, target, title, text, data)
 
     async def _send(self, room, targets):
         text = f"{room['name']}: vlhkost {room['humidity']:.0f} %. {room['air']['text']}, okno dokořán."
         buttons = [{"action": LATER_ACTION + room["id"], "title": "Připomenout za 1 h"},
                    {"action": STOP_ACTION + room["id"], "title": "Dnes už ne"}]
-        await self._tell("💧 Vyvětrej", text, {**data(room["id"]), "actions": buttons}, room["id"], targets)
+        await self._tell("💧 Vyvětrej", text, {**data(room["id"]), "actions": buttons}, targets)
 
     @callback
     def handle_action(self, event):

@@ -65,12 +65,13 @@ def test_day_of_tariff():
     assert day([(-3600, 7200, True), (7200, 100000, False), (200000, 300000, True)], 0) == [(0, 120, "nt"), (120, 1440, "vt")]
 
 
-def test_a_zone_sends_its_notices_to_its_own_devices(load):
-    monitor = SimpleNamespace(
-        settings={"notify": "notify.house", "control": {"zones": [{"id": "1", "air_to": "notify.child"}, {"id": "2"}]}},
-        controller=SimpleNamespace(config={"ev_notify_service": "notify.car"}))
-    notices = load("airing_notices").AiringNotices(None, None, monitor)
-    assert notices.targets("1") == ["notify.child"] and notices.targets("2") == ["notify.house"]
+def test_the_first_rules_keep_the_devices_chosen_before(load):
+    module = load("airing_notices")
+    zones = [{"id": "1", "name": "Bath", "air_notify": True, "air_to": "notify.child"}, {"id": "2", "air_to": ""}]
+    own, base = module.default_rules({"notify": "notify.house,media_player.hall", "control": {"zones": zones}}, "notify.car")
+    assert (own["zone"], own["screens"], own["voices"]) == ("1", "notify.child", "")
+    assert (base["zone"], base["screens"], base["voices"]) == ("", "notify.house", "media_player.hall")
+    assert module.default_rules({"notify": "", "control": {"zones": []}}, "notify.car")[0]["screens"] == "notify.car"
 
 
 def test_the_voice_is_careful(load, monkeypatch):
@@ -80,7 +81,9 @@ def test_the_voice_is_careful(load, monkeypatch):
     monitor = SimpleNamespace(
         settings={"notify": "", "voice_to": "notify.mobile_app_tablet", "voice_presence": "binary_sensor.hall",
                   "notice_rules": [{"what": ["air"], "zone": "", "days": "all", "from": "00:00", "to": "00:00",
-                                    "entity": "media_player.tv", "state": "on", "screens": "", "voices": ""}],
+                                    "entity": "media_player.tv", "state": "on", "screens": "", "voices": ""},
+                                   {"what": ["air", "aired"], "zone": "", "days": "all", "from": "08:00", "to": "21:00",
+                                    "entity": "", "state": "on", "screens": "", "voices": "notify.mobile_app_tablet"}],
                   "control": {"zones": [{"id": "1", "air_notify": True}, {"id": "2", "air_notify": True}]}},
         controller=SimpleNamespace(config={"ev_notify_service": ""}))
     notices = module.AiringNotices(SimpleNamespace(states=states), None, monitor)
