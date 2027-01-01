@@ -1,5 +1,13 @@
 # Změny
 
+## 7.1.0
+
+- **Učení z příkonu:** hlášení, která čekají na nízký příkon, si watty a dobu čekání dolaďují podle spotřebiče, poprvé z historie posledních deseti dní.
+- **Nová hlášení:** odvlhčovač s asi plnou nádobkou, nahřátá trouba.
+- **Pravidla upozornění:** víc TH zón v pravidle, zařízení se vybírají jen v pravidlech, vždy aspoň jedno pravidlo.
+- **Hlasové satelity** (např. tablet s Kiosk Satellite) umí mluvit.
+- **Dlaždice TH zóny:** jednodušší značka stáří větrání.
+
 ## 7.0.0
 
 - **Pravidla upozornění:** nové menu pod „Pohyb v domě“. U každého pravidla si nastavíš TH zónu, dny, čas, situaci (libovolné zařízení nebo čidlo), čeho se týká, kam poslat a kde říct nahlas. Bez zařízení HEM mlčí.
