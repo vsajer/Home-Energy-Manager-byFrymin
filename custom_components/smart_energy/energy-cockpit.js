@@ -2994,8 +2994,6 @@ class SmartEnergyAppliances extends HTMLElement {
     // Without an order of its own the list says first what runs, then what rests, then what is off.
     const drawing = (entry) => !["stale", "waiting"].includes(entry.meterStatus) && entry.watts > 5;
     const groupOf = (entry) => drawing(entry) ? 0 : ["Vypnuto", "Nedostupné"].includes(appliancePhase(entry)[0]) ? 2 : 1;
-    if (!order) entries.sort((a, b) => groupOf(a) - groupOf(b) || byName(a, b));
-    this.entries = new Map(entries.map((entry) => [entry.id, entry]));
     this.states = states;
     // An assigned energy entity wins over HEM's own estimate from measured power.
     const meterOf = (entry) => {
@@ -3006,6 +3004,10 @@ class SmartEnergyAppliances extends HTMLElement {
       const meter = meterOf(entry);
       return meter ? Number(meter.state) * ({ Wh:.001, MWh:1000 }[meter.attributes.unit_of_measurement] ?? 1) : entry.stats?.today_kwh;
     };
+    // What has used the most today leads its group.
+    const most = (entry) => { const value = kwhToday(entry); return Number.isFinite(value) ? value : 0; };
+    if (!order) entries.sort((a, b) => groupOf(a) - groupOf(b) || most(b) - most(a) || byName(a, b));
+    this.entries = new Map(entries.map((entry) => [entry.id, entry]));
     const kwh = known_sum(entries.map(kwhToday));
     this.count.textContent = !total ? "Čekám na stavy" : activeOnly && !entries.length ? "Vše v klidu" : [
       "běží " + entries.filter(drawing).length + " z " + total, Number.isFinite(kwh) ? "dnes " + energy(kwh) : "",
