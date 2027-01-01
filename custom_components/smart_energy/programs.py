@@ -1,7 +1,8 @@
 """Time axes. A record says from when a value holds; it holds until the next record, over midnight and over days.
 
 A record is {days, at, offset, target}: at is a time "HH:MM", "sunrise" or "sunset", offset moves it by minutes and
-target is the value to keep, or None for OFF. No Home Assistant here; __init__ hands in the sun of the house.
+target is the value to keep, or None for OFF. away False forbids the step down for an empty house or room while the
+record holds. No Home Assistant here; __init__ hands in the sun of the house.
 """
 
 from datetime import datetime, time, timedelta
@@ -105,6 +106,9 @@ def clean_rows(raw, low, high, label="teplota programu", base=None, quiet=None):
         elif type(offset) is not int or not -720 <= offset <= 720:
             raise ValueError("Posun od slunce může být nejvýš 720 minut.")
         rows.append(record(at, _value(item.get("target"), low, high, label), _days(item.get("days")), offset))
+        # Only the ban is written down, allowed is the usual.
+        if item.get("away") is False:
+            rows[-1]["away"] = False
     return rows
 
 
@@ -145,6 +149,18 @@ def stretch(rows, now):
 def value_at(rows, now, basic=None):
     """What the axis says now; basic where it has no record at all."""
     return stretch(rows, now)[0] if rows else basic
+
+
+def away_allowed(rows, now):
+    """Whether the record that holds now lets an empty house or room lower the value."""
+    found = {}
+    for offset in range(-8, 1):
+        day = now.date() + timedelta(days=offset)
+        for row in rows:
+            if day.weekday() in row["days"]:
+                found[datetime.combine(day, time(), now.tzinfo) + timedelta(minutes=minute_of(row, day))] = row
+    past = [moment for moment in found if moment <= now]
+    return not past or found[max(past)].get("away", True)
 
 
 def resting(rows, now, value):

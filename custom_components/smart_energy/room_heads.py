@@ -11,7 +11,7 @@ from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
 from .heating import holiday, lowered, program_at, wanted
-from .programs import resting
+from .programs import away_allowed, resting
 from .heating_control import FROST, Pulse, STEP_LIMIT
 
 _LOGGER = logging.getLogger(__name__)
@@ -122,10 +122,12 @@ class RoomHeads:
             return {**found, "target": min(found["target"], vacation[0]), "vacation": True, "away": False, "full": None}
         # A step down while everybody is away, or while nothing moves in the room and nobody has turned it by hand.
         hand_turned = not found["following"] and found["target"] != basic
-        everybody = self.house_away() or not hand_turned and self.thermostat.house_lowered()
+        # The record in force may forbid the step down by itself; leaving by hand still counts.
+        allowed = away_allowed(rows, now)
+        everybody = self.house_away() or allowed and not hand_turned and self.thermostat.house_lowered()
         # At night, on the basic temperature, a still room is not taken for an empty one.
         asleep = resting(rows, now, found["target"]) if len({row["target"] for row in rows}) > 1 else self.thermostat.night()
-        moved = not everybody and not hand_turned and not asleep and self.thermostat.absent(zone)
+        moved = allowed and not everybody and not hand_turned and not asleep and self.thermostat.absent(zone)
         away = everybody or moved
         # Where motion is for the room alone, the boiler still heats to the full target.
         return {**found, "target": lowered(found["target"], control) if away else found["target"], "away": away,

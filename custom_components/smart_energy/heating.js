@@ -600,7 +600,7 @@ const planStyles = `.plans { --plan-line:color-mix(in srgb,currentColor 16%,tran
 
 // What a time axis sets: the temperature of a room or the humidity its dehumidifier aims at.
 const PLAN_KINDS = {
-  heat:{ unit:"°C", word:"teplota", one:"Teplota", usual:21, limits:{ min:5, max:28, step:.1 } },
+  heat:{ away:true, unit:"°C", word:"teplota", one:"Teplota", usual:21, limits:{ min:5, max:28, step:.1 } },
   dry:{ unit:"%", word:"vlhkost", one:"Vlhkost", usual:60, limits:{ min:35, max:80, step:1 } },
   cool:{ unit:"°C", word:"teplota", one:"Chlazení", usual:26, limits:{ min:18, max:30, step:.1 } } };
 
@@ -730,7 +730,7 @@ class HeatingPart extends HTMLElement {
 
   // prefix tells the rows of one room from those of another.
   // The fields of one record of an axis: its days, from when and what.
-  recordRow(rows, index, pick, { one, unit, usual, limits }) {
+  recordRow(rows, index, pick, { one, unit, usual, limits, away }) {
     const row = rows[index], sun = sunTimes(this.hass);
     const change = (handle) => this.save((settings) => { handle(pick(settings).rows[index]); });
     const field = (props, handle) => {
@@ -767,6 +767,14 @@ class HeatingPart extends HTMLElement {
     const value = unit ? [press("OFF", row.target === null, row.target === null ? usual : null),
       ...row.target === null ? [] : [make("label", {}, field({ type:"number", ...limits, value:row.target, ariaLabel:`${one} ${unit}` }, (target, text) => { target.target = Number(text); }), unit)]]
       : [press("ON", row.target !== null, 1), press("OFF", row.target === null, null)];
+    if (away) {
+      const allowed = row.away !== false;
+      const button = make("button", { type:"button", className:"action", textContent:allowed ? "PRYČ povoleno" : "PRYČ zakázáno",
+        title:"Smí se v tomto úseku snížit teplota, když nikdo není doma nebo v místnosti?" });
+      button.setAttribute("aria-pressed", String(allowed));
+      button.addEventListener("click", () => change((record) => { if (allowed) record.away = false; else delete record.away; }));
+      value.push(button);
+    }
     const remove = make("button", { type:"button", className:"action remove", textContent:"✕", title:"Smazat záznam", disabled:rows.length === 1 });
     remove.setAttribute("aria-label", "Smazat záznam");
     remove.addEventListener("click", () => this.save((settings) => { pick(settings).rows.splice(index, 1); }));

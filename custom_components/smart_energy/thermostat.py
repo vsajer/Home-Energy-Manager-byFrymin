@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .drying import SHORT_SECONDS, absolute, advice
 from .heating import CONDITIONS, Pace, clean_thermostat, early_start, holiday, lowered, program_at, reading, wanted
-from .programs import resting
+from .programs import away_allowed, resting
 from .heating_control import Pulse, Regulation, ahead, share
 from .room_heads import RoomHeads
 
@@ -273,6 +273,10 @@ class HeatingThermostat:
             return None
         return early_start(aim, dt_util.now(), *self.pace.of(self.monitor.settings["emitter"]))
 
+    def away_now(self, program):
+        """Whether the record of the axis in force lets the empty house or room go down."""
+        return away_allowed(program.get("rows", []), dt_util.now())
+
     def absent(self, zone):
         """Whether nothing has moved in the room for the set time. A silent sensor means somebody may be there."""
         state = self.hass.states.get(zone["motion"]) if zone.get("motion") else None
@@ -494,10 +498,13 @@ class HeatingThermostat:
         shown["house"] = None if anybody is None else "empty" if anybody else "here"
         if shown["mode"] == "home":
             # An empty house goes down whole; else only by the share of the empty rooms that count for the boiler.
-            if self.house_lowered():
+            if not self.away_now(self.control["program"] if self.programmed else {}):
+                empty = 0
+            elif self.house_lowered():
                 empty = 1
             elif shared and not self.night():
-                empty = sum(zone["motion_boiler"] and self.absent(zone) for zone in shared) / len(shared)
+                empty = sum(zone["motion_boiler"] and self.away_now(zone.get("program", {})) and self.absent(zone)
+                            for zone in shared) / len(shared)
         shown["motion"] = round(control["away_offset"] * empty, 2)
         # Ahead of a change of the program the house is steered towards it, so it is there about on time.
         early = self.ahead(aim) if shown["mode"] == "home" else None
