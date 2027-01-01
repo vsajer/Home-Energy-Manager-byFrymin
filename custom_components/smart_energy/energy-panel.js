@@ -1,10 +1,10 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=7.2.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=7.2.1";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { ART, artStyles, showArt } from "./appliance-art.js?v=7.2.0";
-import { skyMoves, tellIfOld, applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, zonesSky, zonesFrame, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=7.2.0";
-import "./prices.js?v=7.2.0";
-import { entityMatches, heatsTank } from "./heating.js?v=7.2.0";
+import { ART, artStyles, showArt } from "./appliance-art.js?v=7.2.1";
+import { skyMoves, tellIfOld, applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, zonesSky, zonesFrame, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=7.2.1";
+import "./prices.js?v=7.2.1";
+import { entityMatches, heatsTank } from "./heating.js?v=7.2.1";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
@@ -3766,11 +3766,7 @@ class SmartEnergyPanel extends HTMLElement {
           .filter(Boolean).join(" · "),
         phase: alert || thermostatReading(config, states) || phase, drawing: item.meter_status === "fresh" && item.measured_w > 5, override: mode === "monitor" ? "auto" : config.override ?? "auto", locked: mode === "monitor", switchable: !item.always_on && !item.linked_boiler,
         power: item.measured_w != null ? (item.estimated ? "≈ " : "") + quantity(item.measured_w, "W") : "—",
-        // The assigned energy entity wins over HEM's own estimate from measured power.
-        today: energy && !unavailable.includes(energy.state)
-          ? quantity(energy.state, energy.attributes.unit_of_measurement)
-          : Number.isFinite(item.statistics?.today_kwh) ? (item.statistics.estimated ? "≈ " : "")
-            + quantity(item.statistics.today_kwh, "kWh") : "—",
+        today: Number.isFinite(energy) ? (item.statistics.estimated ? "≈ " : "") + quantity(energy, "kWh") : "—",
         cost: netCost(item.cost_today, item.saved_today),
       };
     }).filter((item) => entityMatches(item.entity, [item.name, item.room].join(" "), search));

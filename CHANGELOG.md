@@ -1,5 +1,10 @@
 # Změny
 
+## 7.2.1
+
+- Oprava: po 7.2.0 se nenačetl seznam spotřebičů.
+- Spotřebiči, který spíná TH zóna, zůstane i jeho počítadlo energie.
+
 ## 7.2.0
 
 - Baterie na hlavní dlaždici ukazuje, kdy bude plná, nebo kdy asi dojde.
