@@ -82,6 +82,14 @@ def test_the_zone_switches_its_dryer(monkeypatch):
     assert calls == [] and dryers.published[zone["id"]]["reason"] == "Čekám na volný výkon."
     asyncio.run(dryers.run([], data, False))
     assert calls == [("turn_on", "switch.dryer")]
+    # On and drawing next to nothing for long is shown as a full tank that is only guessed.
+    idle = SimpleNamespace(entity="switch.dryer", measured_w=2, automation=None, priority=-1)
+    states["switch.dryer"] = SimpleNamespace(state="on", attributes={}, last_changed=now)
+    asyncio.run(dryers.run([idle], data, False))
+    assert not dryers.published[zone["id"]]["full_guess"]
+    dryers.idle[zone["id"]] -= 1200
+    asyncio.run(dryers.run([idle], data, False))
+    assert dryers.published[zone["id"]]["full_guess"] and not dryers.published[zone["id"]]["full"]
     # A full tank stops it at once.
     states["switch.dryer"] = SimpleNamespace(state="on", attributes={}, last_changed=now)
     states["binary_sensor.tank"] = SimpleNamespace(state="on", attributes={})

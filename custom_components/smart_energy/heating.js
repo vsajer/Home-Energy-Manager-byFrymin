@@ -2871,9 +2871,9 @@ class SmartEnergyHeatingZones extends HeatingPart {
       head.append(mark);
     }
     if (dryer && marked) {
-      const drying = drawing(dryer), state = dryer.full ? "full" : drying ? "on" : "off";
-      const icon = thIcon(dryer.full ? "tank" : dryer.vent ? "fan" : "dryer", dryer.full || drying);
-      const mark = make("i", { className:"zone-dryer", title:dryer.full ? "Plná nádobka" : dryer.vent ? (dryer.fan ? "Ventilátor " : "Rekuperace ") + (drying ? "větrá" : "stojí") : drying ? "Odvlhčovač suší" : "Odvlhčovač stojí" }, icon);
+      const full = dryer.full || dryer.full_guess, drying = drawing(dryer), state = full ? "full" : drying ? "on" : "off";
+      const icon = thIcon(full ? "tank" : dryer.vent ? "fan" : "dryer", full || drying);
+      const mark = make("i", { className:"zone-dryer", title:dryer.full ? "Plná nádobka" : dryer.full_guess ? "Asi plná nádobka" : dryer.vent ? (dryer.fan ? "Ventilátor " : "Rekuperace ") + (drying ? "větrá" : "stojí") : drying ? "Odvlhčovač suší" : "Odvlhčovač stojí" }, icon);
       mark.dataset.state = state;
       head.append(mark);
     }
@@ -2995,9 +2995,9 @@ class SmartEnergyHeatingZones extends HeatingPart {
     if (dryer && settings.dryer) {
       const state = states[settings.dryer];
       const order = !dryer.controlled ? "nic, HEM jen ukazuje" : dryer.wanted === undefined ? "teď nic" : dryer.wanted ? "zapnout" : "vypnout";
-      rows.push({ key:"dryer", run:dryer.full || drawing(dryer), icon:dryer.full ? "hemth:tank" : dryer.vent ? "hemth:fan" : "hemth:dryer",
+      rows.push({ key:"dryer", run:dryer.full || drawing(dryer), icon:dryer.full || dryer.full_guess ? "hemth:tank" : dryer.vent ? "hemth:fan" : "hemth:dryer",
         kind:dryer.fan ? "Ventilátor" : dryer.vent ? "Rekuperace" : "Odvlhčovač",
-        short:lost(state) ? "neodpovídá" : dryer.full ? "plná nádobka" : drawing(dryer) ? "běží" : power(state),
+        short:lost(state) ? "neodpovídá" : dryer.full ? "plná nádobka" : dryer.full_guess ? "asi plná" : drawing(dryer) ? "běží" : power(state),
         name:dryer.name, order, told:lost(state) ? "neodpovídá" : [power(state), known(state.attributes.humidity) ? `cílová vlhkost ${number(state.attributes.humidity, 0)} %` : "",
           known(dryer.watts) ? `${number(dryer.watts, 0)} W` : ""].filter(Boolean).join(" · "),
         note:this.dryerText(dryer), graph:{ entity:settings.dryer, title:`${dryer.name} · zapnutí` } });

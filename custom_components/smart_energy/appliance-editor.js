@@ -502,7 +502,9 @@ export const applianceTypes = {
   heating: type("Topení a klima", "Přímotop", /primotop|topen|heating|radiator/, "radiator", 1500, "first",
     [[100, "Topí"]], [solar(1500, [season("winter")])]),
   dehumidifier: type("Topení a klima", "Odvlhčovač", /odvlh|dehumid/, "air-humidifier-off", 500, "normal",
-    [[10, "Fouká"], [100, "Odvlhčuje"]], [solar(500, [{ kind: "soc", op: "ge", value: 60 }], { until: "minutes", until_value: 60 })]),
+    [[10, "Fouká"], [100, "Odvlhčuje"]], [solar(500, [{ kind: "soc", op: "ge", value: 60 }], { until: "minutes", until_value: 60 }),
+      // Switched on and drawing next to nothing: with a full tank the machine stands.
+      notice("Odvlhčovač má asi plnou nádobku, zkontroluj ji.", below(10), 20)]),
   humidifier: type("Topení a klima", "Zvlhčovač", /zvlhc|humidif/, "air-humidifier", 50, "normal",
     [[10, "Zvlhčuje"]], manual()),
   extractor: type("Topení a klima", "Odsavač, koupelnový ventilátor", /odsavac|koupel.*ventil|ventil.*koupel/, "fan-chevron-up", 40, "normal",

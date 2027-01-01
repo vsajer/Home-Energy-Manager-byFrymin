@@ -6,12 +6,14 @@ from .drying import absolute, decide
 from .heating import reading
 
 REST_SECONDS = 600  # a compressor must not be switched on and off in quick turns
+FULL_BELOW_W, FULL_AFTER_SECONDS = 10, 1200
 AFTER_SECONDS = 300  # how long the quiet lasts after the TV has gone off
 SILENT = ("off", "standby", "idle", "unavailable", "unknown")
 
 
 class ZoneDryers:
     def __init__(self, hass, controller):
+        self.idle = {}  # {zone: since when its dehumidifier has drawn next to nothing}
         self.hass = hass
         self.controller = controller
         self.published = {}
@@ -77,6 +79,12 @@ class ZoneDryers:
                               for part in getattr(controller, "outlet_settings", ()))
             tank = self.hass.states.get(zone["dry_tank"]) if zone["dry_tank"] else None
             full = told["full"] = tank is not None and tank.state == "on"
+            # Without a word from the tank: a dehumidifier that is on and draws next to nothing for long likely stands full.
+            # It is only shown; switching it off would take away the very sign it is told by.
+            idle = on and not zone["vent"] and not told["fan"] and told["watts"] is not None and told["watts"] < FULL_BELOW_W
+            now = dt_util.utcnow().timestamp()
+            since = self.idle.setdefault(zone["id"], now) if idle else self.idle.pop(zone["id"], None)
+            told["full_guess"] = bool(idle) and now - since >= FULL_AFTER_SECONDS
             if on is None:
                 told["reason"] = "Ventilátor není dostupný." if told["fan"] else "Rekuperace není dostupná." if zone["vent"] else "Odvlhčovač není dostupný."
                 continue

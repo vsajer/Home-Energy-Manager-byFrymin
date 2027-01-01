@@ -2211,7 +2211,9 @@ class EnergyController:
             if item["entity"] in dried and item.get("priority") != 3:
                 # A TH zone switches it; of the appliance only the overload protection and ON or OFF stay.
                 automation = {**{key: automation[key] for key in ("name", "icon", "overload", "estimate_w", "override")
-                                 if key in automation}, "mode": "zone", "solar_only": False}
+                                 if key in automation}, "mode": "zone", "solar_only": False,
+                              # Its notices go on: that the tank seems full is one of them.
+                              "sentences": [rule for rule in automation.get("sentences", []) if rule["action"] == "notify"]}
                 item = {**item, "enabled": True, "protection_only": True, "automation": automation}
             blocked = bool(automation.get("blocks") and self._appliance_blocks(automation, local_now)
                            or self._window_open(automation))
