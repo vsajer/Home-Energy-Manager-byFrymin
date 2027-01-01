@@ -169,7 +169,7 @@ def _notice_rules(rows):
     for raw in rows:
         if not isinstance(raw, dict):
             raise ValueError("Neplatné pravidlo upozornění.")
-        rule = {"name": _text(raw.get("name", ""), 60, "název pravidla"), "zone": _text(raw.get("zone", ""), 64, "TH zóna")}
+        rule = {"name": _text(raw.get("name", ""), 60, "název pravidla"), "zone": _text(raw.get("zone", ""), 512, "TH zóny pravidla")}
         rule["days"] = _choice(raw.get("days", "all"), ("all", "work", "weekend"), "dny pravidla")
         for key in ("from", "to"):
             rule[key] = raw.get(key, "00:00")

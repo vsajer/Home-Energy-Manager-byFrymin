@@ -25,7 +25,7 @@ def quiet(local):
 
 def fits(rule, kind, zone, local, states):
     """Whether the rule speaks about this notice of this zone now."""
-    if kind not in rule["what"] or rule["zone"] not in ("", zone):
+    if kind not in rule["what"] or rule["zone"] and zone not in rule["zone"].split(","):
         return False
     if rule["days"] != "all" and (local.weekday() >= 5) != (rule["days"] == "weekend"):
         return False

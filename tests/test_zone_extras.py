@@ -139,6 +139,7 @@ def test_a_rule_of_the_notices_fits_its_time_day_and_situation(load):
     assert not module.fits(rule, "air", "1", datetime(2026, 1, 5, 12), states)
     assert not module.fits(rule, "air", "1", saturday, states)
     assert not module.fits(rule, "air", "2", monday, states)
+    assert module.fits(rule | {"zone": "1,2"}, "air", "2", monday, states)
     assert not module.fits(rule, "tank", "1", monday, states)
     states["person.me"].state = "home"
     assert not module.fits(rule, "air", "1", monday, states)

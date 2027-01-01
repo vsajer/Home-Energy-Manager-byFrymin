@@ -1442,6 +1442,27 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       choose:(entity) => this.save((settings) => { settings.voice_presence = entity ?? ""; }) }));
   }
 
+  // The zones of a rule: the chosen ones with a cross each and a plus below; none chosen means all of them.
+  zoneList(zones, value, change) {
+    const names = new Map(zones.map((zone, at) => [zone.id, zone.name || `TH zóna ${at + 1}`]));
+    const chosen = value.split(",").filter((id) => names.has(id));
+    const rows = chosen.map((id) => {
+      const remove = make("button", { type:"button", className:"phone-remove", textContent:"✕" });
+      remove.setAttribute("aria-label", "Odebrat " + names.get(id));
+      remove.addEventListener("click", () => change(chosen.filter((item) => item !== id).join(",")));
+      return make("span", { className:"phone-row" }, make("span", { textContent:names.get(id) }), remove);
+    });
+    const left = [...names].filter(([id]) => !chosen.includes(id));
+    const add = make("select", { className:"phone-add" }, make("option", { value:"", textContent:chosen.length ? "＋ Přidat zónu" : "všechny · ＋ vybrat zónu" }),
+      ...left.map(([id, textContent]) => make("option", { value:id, textContent })));
+    add.setAttribute("aria-label", "Přidat TH zónu");
+    add.addEventListener("change", (event) => {
+      event.stopPropagation();
+      if (add.value) change([...chosen, add.value].join(","));
+    });
+    return make("span", { className:"phone-picker" }, ...rows, ...left.length ? [add] : []);
+  }
+
   // The user's rules of the notices: when, in what situation, what and to whom.
   showRules() {
     const rules = this.state.settings.notice_rules ?? [], zones = this.state.settings.control.zones ?? [];
@@ -1493,7 +1514,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       const box = make("details", { className:"fold heat-rule", open:this.openRules.has(index) },
         make("summary", {}, make("b", { textContent:rule.name || `Pravidlo ${index + 1}` }), make("small", { textContent:summary })),
         make("div", { className:"form-grid" }, field("Název", name),
-          field("TH zóna", pick("zone", [["", "všechny"], ...zones.map((zone, at) => [zone.id, zone.name || `TH zóna ${at + 1}`])])),
+          make("div", { className:"form-row" }, make("span", { textContent:"TH zóny" }), this.zoneList(zones, rule.zone, (value) => change((target) => { target.zone = value; }))),
           field("Dny", pick("days", [["all", "každý den"], ["work", "pracovní"], ["weekend", "víkend"]])),
           field("Od", time("from")), field("Do (stejné jako Od = celý den)", time("to"))),
         make("div", { className:"entity-lines" }, entity),
