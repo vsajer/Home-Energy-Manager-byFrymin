@@ -430,7 +430,7 @@ export function describeRule(rule, index, verbs = { on: "Zapni", off: "Vypni" })
   if (rule.action === "notify") {
     return "Pravidlo " + (index + 1) + ": Pošli oznámení „" + (rule.text ?? "") + "“" + (rule.to ? " na: " + phoneNames(rule.to) : "") + (conditions ? ", když " + conditions : "")
       + (rule.hold ? " aspoň " + span(rule.hold) : "") + (rule.after_w ? " po předchozím provozu" : "") + (rule.repeat ? ", opakuj po " + span(rule.repeat) : "")
-      + "." + (rule.paused ? " (pozastaveno)" : "");
+      + "." + (rule.learn ? " Watty a dobu si HEM dolaďuje sám." : "") + (rule.paused ? " (pozastaveno)" : "");
   }
   // The water says its source in words, and a rule without conditions needs no more of them.
   if (verbs.sources) {
@@ -449,7 +449,9 @@ export function describeRule(rule, index, verbs = { on: "Zapni", off: "Vypni" })
 }
 
 // Starting rules for common appliances; everything stays editable after it is filled in.
-const notice = (text, when, hold, extra = {}) => ({ action: "notify", text, match: "all", hold, repeat: 0, until: "conditions", when, ...extra });
+// A notice that waits for a low draw tunes its watts and its time from the appliance itself.
+const notice = (text, when, hold, extra = {}) => ({ action: "notify", text, match: "all", hold, repeat: 0, until: "conditions", when,
+  ...when.some((item) => item.kind === "power" && item.op === "lt") ? { learn: true } : {}, ...extra });
 const below = (watts) => [{ kind: "device", value: "on" }, { kind: "power", op: "lt", value: watts }];
 const switchOn = (source, when, extra = {}) => ({ action: "on", source, match: "all", hold: 0, until: "conditions", when, ...extra });
 const over = (watts) => ({ kind: "surplus", op: "ge", value: watts });

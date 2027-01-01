@@ -211,6 +211,7 @@ class ApplianceRun:
     was_on: bool | None = None
     reason: str = ""
     sentences: SentenceMemory = field(default_factory=SentenceMemory)
+    low: tuple | None = None  # since when the draw has been low, for what the notices learn
     sentence_rule: int | None = None
     sentence_wanted: bool = False
     winner: int | None = None

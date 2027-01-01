@@ -215,7 +215,7 @@ class SentenceMemory:
         self.latched.update(self.active)
         self.active.clear()
 
-    def evaluate(self, rules, facts, states, local, clock, allows=source_allows):
+    def evaluate(self, rules, facts, states, local, clock, allows=source_allows, tune=None):
         """Return the index of the first active switching rule, or None."""
         self.notices = []
         signature = repr(rules)
@@ -227,6 +227,8 @@ class SentenceMemory:
             self.reached.clear()
             self.armed.clear()
         for index, rule in enumerate(rules):
+            # What has been learned changes how a rule is judged, not which rule it is.
+            rule = tune(rule) if tune else rule
             if rule.get("paused") or rule["action"] in ALONE:
                 self.since.pop(index, None)
                 self.active.pop(index, None)

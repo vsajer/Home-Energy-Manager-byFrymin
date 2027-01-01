@@ -3290,6 +3290,10 @@ class SmartEnergyAppliances extends HTMLElement {
       ...(money ? [["Cena dnes", money]] : []),
       ...(Number.isFinite(ran) && ran > 0 ? [["V provozu", duration(Math.round(ran))]] : []),
       ...(runs ? [["Sepnutí", number(runs.starts, 0) + " ×"]] : []),
+      // What the appliance's own power has taught its notices so far.
+      ...(entry.device?.learned?.seen ? [["Naučeno", [`běžně ${number(entry.device.learned.work, 0)} W`,
+        entry.device.learned.pauses?.length ? `pauzy do ${duration(Math.max(...entry.device.learned.pauses))}` : "",
+        entry.device.learned.seen < 3600 ? "ještě se učí" : ""].filter(Boolean).join(" · ")]] : []),
     ];
     const strip = this.dialog.querySelector(".facts");
     strip.hidden = !facts.length;

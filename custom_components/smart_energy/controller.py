@@ -21,7 +21,7 @@ from .charge_plan import advance as advance_plan, holds as plan_holds, new_plan,
 from .costs import clean as clean_prices, flows, period_for, price_history, unit_price
 from .const import CONTROL_DEFAULTS, ENTITY_DOMAINS, SOURCE_ROLES, SPEAKERS, notify_targets
 from .departure import plan_departure
-from . import water_rules
+from . import learning, water_rules
 from .device_rules import decide
 from .zone_ac import ZoneClimates
 from .zone_dryer import ZoneDryers
@@ -2439,7 +2439,12 @@ class EnergyController:
         """Turn the first active sentence rule into a pending request for the normal safety checks."""
         rules = item.automation["sentences"]
         facts = self._sentence_facts(item, data, local, surplus)
-        winner = run.sentences.evaluate(rules, facts, self.hass.states, local, clock)
+        learned = None
+        if self.history is not None and any(rule.get("learn") for rule in rules):
+            learned = self.history.data.setdefault("learned", {}).setdefault(item.entity, {})
+            run.low = learning.observe(learned, run.low, rules, item.on, item.measured_w, clock)
+        winner = run.sentences.evaluate(rules, facts, self.hass.states, local, clock,
+                                        tune=(lambda rule: learning.tuned(rule, learned)) if learned is not None else None)
         for index in run.sentences.notices:
             self._notify_in_background(item, rules[index]["text"], rules[index].get("to"))
         run.winner = winner
@@ -2900,6 +2905,7 @@ class EnergyController:
                 "automation": ({key: value for key, value in item.automation.items() if key != "rules"}
                                if item.automation else None),
                 "linked_boiler": item.entity == self.entities["boiler"],
+                "learned": self.history.data.get("learned", {}).get(item.entity) if self.history else None,
                 "rule_reason": self._appliance_runs[item.entity].reason if item.entity in self._appliance_runs else "",
                 "runtime_s": runtimes.get(item.entity),
                 "cycles": cycles.get(item.entity),
