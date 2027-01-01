@@ -1,5 +1,11 @@
 # Změny
 
+## 6.11.0
+
+- **Okno TH zón je jen pro čtení:** hodnoty, stav a grafy. Zóny se nastavují v Nastavení → TH zóny; ruční tlačítka z okna zmizela.
+- **Zařízení zóny jako ikony:** regulátor, hlavice, ventilátor nebo odvlhčovač, klimatizace a kotel stojí vedle sebe. Po kliknutí se ukáže, co jim HEM posílá, co zařízení hlásí, a graf.
+- **Teplota po 0,1 °C:** v časové ose, na termostatech HEM, u dovolené, otevřeného okna i chlazení. Hlavice a klimatizace dostávají hodnotu v krocích, které samy umí.
+
 ## 6.10.0
 
 - **Počasí v úsporném zobrazení:** jde vybrat i na starém tabletu, ukáže se jako nehybný obrázek.
