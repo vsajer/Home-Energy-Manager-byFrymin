@@ -25,7 +25,8 @@ def tuned(rule, learned):
     if not rule.get("learn") or watts is None or not learned:
         return rule
     if learned.get("seen", 0) >= LEARNED_AFTER_S:
-        watts = round(min(max(learned["work"] * 0.05, watts * 0.5), watts * 2), 1)
+        # Only upwards: a lower number would let a fault that still draws a little pass unnoticed.
+        watts = round(min(max(learned["work"] * 0.05, watts), watts * 2), 1)
     hold = rule.get("hold", 0)
     longest = max(learned.get("pauses", ()), default=0)
     if hold and longest:

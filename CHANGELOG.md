@@ -1,5 +1,10 @@
 # Změny
 
+## 7.1.1
+
+- Oprava: hlášení (např. plná nádobka) se vyhodnocují i u odvlhčovačů, které spíná TH zóna.
+- Učení watty jen zvyšuje, nikdy nesnižuje pod zadanou hodnotu.
+
 ## 7.1.0
 
 - **Učení z příkonu:** hlášení, která čekají na nízký příkon, si watty a dobu čekání dolaďují podle spotřebiče, poprvé z historie posledních deseti dní.

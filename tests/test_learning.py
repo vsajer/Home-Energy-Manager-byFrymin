@@ -42,3 +42,9 @@ def test_the_past_is_a_first_lesson():
     powers = [(0, 200), (3600, 2), (4500, 200), (8100, 0)]
     learned = learning.replay([rule], powers, [(0, True), (8100, False)], 0, 10000)
     assert learned["work"] == 200 and learned["seen"] > 6000 and learned["pauses"] == [900]
+
+
+def test_learning_never_lowers_the_watts():
+    from hem import learning
+    rule = {"action": "notify", "learn": True, "hold": 5, "when": [{"kind": "power", "op": "lt", "value": 5}]}
+    assert learning.below(learning.tuned(rule, {"work": 16, "seen": 10 ** 5})) == 5

@@ -2215,6 +2215,8 @@ class EnergyController:
                               # Its notices go on: that the tank seems full is one of them.
                               "sentences": [rule for rule in automation.get("sentences", []) if rule["action"] == "notify"]}
                 item = {**item, "enabled": True, "protection_only": True, "automation": automation}
+                # The zone switches the plug, so the plug says whether it is on; its regulator stays as it is.
+                on, state = plug_on, self.hass.states.get(item["entity"])
             blocked = bool(automation.get("blocks") and self._appliance_blocks(automation, local_now)
                            or self._window_open(automation))
             age = (now - state.last_changed).total_seconds() if state else 0
@@ -2293,7 +2295,14 @@ class EnergyController:
         candidates = []
         for item in outlets:
             config = item.automation
-            if not config or config["mode"] == "zone":
+            if not config:
+                continue
+            if config["mode"] == "zone":
+                # The zone switches it; only its notices are looked at here.
+                if config.get("sentences"):
+                    run = self._appliance_runs.setdefault(item.entity, ApplianceRun())
+                    run.sentence_rule = run.pending = None
+                    self._apply_sentences(item, run, data, local, clock, surplus)
                 continue
             mode = config["mode"]
             run = self._appliance_runs.get(item.entity)
