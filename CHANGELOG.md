@@ -1,5 +1,11 @@
 # Změny
 
+## 7.2.0
+
+- Baterie na hlavní dlaždici ukazuje, kdy bude plná, nebo kdy asi dojde.
+- U spotřebiče jde zadat i celkové počítadlo energie; dnešek si HEM spočítá sám.
+- Pole energie nabízí jen čidla v Wh, kWh a MWh.
+
 ## 7.1.3
 
 - Plnou nádobku hlásí Pravidla upozornění i u odvlhčovačů bez čidla, odhadem z příkonu.
