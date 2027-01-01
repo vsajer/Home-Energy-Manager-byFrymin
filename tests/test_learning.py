@@ -21,3 +21,15 @@ def test_the_notice_is_tuned_from_the_appliance():
     look(230, 5100 + 3600)
     assert learned["pauses"] == [960]
     assert learning.tuned(rule | {"learn": False}, learned) == rule | {"learn": False}
+
+
+def test_the_hot_oven_is_told_once_for_each_baking():
+    from hem.sentences import SentenceMemory
+    rules = [{"action": "notify", "text": "hot", "hold": 0, "after_w": 1000, "rearm": 20,
+              "when": [{"kind": "device", "value": "on"}, {"kind": "power", "op": "lt", "value": 100}]}]
+    memory, told = SentenceMemory(), []
+    # Heating, the thermostat cycling, a long rest with the oven off, and the next baking.
+    for minute, watts in enumerate([2000] * 5 + ([10] * 3 + [2000] * 3) * 3 + [0] * 25 + [2000] * 5 + [10] * 3):
+        memory.evaluate(rules, {"device": "on", "power": watts}, {}, None, minute * 60)
+        told += [minute] * len(memory.notices)
+    assert told == [5, 53]

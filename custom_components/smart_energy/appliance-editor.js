@@ -429,7 +429,7 @@ export function describeRule(rule, index, verbs = { on: "Zapni", off: "Vypni" })
     car: "auto nemá " + rule.until_value + " %", temp: "voda nemá " + rule.until_value + " °C", soc: "baterie nemá " + rule.until_value + " %" }[until] ?? untilLabels[until];
   if (rule.action === "notify") {
     return "Pravidlo " + (index + 1) + ": Pošli oznámení „" + (rule.text ?? "") + "“" + (rule.to ? " na: " + phoneNames(rule.to) : "") + (conditions ? ", když " + conditions : "")
-      + (rule.hold ? " aspoň " + span(rule.hold) : "") + (rule.after_w ? " po předchozím provozu" : "") + (rule.repeat ? ", opakuj po " + span(rule.repeat) : "")
+      + (rule.hold ? " aspoň " + span(rule.hold) : "") + (rule.after_w ? " po předchozím provozu" : "") + (rule.rearm ? ", znovu až po " + span(rule.rearm) + " klidu" : "") + (rule.repeat ? ", opakuj po " + span(rule.repeat) : "")
       + "." + (rule.learn ? " Watty a dobu si HEM dolaďuje sám." : "") + (rule.paused ? " (pozastaveno)" : "");
   }
   // The water says its source in words, and a rule without conditions needs no more of them.
@@ -482,7 +482,9 @@ export const applianceTypes = {
     [[500, "Vaří vodu"]], manual(finished("Voda se uvařila", 1, 500))),
   toaster: type("Kuchyň", "Topinkovač", /topink|toast/, "toaster", 900, "first", [[100, "Opéká"]], manual()),
   oven: type("Kuchyň", "Trouba", /trouba|\boven\b/, "stove", 2500, "normal",
-    [[100, "Peče"]], manual(runsLong("Trouba je dlouho zapnutá", 100, 180))),
+    [[100, "Peče"]], manual(
+      // The first time the thermostat switches the element off, the oven is hot; once for each baking.
+      notice("Trouba je nahřátá", below(100), 0, { after_w: 1000, rearm: 20 }), runsLong("Trouba je dlouho zapnutá", 100, 180))),
   hob: type("Kuchyň", "Varná deska", /deska|sporak|cooktop|cooker|\bhob\b/, "pot-steam", 3000, "normal",
     [[100, "Vaří"]], manual(runsLong("Varná deska běží dlouho", 100, 120))),
   microwave: type("Kuchyň", "Mikrovlnka", /mikrovln|microwave/, "microwave", 1200, "normal", [[100, "Ohřívá jídlo"]], manual()),

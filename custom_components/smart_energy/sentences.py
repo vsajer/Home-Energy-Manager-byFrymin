@@ -76,6 +76,8 @@ def valid_sentences(rules, sources=SOURCES):
         heat_to = rule.get("target")
         if heat_to is not None and not (type(heat_to) in (int, float) and 5 <= heat_to <= 95):
             return False
+        if type(rule.get("rearm", 0)) is not int or not 0 <= rule.get("rearm", 0) <= 1440:
+            return False
         after = rule.get("after_w", 0)
         if type(after) is not int or not 0 <= after <= 100000:
             return False
@@ -209,6 +211,8 @@ class SentenceMemory:
     notices: list = field(default_factory=list)  # notification rules that started just now
     reached: set = field(default_factory=set)  # charge or temperature targets already met
     armed: set = field(default_factory=set)  # rules that wait for the appliance to have worked first
+    spent: set = field(default_factory=set)  # rules that spoke and wait for a long rest before they may again
+    resting: dict = field(default_factory=dict)  # since when such a rule has seen the rest
 
     def finish(self):
         """An outer limit ended the run; wait until the conditions drop before starting again."""
@@ -226,6 +230,8 @@ class SentenceMemory:
             self.latched.clear()
             self.reached.clear()
             self.armed.clear()
+            self.spent.clear()
+            self.resting.clear()
         for index, rule in enumerate(rules):
             # What has been learned changes how a rule is judged, not which rule it is.
             rule = tune(rule) if tune else rule
@@ -235,8 +241,14 @@ class SentenceMemory:
                 continue
             results = [condition_holds(item, facts, states, local) for item in rule.get("when", [])]
             holds = not results or (all(results) if rule.get("match", "all") == "all" else any(results))
+            if rule.get("rearm"):
+                # An oven's thermostat switches off again and again; only a long rest ends the baking.
+                if not holds:
+                    self.resting.pop(index, None)
+                elif clock - self.resting.setdefault(index, clock) >= rule["rearm"] * 60:
+                    self.spent.discard(index)
             if rule.get("after_w"):
-                if (facts.get("power") or 0) >= rule["after_w"]:
+                if (facts.get("power") or 0) >= rule["after_w"] and index not in self.spent:
                     self.armed.add(index)
                 holds = holds and index in self.armed
             allowed = rule["action"] != "on" or allows(rule["source"], facts)
@@ -270,6 +282,7 @@ class SentenceMemory:
                 if rule["action"] == "notify":
                     self.notices.append(index)
         self.armed.difference_update(self.notices)
+        self.spent.update(index for index in self.notices if rules[index].get("rearm"))
         return min((index for index in self.active if rules[index]["action"] != "notify"), default=None)
 
     @staticmethod
