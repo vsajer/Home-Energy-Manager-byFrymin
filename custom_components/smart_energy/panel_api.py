@@ -72,6 +72,7 @@ def async_register_commands(hass):
     websocket_api.async_register_command(hass, write_heating)
     websocket_api.async_register_command(hass, answer_review)
     websocket_api.async_register_command(hass, write_ai_key)
+    websocket_api.async_register_command(hass, test_ai_key)
     websocket_api.async_register_command(hass, finish_heating_task)
     websocket_api.async_register_command(hass, set_gas_meter)
     websocket_api.async_register_command(hass, heat_water)
@@ -684,6 +685,7 @@ async def _heating(entry):
     return {
         "settings": heating.settings,
         "ai_key": bool(heating.ai_key),
+        "ai_key_ok": bool(heating.ai_key and heating.ai_key_ok),
         # Offered until the heating is saved for the first time.
         "suggestion": None if "heating" in entry.options else await heating.suggestion(),
         "fields": {key: {"domains": domains, "kind": kind} for key, (domains, kind, _names) in HEATING_FIELDS.items()},
@@ -774,6 +776,20 @@ async def write_ai_key(hass, connection, msg):
         entry.runtime_data.heating.refresh()
     else:
         connection.send_result(msg["id"], await _heating(entry))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({"type": "smart_energy/heating/ai_test", vol.Required("entry_id"): str})
+@websocket_api.async_response
+async def test_ai_key(hass, connection, msg):
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    heating = entry.runtime_data.heating
+    if not heating.ai_key:
+        connection.send_error(msg["id"], "blocked", "Žádný klíč uložený není.")
+        return
+    ok, text = await heating.test_ai_key()
+    connection.send_result(msg["id"], {**await _heating(entry), "test": {"ok": ok, "text": text}})
 
 
 @websocket_api.require_admin

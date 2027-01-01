@@ -59,6 +59,7 @@ class HeatingMonitor:
         self.messages = []
         self.memory = {}  # what must not be announced twice, even after a restart
         self.ai_key = ""  # the person's own key to Gemini, kept here and never shown again
+        self.ai_key_ok = False  # Google has taken it
         self.settings = self._stored()
         self.entities = {}
         self.values = {}
@@ -96,6 +97,7 @@ class HeatingMonitor:
         self.counters = HeatingCounters(data.get("counters"))
         self.review = Review(data.get("review"))
         self.ai_key = data.get("ai_key") or ""
+        self.ai_key_ok = bool(data.get("ai_key_ok"))
         self.settings = self._stored()
         self.messages = data.get("messages") or []
         self.memory = data.get("memory") or {}
@@ -107,7 +109,7 @@ class HeatingMonitor:
             _LOGGER.debug("The energy dashboard is not available", exc_info=True)
 
     def _snapshot(self):
-        return {"ai_key": self.ai_key, "review": self.review.snapshot(), "counters": self.counters.data, "messages": self.messages, "memory": self.memory,
+        return {"ai_key": self.ai_key, "ai_key_ok": self.ai_key_ok, "review": self.review.snapshot(), "counters": self.counters.data, "messages": self.messages, "memory": self.memory,
                 "control": self.thermostat.regulation.snapshot(), "heads": self.thermostat.heads.snapshot(),
                 "pace": self.thermostat.pace.rates, "airings": self.thermostat.airings}
 
@@ -363,11 +365,30 @@ class HeatingMonitor:
         return report
 
     def set_ai_key(self, key):
-        self.ai_key = key
+        self.ai_key, self.ai_key_ok = key, False
         self.settings = self._stored()
         # Asked again today, now that it can be.
         self.memory.pop("review_ai", None)
         self.save_soon()
+
+    async def test_ai_key(self):
+        """A short question with nothing about the house, to see that Gemini takes the key."""
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+        try:
+            async with asyncio.timeout(30):
+                await gemini.ask(async_get_clientsession(self.hass), self.ai_key,
+                                 "Odpověz v poli advice jedním slovem: ano.", gemini.PING)
+        except gemini.GeminiError as err:
+            self.ai_key_ok = False
+            self.save_soon()
+            _LOGGER.warning("Gemini did not take the test question: %s", err)
+            return False, f"Google klíč nebo dotaz nepřijal: {err}"
+        except Exception as err:  # no connection, no answer, another shape of it
+            _LOGGER.warning("Gemini could not be tested: %s", type(err).__name__)
+            return False, f"Gemini se nepodařilo zeptat ({type(err).__name__})."
+        self.ai_key_ok = True
+        self.save_soon()
+        return True, "Klíč funguje, Gemini odpověděl."
 
     async def _ask(self, day, question):
         """Gemini with the person's key, else the model Home Assistant has chosen for its AI tasks."""
@@ -377,6 +398,7 @@ class HeatingMonitor:
                 from homeassistant.helpers.aiohttp_client import async_get_clientsession
                 async with asyncio.timeout(90):
                     self.review.answer(day, await gemini.ask(async_get_clientsession(self.hass), self.ai_key, question))
+                self.ai_key_ok = True
                 return
             async with asyncio.timeout(90):
                 response = await self.hass.services.async_call("ai_task", "generate_data", {
@@ -387,7 +409,8 @@ class HeatingMonitor:
             self.review.answer(day, response["data"])
         except Exception as err:  # whatever the model does, the rules go on
             # Only the kind of the failure: the request carries the key.
-            _LOGGER.warning("The daily review could not ask the model: %s %s", type(err).__name__, getattr(err, "status", ""))
+            _LOGGER.warning("The daily review could not ask the model: %s",
+                            err if isinstance(err, gemini.GeminiError) else type(err).__name__)
             where = "klíč od Googlu v nastavení topení" if self.ai_key else "v HA Nastavení → AI"
             self.review.answer(day, {"advice": f"Dnes se nepodařilo zeptat. Zkontroluj {where}."})
         finally:

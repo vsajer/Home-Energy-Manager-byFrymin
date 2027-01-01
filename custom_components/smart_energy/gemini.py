@@ -9,6 +9,24 @@ SCHEMA = {"type": "object", "required": ["advice"], "properties": {
     "advice": {"type": "string"}, "setting": {"type": "string"}, "value": {"type": "number"}, "why": {"type": "string"}}}
 
 
+PING = {"type": "object", "required": ["advice"], "properties": {"advice": {"type": "string"}}}
+
+
+class GeminiError(Exception):
+    """Google said no: the status and its reason, without the key."""
+
+    def __init__(self, status, reason):
+        super().__init__(f"{status} {reason}".strip())
+        self.status = status
+
+
+def refusal(status, body, key):
+    """The reason out of Google's error, never repeating the key."""
+    error = body.get("error") if isinstance(body, dict) else None
+    reason = str(error.get("message") or "") if isinstance(error, dict) else ""
+    return GeminiError(status, reason.replace(key, "***")[:200])
+
+
 def request(question, schema=SCHEMA):
     # Nothing is kept on Google's side after the answer.
     return {"model": MODEL, "input": question, "store": False,
@@ -27,5 +45,10 @@ def reply(body):
 async def ask(session, key, question, schema=SCHEMA):
     headers = {"x-goog-api-key": key, "Api-Revision": REVISION}
     async with session.post(URL, json=request(question, schema), headers=headers) as response:
-        response.raise_for_status()
+        if response.status >= 400:
+            try:
+                body = await response.json()
+            except Exception:  # an error that is no JSON says only its status
+                body = None
+            raise refusal(response.status, body, key)
         return reply(await response.json())

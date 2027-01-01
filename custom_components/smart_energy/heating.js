@@ -1,9 +1,9 @@
 // The heating: its picture, the detail behind the card, the settings tab and the gas price list.
 // The elements are rendered into the panel's own tree, so the panel's styles apply.
 
-import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=7.4.0";
-import { DAYS, clock, dayParts, recordTime, sunTimes, today, valueNow } from "./axis.js?v=7.4.0";
-import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=7.4.0";
+import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=7.4.1";
+import { DAYS, clock, dayParts, recordTime, sunTimes, today, valueNow } from "./axis.js?v=7.4.1";
+import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=7.4.1";
 
 const number = (value, digits = 1) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
 const known = Number.isFinite;
@@ -1031,6 +1031,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         smart-energy-heating-settings:not([data-rooms]) .heat-rooms, [data-rooms] > .heat-intro, [data-rooms] > .heat-body > :not(.heat-more), [data-rooms] .heat-more > :not(.heat-rooms),
         smart-energy-heating-settings:not([data-rooms]) > .heat-rooms-off, .heat-rooms-off[hidden] { display:none; }
         smart-energy-heating-settings input[type=checkbox] { width:20px; height:20px; justify-self:end; }
+        .heat-ai-valid { margin:4px 0 8px; text-align:end; font-size:13px; color:var(--success-color, #4caf50); }
         .heat-ai-steps { padding-inline-start:20px; } .heat-ai-steps li { margin:4px 0; }
         smart-energy-heating-settings .hint a { color:var(--primary-color); text-decoration:underline; }
         .heat-choice { display:grid; grid-template-columns:100px minmax(0,1fr); align-items:center; gap:10px; margin-top:8px; font-size:13px; }
@@ -1164,9 +1165,11 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             <li>Klikni na „Create API key“ (Vytvořit klíč API) a klíč zkopíruj.</li>
             <li>Vlož ho sem dolů a stiskni Uložit klíč. Rada od AI se tím sama zapne.</li>
           </ol>
-          <div class="form-grid">${field("Klíč od Googlu (Gemini)", '<input type="password" class="heat-ai-key" autocomplete="off" maxlength="200">')}
-            ${tick("review_ai", "Přidat radu od AI")}</div>
+          <div class="form-grid">${field("Klíč od Googlu (Gemini)", '<input type="password" class="heat-ai-key" autocomplete="off" maxlength="200">')}</div>
+          <p class="heat-ai-valid" hidden>✓ Klíč je platný</p>
+          <div class="form-grid">${tick("review_ai", "Přidat radu od AI")}</div>
           <div class="buttons"><button type="button" class="action heat-ai-save">Uložit klíč</button>
+            <button type="button" class="action heat-ai-test" hidden>Vyzkoušet klíč</button>
             <button type="button" class="action heat-ai-forget" hidden>Smazat klíč</button></div>
           <p class="hint heat-ai-state"></p>
           <p class="hint">Klíč zůstane jen v tomhle Home Assistantu a posílá se pouze Googlu. Než ho použiješ, přečti si
@@ -1187,6 +1190,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       if (input.value.trim()) this.saveKey(input.value.trim(), "Klíč uložen.");
     });
     this.find(".heat-ai-forget").addEventListener("click", () => this.saveKey("", "Klíč smazán."));
+    this.find(".heat-ai-test").addEventListener("click", () => this.testKey());
     this.find(".heat-setup-save").addEventListener("click", () => {
       const wanted = this.setup(this.state.settings);
       const { suggestion } = this.state, electric = wanted.coil !== this.used(this.state.settings).coil;
@@ -1253,7 +1257,17 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       this.take(await this.call("smart_energy/heating/ai_key", { key }));
       this.find(".heat-ai-key").value = "";
       this.report(done);
+      if (key) await this.testKey();
     } catch (err) { this.report(err.message || "Klíč se nepodařilo uložit.", true); }
+  }
+
+  async testKey() {
+    this.report("Zkouším klíč u Googlu…");
+    try {
+      const state = await this.call("smart_energy/heating/ai_test");
+      this.take(state);
+      this.report(state.test.text, !state.test.ok);
+    } catch (err) { this.report(err.message || "Klíč se nepodařilo vyzkoušet.", true); }
   }
 
   async readMeter(value) {
@@ -1369,7 +1383,12 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       this.find(".heat-choose").open = true;
     }
     this.all("[data-flag]").forEach((input) => { input.checked = settings[input.dataset.flag]; });
-    this.find(".heat-ai-state").textContent = this.state.ai_key ? "Klíč je uložený." : "Žádný klíč uložený není.";
+    this.find(".heat-ai-state").textContent = this.state.ai_key
+      ? "Klíč je uložený. Z bezpečnostních důvodů se už neukazuje. První rada přijde po 3 celých dnech sledování."
+      : "Žádný klíč uložený není.";
+    this.find(".heat-ai-key").placeholder = this.state.ai_key ? "Uložený – sem jen nový klíč" : "";
+    this.find(".heat-ai-test").hidden = !this.state.ai_key;
+    this.find(".heat-ai-valid").hidden = !this.state.ai_key_ok;
     this.find(".heat-ai-forget").hidden = !this.state.ai_key;
     for (const kind of ["number", "text"]) {
       this.all(`[data-${kind}]`).forEach((input) => { if (input !== typing) input.value = settings[input.dataset[kind]]; });

@@ -1,5 +1,11 @@
 # Změny
 
+## 7.4.1
+
+- Klíč od Googlu jde vyzkoušet tlačítkem; po uložení se vyzkouší sám. Přijatý klíč ukáže pod polem „Klíč je platný“.
+- Odmítnutý klíč nebo dotaz řekne důvod od Googlu (bez klíče v textu).
+- Jasnější popisek: uložený klíč se z bezpečnostních důvodů neukazuje.
+
 ## 7.4.0
 
 - Instalace a „Přenastavit“ samy navrhnou entity podle panelu Energie, zařízení, jednotek a názvů. U každého návrhu je důvod a nic se neuloží bez potvrzení.
