@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .drying import SHORT_SECONDS, absolute, advice
 from .heating import CONDITIONS, Pace, clean_thermostat, early_start, holiday, lowered, program_at, reading, wanted
-from .programs import away_allowed, resting
+from .programs import away_allowed, away_offset, resting, value_at
 from .heating_control import Pulse, Regulation, ahead, share
 from .room_heads import RoomHeads
 
@@ -277,6 +277,22 @@ class HeatingThermostat:
         """Whether the record of the axis in force lets the empty house or room go down."""
         return away_allowed(program.get("rows", []), dt_util.now())
 
+    def nobody_home(self):
+        """Away by hand, or by day nothing moves anywhere in the house."""
+        return bool(self.stored["hold"] or self.house_empty() is True and not self.night())
+
+    def zone_away(self, zone, rows, now):
+        """Whether Away holds for a device of a zone: nobody there, and the record of its axis allows it."""
+        return away_allowed(rows, now) and (self.nobody_home() or self.absent(zone) and not self.night())
+
+    def humidity_target(self, zone, now):
+        """What the humidity axis of a zone says, moved by the step of its record in Away."""
+        rows = zone["dry_program"]["rows"]
+        target = value_at(rows, now, zone["dry_target"])
+        if target is None or not self.zone_away(zone, rows, now):
+            return target
+        return min(80, max(35, target + away_offset(rows, now, 0)))
+
     def absent(self, zone):
         """Whether nothing has moved in the room for the set time. A silent sensor means somebody may be there."""
         state = self.hass.states.get(zone["motion"]) if zone.get("motion") else None
@@ -505,7 +521,8 @@ class HeatingThermostat:
             elif shared and not self.night():
                 empty = sum(zone["motion_boiler"] and self.away_now(zone.get("program", {})) and self.absent(zone)
                             for zone in shared) / len(shared)
-        shown["motion"] = round(control["away_offset"] * empty, 2)
+        rows = control["program"]["rows"] if self.programmed else []
+        shown["motion"] = round(away_offset(rows, dt_util.now(), control["away_offset"]) * empty, 2)
         # Ahead of a change of the program the house is steered towards it, so it is there about on time.
         early = self.ahead(aim) if shown["mode"] == "home" else None
         shown["ahead"] = early and {"target": early["goal"], "at": early["at"]}

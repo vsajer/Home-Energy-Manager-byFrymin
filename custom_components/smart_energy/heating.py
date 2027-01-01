@@ -8,7 +8,7 @@ from math import isfinite
 from re import fullmatch, match
 
 from .const import valid_notify_targets
-from .programs import clean_rows, stretch
+from .programs import away_offset, clean_rows, stretch
 
 SOURCES = ("gas", "pump", "electric", "solid", "district", "none")  # none: a house where only the water is heated
 WATERS = ("none", "flow", "tank", "electric")  # electric: a tank of its own, which the main source does not heat
@@ -168,12 +168,12 @@ def _clock(value):
     return value
 
 
-def clean_program(raw, low=5, high=28, base=None, quiet=None):
+def clean_program(raw, low=5, high=28, base=None, quiet=None, step=(-10, 10)):
     """What to heat to from when on; programs.py tells what a record is."""
     raw = _dict(raw or {}, "program topení")
     if type(raw.get("enabled", False)) is not bool:
         raise ValueError("Neplatná volba: program topení.")
-    return {"enabled": raw.get("enabled", False), "rows": clean_rows(raw.get("rows", []), low, high, base=base, quiet=quiet)}
+    return {"enabled": raw.get("enabled", False), "rows": clean_rows(raw.get("rows", []), low, high, base=base, quiet=quiet, step=step)}
 
 
 def clean_tank(raw):
@@ -229,7 +229,7 @@ def _clean_dryer(item, zone):
     if not isinstance(states, list) or len(states) > 10 or any(not isinstance(state, str) or not fullmatch(r"[a-z0-9_]{1,30}", state) for state in states):
         raise ValueError("Neplatná volba: stavy pro ticho.")
     zone["quiet_when"] = list(dict.fromkeys(states))
-    zone["dry_program"] = {"rows": clean_program(item.get("dry_program"), 35, 80, zone["dry_target"], quiet)["rows"]}
+    zone["dry_program"] = {"rows": clean_program(item.get("dry_program"), 35, 80, zone["dry_target"], quiet, (-20, 20))["rows"]}
     zone["ac_program"] = {"rows": clean_program(item.get("ac_program"), 18, 30, zone["ac_cool"], quiet)["rows"]}
 
 
@@ -417,7 +417,9 @@ def wanted(stored, control, now):
         if away:
             return {"target": away[0], "following": False, "until": away[2].isoformat(), "next": None}
         home = (program_at(program, control["sleep"], now)[0] if program["enabled"] and program["rows"] else control["home"])
-        return {"target": lowered(home, control), "following": False, "until": None, "next": None}
+        rows = program["rows"] if program["enabled"] else []
+        step = {**control, "away_offset": away_offset(rows, now, control["away_offset"])}
+        return {"target": lowered(home, step), "following": False, "until": None, "next": None}
     if away:
         following = stored["at"] <= away[1].timestamp()
         return {"target": away[0] if following else stored["target"], "following": following,

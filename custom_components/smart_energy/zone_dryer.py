@@ -4,7 +4,6 @@ from homeassistant.util import dt as dt_util
 
 from .drying import absolute, decide
 from .heating import reading
-from .programs import value_at
 
 REST_SECONDS = 600  # a compressor must not be switched on and off in quick turns
 AFTER_SECONDS = 300  # how long the quiet lasts after the TV has gone off
@@ -66,7 +65,7 @@ class ZoneDryers:
             state, item = self.hass.states.get(entity), found.get(entity)
             on = None if state is None or state.state in ("unknown", "unavailable") else state.state != "off"
             local = dt_util.as_local(dt_util.utcnow())
-            target = value_at(zone["dry_program"]["rows"], local, zone["dry_target"])
+            target = controller.heating.thermostat.humidity_target(zone, local)
             hand = item.automation.get("override") if item and item.automation else None
             hand = hand or zone["dry_hand"]
             told = published[zone["id"]] = {

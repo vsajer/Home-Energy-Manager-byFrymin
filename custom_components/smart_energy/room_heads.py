@@ -11,7 +11,7 @@ from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
 from .heating import holiday, lowered, program_at, wanted
-from .programs import away_allowed, resting
+from .programs import away_allowed, away_offset, resting
 from .heating_control import FROST, Pulse, STEP_LIMIT
 
 _LOGGER = logging.getLogger(__name__)
@@ -118,6 +118,7 @@ class RoomHeads:
         stored = {"target": hand["target"] if turned else basic, "at": hand["at"] if turned else 0, "hold": False}
         found = wanted(stored, {"program": {"enabled": bool(rows), "rows": rows}, "sleep": zone["target"]}, now)
         vacation = holiday(control, now) if control["enabled"] else None
+        step = {**control, "away_offset": away_offset(rows, now, control.get("away_offset", 0))}
         if vacation:
             return {**found, "target": min(found["target"], vacation[0]), "vacation": True, "away": False, "full": None}
         # A step down while everybody is away, or while nothing moves in the room and nobody has turned it by hand.
@@ -130,7 +131,7 @@ class RoomHeads:
         moved = allowed and not everybody and not hand_turned and not asleep and self.thermostat.absent(zone)
         away = everybody or moved
         # Where motion is for the room alone, the boiler still heats to the full target.
-        return {**found, "target": lowered(found["target"], control) if away else found["target"], "away": away,
+        return {**found, "target": lowered(found["target"], step) if away else found["target"], "away": away,
                 "full": found["target"] if moved and not zone["motion_boiler"] else None}
 
     def house_away(self):

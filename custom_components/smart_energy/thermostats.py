@@ -32,6 +32,9 @@ def valid_thermostat(automation):
     mode = automation.get("thermostat_normal_mode", "")
     if not (isinstance(mode, str) and len(mode) <= 50):
         return False
+    shift = automation.get("away_offset", 0)
+    if type(shift) not in (int, float) or not -20 <= shift <= 20:
+        return False
     entity = automation.get("thermostat")
     if not entity:
         return True

@@ -600,9 +600,9 @@ const planStyles = `.plans { --plan-line:color-mix(in srgb,currentColor 16%,tran
 
 // What a time axis sets: the temperature of a room or the humidity its dehumidifier aims at.
 const PLAN_KINDS = {
-  heat:{ away:true, unit:"°C", word:"teplota", one:"Teplota", usual:21, limits:{ min:5, max:28, step:.1 } },
-  dry:{ unit:"%", word:"vlhkost", one:"Vlhkost", usual:60, limits:{ min:35, max:80, step:1 } },
-  cool:{ unit:"°C", word:"teplota", one:"Chlazení", usual:26, limits:{ min:18, max:30, step:.1 } } };
+  heat:{ away:"offset", shift:{ min:-10, max:10, step:.1 }, unit:"°C", word:"teplota", one:"Teplota", usual:21, limits:{ min:5, max:28, step:.1 } },
+  dry:{ away:"offset", shift:{ min:-20, max:20, step:1 }, unit:"%", word:"vlhkost", one:"Vlhkost", usual:60, limits:{ min:35, max:80, step:1 } },
+  cool:{ away:"offset", shift:{ min:-10, max:10, step:.1 }, idle:"nechladí", unit:"°C", word:"teplota", one:"Chlazení", usual:26, limits:{ min:18, max:30, step:.1 } } };
 
 const axisText = (value, unit) => value === null ? "OFF" : `${number(value)} ${unit}`;
 
@@ -730,14 +730,16 @@ class HeatingPart extends HTMLElement {
 
   // prefix tells the rows of one room from those of another.
   // The fields of one record of an axis: its days, from when and what.
-  recordRow(rows, index, pick, { one, unit, usual, limits, away }) {
+  recordRow(rows, index, pick, { one, unit, usual, limits, away, shift, idle }) {
     const row = rows[index], sun = sunTimes(this.hass);
     const change = (handle) => this.save((settings) => { handle(pick(settings).rows[index]); });
-    const field = (props, handle) => {
+    // clear: what an emptied field means, where it may be left empty.
+    const field = (props, handle, clear) => {
       const element = make("input", props);
       element.addEventListener("change", (event) => {
         event.stopPropagation();
-        if (element.value === "") element.value = props.value;
+        if (element.value === "" && clear) change(clear);
+        else if (element.value === "") element.value = props.value;
         else change((target) => handle(target, element.value));
       });
       return element;
@@ -774,6 +776,12 @@ class HeatingPart extends HTMLElement {
       button.setAttribute("aria-pressed", String(allowed));
       button.addEventListener("click", () => change((record) => { if (allowed) record.away = false; else delete record.away; }));
       value.push(button);
+      // Minus lowers, plus raises; humidity stays where it is until told.
+      // Where the device rests in Away unless told a step, the field starts empty and may be emptied again.
+      if (away === "offset" && allowed) value.push(make("label", {}, "posun v PRYČ ", field({ type:"number", ...shift,
+        ...idle ? { placeholder:idle } : {}, value:row.away_offset ?? (idle ? "" : unit === "%" ? 0 : this.state.settings.control.away_offset),
+        ariaLabel:"Posun hodnoty v PRYČ" }, (target, text) => { target.away_offset = Number(text); },
+        idle ? (target) => { delete target.away_offset; } : undefined), unit));
     }
     const remove = make("button", { type:"button", className:"action remove", textContent:"✕", title:"Smazat záznam", disabled:rows.length === 1 });
     remove.setAttribute("aria-label", "Smazat záznam");

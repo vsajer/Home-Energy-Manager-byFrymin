@@ -734,7 +734,7 @@ export class SentenceEditor {
   }
 
   removeThermostat() {
-    for (const key of ["thermostat", "thermostat_normal", "thermostat_normal_mode", "thermostat_boost", "thermostat_window"]) delete this.overload[key];
+    for (const key of ["thermostat", "thermostat_normal", "thermostat_normal_mode", "thermostat_boost", "thermostat_window", "away_offset"]) delete this.overload[key];
     for (const rule of this.model.sentences) {
       for (const key of ["reg_off", "reg_value", "reg_mode"]) delete rule[key];
       if (rule.action === "on" && rule.source === "any") rule.source = "solar";
@@ -754,7 +754,7 @@ export class SentenceEditor {
     const thermostat = entities("Regulátor", "vyber entitu", "thermostat", ["humidifier", "climate"]);
     thermostat.addEventListener("change", () => {
       if (!thermostat.value) {
-        for (const key of ["thermostat", "thermostat_normal", "thermostat_boost", "thermostat_window"]) delete model[key];
+        for (const key of ["thermostat", "thermostat_normal", "thermostat_boost", "thermostat_window", "away_offset"]) delete model[key];
         this.thermostatDraft = true;
       } else {
         model.thermostat = thermostat.value;
@@ -781,7 +781,16 @@ export class SentenceEditor {
       if (window.value) model.thermostat_window = window.value;
       else delete model.thermostat_window;
     });
-    return [...lines, value("Jinak", "thermostat_normal"), ...this.modeSelect("Režim jinak", model, model, "thermostat_normal_mode"),
+    const away = [];
+    const heats = model.thermostat.startsWith("climate.");
+    const step = this.input("Posun hodnoty v PRYČ", "number", model.away_offset ?? "", (number) => {
+      if (Number.isFinite(number)) model.away_offset = number;
+      else delete model.away_offset;
+    });
+    Object.assign(step, { min: heats ? -10 : -20, max: heats ? 10 : 20, step: heats ? "0.1" : "1", required: false,
+      placeholder: heats ? "jako topení" : "0" });
+    away.push(this.line("V PRYČ posun", step, heats ? "°C (0 = neměnit)" : "% (0 = neměnit)"));
+    return [...lines, value("Jinak", "thermostat_normal"), ...away, ...this.modeSelect("Režim jinak", model, model, "thermostat_normal_mode"),
       this.line("Okno", window),
       create("p", { className: "hint", textContent: "Zásuvku dál spíná regulátor (termostat, hygrostat…), HEM mu jen nastavuje hodnotu a režim. „Jinak“ platí, když žádné pravidlo neplatí nebo je otevřené okno." })];
   }

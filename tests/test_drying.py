@@ -11,6 +11,11 @@ from hem.programs import SUN, record, use_sun, value_at
 ZONE = clean_zones({"zones": [{"dryer": "switch.dryer", "dry": True}]})[0]
 
 
+def usual_target(zone, now):
+    """The humidity target while somebody is home."""
+    return value_at(zone["dry_program"]["rows"], now, zone["dry_target"])
+
+
 def test_a_zone_keeps_its_dryer_and_the_protections():
     assert (ZONE["dry_target"], ZONE["dry_solar"], ZONE["dry_vt"], ZONE["dry_outdoor"], ZONE["dry_mould"]) == (60, 50, 65, 14, 70)
     assert clean_zones({"zones": [{}]})[0]["dry"] is False
@@ -69,7 +74,7 @@ def test_the_zone_switches_its_dryer(monkeypatch):
         calls.append((service, entity))
     controller = SimpleNamespace(
         heating=SimpleNamespace(settings={"control": {"zones": [zone]}},
-                                thermostat=SimpleNamespace(aired=lambda entity: False, _outside=lambda at: 2)),
+                                thermostat=SimpleNamespace(aired=lambda entity: False, _outside=lambda at: 2, humidity_target=usual_target)),
         active=True, config={"control_outlets": True}, source_solar=lambda: False, _flag=lambda key: True, _why={}, _call=call)
     dryers = zone_dryer.ZoneDryers(SimpleNamespace(states=states), controller)
     data = SimpleNamespace(pv_w=None, eps_w=300)
@@ -156,7 +161,7 @@ def test_a_fan_of_the_appliances_is_told_apart_from_a_heat_recovery_unit(monkeyp
     monkeypatch.setattr(zone_dryer, "dt_util", clock)
     zone = clean_zones({"zones": [{"dryer": "switch.fan", "dry": False, "vent": True}]})[0]
     controller = SimpleNamespace(outlet_settings=[{"entity": "switch.fan", "automation": {"kind": "extractor"}}],
-                                 heating=SimpleNamespace())
+                                 heating=SimpleNamespace(thermostat=SimpleNamespace(humidity_target=usual_target)))
     dryers = zone_dryer.ZoneDryers(SimpleNamespace(states=SimpleNamespace(get=lambda _entity: None)), controller)
     monkeypatch.setattr(dryers, "zones", lambda: [zone])
     asyncio.run(dryers.run([], None, False))

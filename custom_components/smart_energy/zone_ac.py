@@ -6,7 +6,7 @@ from homeassistant.util import dt as dt_util
 
 from .drying import HYSTERESIS
 from .heating import reading
-from .programs import value_at
+from .programs import record_at, value_at
 
 REST_SECONDS = 600
 EXPENSIVE_COOL = 28  # °C; in the high tariff it cools only when the room is really hot
@@ -50,14 +50,24 @@ class ZoneClimates:
             sensor = self.hass.states.get(zone["humidity"]) if zone["humidity"] else None
             source = controller.source_solar()
             local = dt_util.as_local(dt_util.utcnow())
+            # Nobody to cool for: nothing, or as far from the usual as the record says; a record may forbid Away.
+            house = monitor.thermostat
+            away = house.zone_away(zone, zone["ac_program"]["rows"], local)
+            step = record_at(zone["ac_program"]["rows"], local).get("away_offset") if away else None
+            cool = value_at(zone["ac_program"]["rows"], local, zone["ac_cool"])
+            if step is not None:
+                cool = None if cool is None else cool + step
             wanted, told["reason"] = decide(
-                zone, mode=state.state, modes=state.attributes.get("hvac_modes") or [],
+                {**zone, "ac_cooling": zone["ac_cooling"] and (not away or step is not None),
+                 "ac_solar": zone["ac_solar"] + (step or 0)}, mode=state.state, modes=state.attributes.get("hvac_modes") or [],
                 temperature=monitor.thermostat._temperature(zone["temperature"])[0] if zone["temperature"] else None,
                 humidity=reading(sensor.state, sensor.attributes.get("unit_of_measurement"), "%") if sensor is not None else None,
-                target=value_at(zone["dry_program"]["rows"], local, zone["dry_target"]),
-                cool=value_at(zone["ac_program"]["rows"], local, zone["ac_cool"]),
+                target=house.humidity_target(zone, local),
+                cool=cool,
                 source="solar" if source else "nt" if controller._flag("tariff") is True else "vt",
                 window_open=bool(zone["window"]) and monitor.thermostat.aired(zone["window"]))
+            if away and step is None and not wanted and zone["ac_cooling"]:
+                told["reason"] = "PRYČ: nechladím."
             hush = controller.dryers.hush(zone)
             if hush:
                 wanted, told["reason"] = None, hush

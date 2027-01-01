@@ -2,7 +2,7 @@
 
 A record is {days, at, offset, target}: at is a time "HH:MM", "sunrise" or "sunset", offset moves it by minutes and
 target is the value to keep, or None for OFF. away False forbids the step down for an empty house or room while the
-record holds. No Home Assistant here; __init__ hands in the sun of the house.
+record holds, away_offset is the step of that record in Away, in the unit of the axis. No Home Assistant here; __init__ hands in the sun of the house.
 """
 
 from datetime import datetime, time, timedelta
@@ -83,7 +83,7 @@ def _from_windows(windows, base, quiet):
     return [record(f"{edge // 60:02}:{edge % 60:02}", value, days) for (edge, value), days in sorted(found.items(), key=lambda item: item[0][0])]
 
 
-def clean_rows(raw, low, high, label="teplota programu", base=None, quiet=None):
+def clean_rows(raw, low, high, label="teplota programu", base=None, quiet=None, step=(-10, 10)):
     """Records of an axis; rows of the older form are converted. With a basic value the axis is never left empty."""
     if not isinstance(raw, list) or len(raw) > LIMIT or any(not isinstance(item, dict) for item in raw):
         raise ValueError("Neplatný seznam: program.")
@@ -109,6 +109,8 @@ def clean_rows(raw, low, high, label="teplota programu", base=None, quiet=None):
         # Only the ban is written down, allowed is the usual.
         if item.get("away") is False:
             rows[-1]["away"] = False
+        if item.get("away_offset") is not None:
+            rows[-1]["away_offset"] = _value(item["away_offset"], *step, "posun v režimu PRYČ")
     return rows
 
 
@@ -153,6 +155,16 @@ def value_at(rows, now, basic=None):
 
 def away_allowed(rows, now):
     """Whether the record that holds now lets an empty house or room lower the value."""
+    return record_at(rows, now).get("away", True)
+
+
+def away_offset(rows, now, usual):
+    """The step down of the record that holds now; the usual one where it says nothing."""
+    return record_at(rows, now).get("away_offset", usual)
+
+
+def record_at(rows, now):
+    """The record that holds now, {} for an axis without one."""
     found = {}
     for offset in range(-8, 1):
         day = now.date() + timedelta(days=offset)
@@ -160,7 +172,7 @@ def away_allowed(rows, now):
             if day.weekday() in row["days"]:
                 found[datetime.combine(day, time(), now.tzinfo) + timedelta(minutes=minute_of(row, day))] = row
     past = [moment for moment in found if moment <= now]
-    return not past or found[max(past)].get("away", True)
+    return found[max(past)] if past else {}
 
 
 def resting(rows, now, value):

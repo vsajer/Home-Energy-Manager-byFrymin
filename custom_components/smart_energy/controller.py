@@ -2632,7 +2632,21 @@ class EnergyController:
         rule = None if winner is None or winner >= len(rules) else rules[winner]
         if self._appliance_blocks(item.automation, dt_util.as_local(dt_util.utcnow())):
             rule = None
-        return rule, rule_command(rule, item.automation)
+        command = rule_command(rule, item.automation)
+        # A rule that switches on asks for its own value; only the usual one goes down in Away.
+        if (rule is None or rule.get("action") != "on") and command["value"] is not None:
+            shift = self._away_shift(thermostat_of(item.automation), item.automation)
+            if shift:
+                command = {**command, "value": round(command["value"] + shift, 1)}
+        return rule, command
+
+    def _away_shift(self, thermostat, automation):
+        """The step of a regulator of its own while nobody is home: a heater goes down with the heating, a humidity
+        regulator only by what its appliance says."""
+        if self.heating is None or not self.heating.thermostat.nobody_home():
+            return 0
+        usual = self.heating.thermostat.control["away_offset"] if thermostat.startswith("climate.") else 0
+        return automation.get("away_offset", usual)
 
     async def _follow_regulators(self, outlets, data, protection_hold):
         """Set each regulator to what its winning rule says, once per change."""
@@ -2695,6 +2709,9 @@ class EnergyController:
         if desired and self._window_open(item.automation):
             return False
         service, data = target_call(thermostat, item.automation, desired)
+        shift = 0 if desired else self._away_shift(thermostat, item.automation)
+        if shift:
+            data = {key: round(value + shift, 1) for key, value in data.items()}
         return await self._call(item.entity, service, entity=thermostat, context=context, **data)
 
     async def _guard_thermostats(self, outlets, eps_w):
