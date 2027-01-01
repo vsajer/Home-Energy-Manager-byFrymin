@@ -1,5 +1,9 @@
 # Změny
 
+## 7.1.3
+
+- Plnou nádobku hlásí Pravidla upozornění i u odvlhčovačů bez čidla, odhadem z příkonu.
+
 ## 7.1.2
 
 - Hlášení o plné nádobce přijde jen poté, co odvlhčovač předtím sušil, a jen jednou.
