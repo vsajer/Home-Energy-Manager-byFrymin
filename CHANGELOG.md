@@ -1,5 +1,9 @@
 # Změny
 
+## 6.12.2
+
+- **Nabití auta:** cílová hodnota nabíjení je na baterii vyznačená tenkou červenou linkou.
+
 ## 6.12.1
 
 - **Přehled spotřebičů:** nahoře běžící, pak v klidu a vypnuté; v každé skupině je první ten, který dnes spotřeboval nejvíc kWh.
