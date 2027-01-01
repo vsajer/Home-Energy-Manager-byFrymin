@@ -375,7 +375,7 @@ class HeatingMonitor:
         """A short question with nothing about the house, to see that Gemini takes the key."""
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
         try:
-            async with asyncio.timeout(30):
+            async with asyncio.timeout(60):
                 await gemini.ask(async_get_clientsession(self.hass), self.ai_key,
                                  "Odpověz v poli advice jedním slovem: ano.", gemini.PING)
         except gemini.GeminiError as err:

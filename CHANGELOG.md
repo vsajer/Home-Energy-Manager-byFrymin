@@ -1,5 +1,10 @@
 # Změny
 
+## 7.4.2
+
+- Oprava: Gemini s klíčem od Googlu neodpovídalo včas. HEM teď volá Google stejným způsobem jako integrace v Home Assistantu a používá rychlý model gemini-3.1-flash-lite.
+- Důvod odmítnutí od Googlu se ukáže i tam, kde dřív zůstal jen číselný kód.
+
 ## 7.4.1
 
 - Klíč od Googlu jde vyzkoušet tlačítkem; po uložení se vyzkouší sám. Přijatý klíč ukáže pod polem „Klíč je platný“.
