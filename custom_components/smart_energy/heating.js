@@ -1648,8 +1648,12 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           ...zone.ac_auto && zone.ac ? [this.zonePart(index, "ac", "Klimatizace", "spíná HEM", this.roomAc(zone, index))] : [],
           this.zonePart(index, "air", "Větrání", zone.air_notify ? "posílá upozornění" : "jen rada na dlaždici", make("div", { className:"form-grid" }, tick("air_notify", "Posílat upozornění")),
             ...zone.air_notify ? [phonePicker(outputTargets(this.hass), zone.air_to ?? "", (value) => this.save((settings) => { settings.control.zones[index].air_to = value; })),
-              make("p", { className:"hint", textContent:zone.air_to ? "Upozornění této zóny chodí jen sem." : "Dokud tu nic nevybereš, chodí na zařízení vybraná u topení." })] : [],
-            make("p", { className:"hint", textContent:"Rada se ukazuje na dlaždici, když má zóna vlhkoměr a okno a venku je sušší vzduch. Upozornění chodí od 7 do 22 hodin, nejvýš třikrát denně. Na telefonu jde odložit o hodinu nebo pro ten den vypnout." })),
+              make("p", { className:"hint", textContent:zone.air_to ? "Upozornění této zóny chodí jen sem." : "Dokud tu nic nevybereš, chodí na zařízení vybraná u topení." }),
+              ...String(zone.air_to || this.state.settings.notify).includes("media_player.") ? [
+                lines(this.entityRow({ label:"Mluvit, jen když je někdo tady", id:zone.air_presence, fits:fits.motion, clear:zone.air_presence && "Bez entity",
+                  choose:(entity) => this.save((settings) => { settings.control.zones[index].air_presence = entity ?? ""; }) })),
+                make("p", { className:"hint", textContent:"Reproduktor řekne, kdy je dobré vyvětrat a kdy už je vyvětráno. Vyber třeba čidlo pohybu v obýváku; bez něj mluví i do prázdné místnosti." })] : []] : [],
+            make("p", { className:"hint", textContent:"Rada se ukazuje na dlaždici, když má zóna vlhkoměr a okno a venku je sušší vzduch. Upozornění chodí od 7 do 22 hodin; výzvu k větrání nejvýš třikrát denně, po vyvětrání přijde i zpráva, že můžeš zavřít. Na telefonu jde odložit o hodinu nebo pro ten den vypnout." })),
           make("div", { className:"buttons" }, remove));
         return box;
       }));

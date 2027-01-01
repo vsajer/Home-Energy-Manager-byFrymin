@@ -71,3 +71,28 @@ def test_a_zone_sends_its_notices_to_its_own_devices(load):
         controller=SimpleNamespace(config={"ev_notify_service": "notify.car"}))
     notices = load("airing_notices").AiringNotices(None, None, monitor)
     assert notices.targets("1") == ["notify.child"] and notices.targets("2") == ["notify.house"]
+
+
+def test_a_speaker_waits_for_a_listener_and_says_when_to_shut(load, monkeypatch):
+    said, states = [], {"binary_sensor.hall": SimpleNamespace(state="off")}
+    module = load("airing_notices")
+    monitor = SimpleNamespace(
+        settings={"notify": "media_player.hall", "control": {"zones": [
+            {"id": "1", "air_notify": True, "air_presence": "binary_sensor.hall"}]}},
+        controller=SimpleNamespace(config={"ev_notify_service": ""}))
+    notices = module.AiringNotices(SimpleNamespace(states=states), None, monitor)
+    notices._tell = lambda title, text, data, zone, targets=None: (text, targets)
+    notices._task = said.append
+    monkeypatch.setattr(module.dt_util, "as_local", lambda now: datetime(2026, 1, 5, 12), raising=False)
+    monkeypatch.setattr(module.dt_util, "utcnow", lambda: None, raising=False)
+    room = lambda kind: [{"id": "1", "name": "Bath", "humidity": 70, "air": {"kind": kind, "minutes": 3}}]
+    notices.look(room("vent"))
+    assert said == []
+    states["binary_sensor.hall"].state = "on"
+    notices.look(room("vent"))
+    notices.look(room("airing"))
+    notices.look(room("close"))
+    notices.look(room("close"))
+    assert [text for text, _ in said] == ["Bath: teď je dobré vyvětrat, otevři okno dokořán na 3 minuty.",
+                                          "Bath: je vyvětráno, zavři okno."]
+    assert said[0][1] == ("media_player.hall",)
