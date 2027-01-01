@@ -1483,10 +1483,11 @@ class SmartEnergyHeatingSettings extends HeatingPart {
     const kinds = { air:"Výzva k větrání", aired:"Vyvětráno", tank:"Plná nádobka" };
     host.replaceChildren(...rules.map((rule, index) => {
       const change = (apply) => this.save((settings) => { apply(settings.notice_rules[index]); });
-      // Only a dehumidifier whose zone has a full tank sensor and notices on can ever send the third kind.
+      // A dehumidifier of a zone with notices on sends the third kind, from its tank sensor or by its power.
       const chosen = rule.zone.split(",").filter(Boolean);
-      const tanks = zones.filter((zone) => zone.air_notify && zone.dryer && zone.dry_tank && (!chosen.length || chosen.includes(zone.id)))
-        .map((zone) => this.hass.states[zone.dryer]?.attributes.friendly_name ?? zone.dryer);
+      const tanks = zones.filter((zone) => zone.air_notify && zone.dryer && !zone.vent && (!chosen.length || chosen.includes(zone.id))
+        && !this.data?.rooms?.find((room) => room.id === zone.id)?.dryer?.fan)
+        .map((zone) => (this.hass.states[zone.dryer]?.attributes.friendly_name ?? zone.dryer) + (zone.dry_tank ? "" : " (podle příkonu)"));
       const field = (label, input) => make("label", { className:"form-row" }, make("span", { textContent:label }), input);
       const bind = (input, apply) => {
         input.addEventListener("change", (event) => { event.stopPropagation(); change((target) => apply(target, input)); });

@@ -183,9 +183,13 @@ class AiringNotices:
 
     def _tanks(self, rooms, local):
         wanted = {zone["id"] for zone in self.monitor.settings["control"]["zones"] if zone["air_notify"]}
-        full = {room["id"]: room["name"] for room in rooms if (room.get("dryer") or {}).get("full")}
+        # From the tank's sensor, or without one guessed from the power.
+        full = {room["id"]: (room["name"], room["dryer"].get("full")) for room in rooms
+                if (room.get("dryer") or {}).get("full") or (room.get("dryer") or {}).get("full_guess")}
         for zone in wanted & full.keys() - self.full:
-            text = f"{full[zone]}: odvlhčovač má plnou nádobku, vylij ji."
+            name, sure = full[zone]
+            text = (f"{name}: odvlhčovač má plnou nádobku, vylij ji." if sure
+                    else f"{name}: odvlhčovač má asi plnou nádobku, zkontroluj ji.")
             screens, voices = self.route("tank", zone, local)
             if screens:
                 self.entry.async_create_background_task(self.hass, self._tell(

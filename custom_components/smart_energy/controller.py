@@ -2213,7 +2213,8 @@ class EnergyController:
                 automation = {**{key: automation[key] for key in ("name", "icon", "overload", "estimate_w", "override")
                                  if key in automation}, "mode": "zone", "solar_only": False,
                               # Its notices go on: that the tank seems full is one of them.
-                              "sentences": [rule for rule in automation.get("sentences", []) if rule["action"] == "notify"]}
+                              "sentences": [rule for rule in automation.get("sentences", []) if rule["action"] == "notify"
+                                            and not (learning.below(rule) is not None and self.dryers.tells_tank(item["entity"]))]}
                 item = {**item, "enabled": True, "protection_only": True, "automation": automation}
                 # The zone switches the plug, so the plug says whether it is on; its regulator stays as it is.
                 on, state = plug_on, self.hass.states.get(item["entity"])

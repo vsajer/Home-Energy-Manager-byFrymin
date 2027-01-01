@@ -85,6 +85,12 @@ def test_the_zone_switches_its_dryer(monkeypatch):
     # On and drawing next to nothing for long is shown as a full tank that is only guessed.
     idle = SimpleNamespace(entity="switch.dryer", measured_w=2, automation=None, priority=-1)
     states["switch.dryer"] = SimpleNamespace(state="on", attributes={}, last_changed=now)
+    # One that has not dried is not guessed to stand full.
+    asyncio.run(dryers.run([idle], data, False))
+    assert zone["id"] not in dryers.idle
+    idle.measured_w = 200
+    asyncio.run(dryers.run([idle], data, False))
+    idle.measured_w = 2
     asyncio.run(dryers.run([idle], data, False))
     assert not dryers.published[zone["id"]]["full_guess"]
     dryers.idle[zone["id"]] -= 1200
