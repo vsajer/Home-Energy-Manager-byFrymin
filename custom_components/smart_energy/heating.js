@@ -42,11 +42,39 @@ const LABELS = {
   service_mode:"Plán servisu v kotli", service_date:"Datum servisu", service_hours:"Servis po hodinách", gas_meter:"Plynoměr", gas_pulse:"Jazýček na plynoměru", electricity_meter:"Elektroměr topení", power:"Příkon topení" };
 const UNITS = { modulation:"%", supply:"°C", target:"°C", return:"°C", outdoor:"°C", pressure:"bar", water_temperature:"°C",
   room:"°C", water_target:"°C", water_set:"°C", water_flow:"l/min", water_energy:"kWh", exhaust:"°C", power:"W" };
+// HEM's own pictures of what stands in a TH zone, as the icon set "hemth". Parts run clockwise so that they add up,
+// holes the other way round.
+const block = (x, y, w, h, r) => `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}z`;
+const hole = (x, y, w, h, r) => `M${x + r} ${y}a${r} ${r} 0 0 0 ${-r} ${r}v${h - 2 * r}a${r} ${r} 0 0 0 ${r} ${r}h${w - 2 * r}a${r} ${r} 0 0 0 ${r} ${-r}v${2 * r - h}a${r} ${r} 0 0 0 ${-r} ${-r}z`;
+const disc = (x, y, r, sweep = 1) => `M${x - r} ${y}a${r} ${r} 0 0 ${sweep} ${2 * r} 0a${r} ${r} 0 0 ${sweep} ${-2 * r} 0z`;
+const drop = (x, y, r) => `M${x} ${y}C${x + r * .6} ${y + r} ${x + r} ${y + r * 1.6} ${x + r} ${y + r * 2.2}a${r} ${r} 0 0 1 ${-2 * r} 0C${x - r} ${y + r * 1.6} ${x - r * .6} ${y + r} ${x} ${y}z`;
+// A blade of the fan, turned about the middle.
+const blade = (turn) => {
+  const at = (x, y) => {
+    const angle = turn * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle);
+    return `${(12 + x * cos - y * sin).toFixed(2)} ${(12 + x * sin + y * cos).toFixed(2)}`;
+  };
+  return `M${at(0, 0)}C${at(-3.6, -3)} ${at(-2.6, -7.4)} ${at(.8, -7.2)}C${at(4, -6.6)} ${at(3, -2.6)} ${at(0, 0)}z`;
+};
+const TH_ICONS = {
+  // Four ribs on two rails and the thermostatic head at the side.
+  radiator:[1.5, 5.7, 9.9, 14.1].map((x) => block(x, 5, 3.2, 14.5, 1.6)).join("") + block(2, 8, 17.5, 1.8, .6)
+    + block(2, 14.8, 17.5, 1.8, .6) + block(2.3, 18.5, 1.6, 3, .6) + block(14.9, 18.5, 1.6, 3, .6) + block(18.2, 5.6, 5, 6.6, 2.2),
+  // A cabinet on feet with the drop it takes out of the air.
+  dryer:block(4, 2, 16, 18.5, 3.2) + hole(6, 4, 12, 14.5, 1.6) + drop(12, 6.2, 3.4) + block(6, 20, 2.4, 2.4, .8) + block(15.6, 20, 2.4, 2.4, .8),
+  fan:disc(12, 12, 10.6) + disc(12, 12, 8.9, 0) + blade(0) + blade(120) + blade(240) + disc(12, 12, 2),
+  // A unit on the wall and the air it blows down.
+  ac:block(1.5, 3.5, 21, 9, 2.6) + hole(4, 8.8, 16, 1.6, .7) + block(5.6, 14.5, 2, 5, 1) + block(11, 14.5, 2, 7.5, 1) + block(16.4, 14.5, 2, 5, 1),
+  // The full tank of a dehumidifier.
+  tank:"M3.5 5H20.5L18.3 21.5H5.7Z" + "M6 7.4L6.5 11.2H17.5L18 7.4Z",
+  boiler:block(5.5, 1.5, 13, 17.5, 5) + hole(8.5, 7, 7, 2.2, 1) + block(7.8, 19, 2, 3.5, .8) + block(14.2, 19, 2, 3.5, .8),
+};
+window.customIcons = { ...window.customIcons, hemth:{ getIcon:async (name) => ({ path:TH_ICONS[name], viewBox:"0 0 24 24" }) } };
 const MODE_NAMES = { off:"OFF", home:"DOMA", away:"PRYČ", hand:"RUČNĚ" };
 // What may be changed on the boiler by hand.
 const BOILER_CONTROLS = ["heating_enabled", "supply_limit", "burner_max", "burner_min", "burner_pause", "hysteresis_on", "hysteresis_off", "pump_max", "pump_min", "pump_after"];
 // A reading in the overview is told by its icon; its name shows on hover and in the title of the chart.
-const READING_ICONS = { room:"mdi:home-thermometer-outline", burner:"mdi:fire", modulation:"mdi:speedometer", heating:"mdi:radiator", hot_water:"mdi:shower-head",
+const READING_ICONS = { room:"mdi:home-thermometer-outline", burner:"mdi:fire", modulation:"mdi:speedometer", heating:"hemth:radiator", hot_water:"mdi:shower-head",
   water_charging:"mdi:water-boiler", pump:"mdi:pump", supply:"mdi:thermometer-chevron-up", return:"mdi:thermometer-chevron-down", target:"mdi:target", outdoor:"mdi:sun-thermometer-outline",
   pressure:"mdi:gauge", water_temperature:"mdi:water-thermometer", water_target:"mdi:water-thermometer-outline", water_flow:"mdi:water-pump", water_recharging:"mdi:water-sync",
   water_valve:"mdi:valve", water_circulation:"mdi:rotate-right", water_disinfecting:"mdi:bacteria-outline", water_low:"mdi:thermometer-low", water_max:"mdi:thermometer-high",
@@ -2685,7 +2713,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
       const { setpoints } = heating, silent = setpoints && !setpoints.length;
       const warms = heating.runs && heating.on && !heating.window && (setpoints ? heating.text === "Přitápí." : Boolean(heating.active));
       const state = silent ? "mute" : warms ? "on" : "off", icon = make("ha-icon");
-      icon.setAttribute("icon", "mdi:radiator");
+      icon.setAttribute("icon", "hemth:radiator");
       const told = setpoints?.length ? [...new Set(setpoints)].map((value) => number(value)).join("/") + "°" : "";
       const mark = make("i", { className:"zone-head", title:silent ? "Hlavice neodpovídá" : `Hlavice: ${heating.text}${told ? ` Nastaveno ${told}.` : ""}` }, icon, told);
       mark.dataset.state = state;
@@ -2693,7 +2721,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
     }
     if (dryer && marked) {
       const drying = drawing(dryer), state = dryer.full ? "full" : drying ? "on" : "off", icon = make("ha-icon");
-      icon.setAttribute("icon", dryer.full ? "mdi:cup-water" : "mdi:fan");
+      icon.setAttribute("icon", dryer.full ? "hemth:tank" : dryer.vent ? "hemth:fan" : "hemth:dryer");
       const mark = make("i", { className:"zone-dryer", title:dryer.full ? "Plná nádobka" : dryer.vent ? (dryer.fan ? "Ventilátor " : "Rekuperace ") + (drying ? "větrá" : "stojí") : drying ? "Odvlhčovač suší" : "Odvlhčovač stojí" }, icon);
       mark.dataset.state = state;
       head.append(mark);
@@ -2807,7 +2835,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
       const order = !heating ? "nic, TH zóna hlavice neřídí"
         : heating.output !== "valve" ? heating.active ? "zapnout" : "vypnout"
         : !known(value) ? heating.runs ? "zatím nic" : "teď nic, kotel netopí" : heating.runs ? `nastavit ${number(value)} °C` : `teď nic, naposledy ${number(value)} °C`;
-      rows.push({ key:"head:" + head, icon:"mdi:radiator", kind:heads.length > 1 ? named(head) : valve ? "Hlavice" : "Topidlo",
+      rows.push({ key:"head:" + head, icon:"hemth:radiator", kind:heads.length > 1 ? named(head) : valve ? "Hlavice" : "Topidlo",
         short:lost(state) ? "neodpovídá" : valve && known(state.attributes.temperature) ? `${number(state.attributes.temperature)} °C` : power(state),
         name:named(head), order, told:lost(state) ? "neodpovídá" : valve ? climate(state) : power(state),
         graph:{ entity:head, title:`${named(head)} · ${valve ? "nastavená teplota" : "zapnutí"}`, ...valve ? { read:set } : {} } });
@@ -2815,7 +2843,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
     if (dryer && settings.dryer) {
       const state = states[settings.dryer];
       const order = !dryer.controlled ? "nic, HEM jen ukazuje" : dryer.wanted === undefined ? "teď nic" : dryer.wanted ? "zapnout" : "vypnout";
-      rows.push({ key:"dryer", icon:dryer.full ? "mdi:cup-water" : dryer.vent ? "mdi:fan" : "mdi:air-humidifier",
+      rows.push({ key:"dryer", icon:dryer.full ? "hemth:tank" : dryer.vent ? "hemth:fan" : "hemth:dryer",
         kind:dryer.fan ? "Ventilátor" : dryer.vent ? "Rekuperace" : "Odvlhčovač",
         short:lost(state) ? "neodpovídá" : dryer.full ? "plná nádobka" : drawing(dryer) ? "běží" : power(state),
         name:dryer.name, order, told:lost(state) ? "neodpovídá" : [power(state), known(state.attributes.humidity) ? `cílová vlhkost ${number(state.attributes.humidity, 0)} %` : "",
@@ -2825,7 +2853,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
     if (ac && settings.ac) {
       const state = states[settings.ac], sent = ac.sent;
       const order = !ac.controlled ? "nic, HEM jen ukazuje" : !sent ? "teď nic" : sent.mode === "off" ? "vypnout" : [modes[sent.mode] ?? sent.mode, degrees("na", sent.temperature)].filter(Boolean).join(" ");
-      rows.push({ key:"ac", icon:"mdi:air-conditioner", kind:"Klima", short:lost(state) ? "neodpovídá" : modes[state.state] ?? state.state,
+      rows.push({ key:"ac", icon:"hemth:ac", kind:"Klima", short:lost(state) ? "neodpovídá" : modes[state.state] ?? state.state,
         name:named(settings.ac), order, told:lost(state) ? "neodpovídá" : climate(state), note:ac.reason,
         graph:{ entity:settings.ac, title:`${named(settings.ac)} · nastavená teplota`, read:set } });
     }
@@ -2834,7 +2862,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
       // Nothing is asked of a boiler that stands, whether that is told as nothing or as zero.
       const water = boiler.setpoint > 0 ? `${number(boiler.setpoint)} °C` : "netopí";
       const entities = this.state?.entities ?? {};
-      rows.push({ key:"boiler", icon:"mdi:water-boiler", kind:"Kotel", short:water,
+      rows.push({ key:"boiler", icon:"hemth:boiler", kind:"Kotel", short:water,
         name:"Kotel", order:boiler.setpoint > 0 ? `teplota vody ${water}` : "netopit", told:boiler.text ?? "", label:"Stav",
         graph:{ entity:entities.target || entities.supply, title:"Kotel · teplota vody" } });
     }
