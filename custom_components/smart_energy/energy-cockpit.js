@@ -1,6 +1,6 @@
-import { ART, artStyles, showArt } from "./appliance-art.js?v=6.12.2";
-import { applianceTypes, describeRule, guessType } from "./appliance-editor.js?v=6.12.2";
-import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts, homeFacts } from "./heating.js?v=6.12.2";
+import { ART, artStyles, showArt } from "./appliance-art.js?v=6.13.0";
+import { applianceTypes, describeRule, guessType } from "./appliance-editor.js?v=6.13.0";
+import { heatingFacts, heatingScene, heatsTank, sceneStyles, SOURCE_NAMES, takesPower, gasMeter, heatingNews, newsBox, newsStyles, readWeather, runNews, weatherFacts, weatherScene, weatherStyles, roomFacts, homeFacts } from "./heating.js?v=6.13.0";
 const format = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
 const display = (number, unit) => Number.isFinite(number) ? format.format(number) + " " + unit : "—";
 const energyFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 3 });
@@ -376,6 +376,11 @@ function updateFields(root, values) {
 const wire = (id, path) => `<g data-wire="${id}">
   <path class="track" d="${path}"/><path class="pulse" d="${path}"/></g>`;
 
+// What a battery holds of its whole capacity.
+const kwhText = (value) => value.toLocaleString("cs-CZ", { maximumFractionDigits:1 });
+const stored = (soc, capacity) => Number.isFinite(soc) && capacity > 0
+  ? "≈ " + kwhText(soc / 100 * capacity) + " z " + kwhText(capacity) + " kWh" : "";
+
 // A battery of both cards: a prism of thin slices seen a little from above. Lit slices are the charge, silver ones the room left.
 const STACK_STEP = 34.5;
 const batteryStack = (extra = "") => `<svg class="stack" viewBox="112 70 350 460" preserveAspectRatio="none" aria-hidden="true">
@@ -428,7 +433,7 @@ class SmartEnergySolar extends HTMLElement {
       /* A dark cell with metal caps standing on its end, a glowing charge at its bottom; the figures are beside it. */
       .node.battery { left:calc(var(--x) - 14px); transform:translateY(-50%); width:auto; padding:0; grid-template-columns:auto auto;
         column-gap:7px; justify-items:start; align-content:center; text-align:left; white-space:nowrap; }
-      .node.battery .cell { grid-row:1 / span 4; align-self:center; }
+      .node.battery .cell { grid-row:1 / span 5; align-self:center; }
       .cell { position:relative; width:50px; height:64px; margin:6px 0 0; --battery-color:#a6d832; }
       ${stackStyles}
       .cell .bolt { fill:color-mix(in srgb,var(--battery-color) var(--bolt,20%),#fff); stroke:#0b0d0e; stroke-width:7; filter:drop-shadow(0 0 4px var(--battery-color)); }
@@ -656,7 +661,7 @@ class SmartEnergySolar extends HTMLElement {
         <span class="chip chip-grid" data-field="chip-grid"></span>
         <span class="chip chip-house" data-field="chip-house"></span>
         <div class="node battery"><span class="cell" aria-hidden="true">${batteryStack('<path class="bolt" d="M318 200 230 330h50L258 440 360 295h-55Z"/>')}</span>
-          <span class="name">Baterie</span><strong data-field="soc"></strong><small data-field="battery"></small>
+          <span class="name">Baterie</span><strong data-field="soc"></strong><small data-field="battery-stored" title="Energie v baterii z celé kapacity"></small><small data-field="battery"></small>
           <div class="battery-daily"><small title="Dnes do baterie" data-field="battery-plus"></small>
           <small title="Dnes z baterie" data-field="battery-minus"></small></div></div>
         <div class="node house">${gauge("house", "mdi:home-lightning-bolt-outline")}
@@ -966,6 +971,7 @@ class SmartEnergySolar extends HTMLElement {
       "inverter-status": data.inverter_status || alarmLabel || "Stav neznámý",
       "inverter-alarm": alarmInfo || (data.inverter_status && data.inverter_alarm_status !== "normal" ? alarmLabel : ""),
       soc: display(data.battery_soc, "%"),
+      "battery-stored": stored(data.battery_soc, data.home_battery_capacity_kwh),
       battery: Number.isFinite(battery) ? (battery > 0 ? "▼ " : battery < 0 ? "▲ " : "") + power(Math.abs(battery)) : "Výkon neznámý",
       "battery-plus": Number.isFinite(data.battery_charge_today_kwh) ? "↓ " + energy(data.battery_charge_today_kwh, false) : "",
       "battery-minus": Number.isFinite(data.battery_discharge_today_kwh) ? "↑ " + energy(data.battery_discharge_today_kwh, false) : "",
@@ -1437,6 +1443,7 @@ class SmartEnergyVehicle extends HTMLElement {
       .soc strong { color:#f0ffe7; }
       ${stackStyles}
       .soc-top { display:flex; align-items:center; gap:12px; } .soc-top .soc-heading { flex:1; }
+      .soc-heading small { display:block; font-size:11px; opacity:.8; }
       .battery-track { --battery-color:#a6d832; }
       .stack .battery-limit { fill:none; stroke:#ff3b30; stroke-width:1.5px; vector-effect:non-scaling-stroke; stroke-linejoin:round; } .stack .battery-limit[hidden] { display:none; }
       .charge-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin:0; }
@@ -1490,7 +1497,7 @@ class SmartEnergyVehicle extends HTMLElement {
           </defs>
           <ellipse cx="230" cy="129" rx="126" ry="10" fill="#060d19" opacity=".69"/>
           <path d="M37 128 H331" stroke="#688ca3" opacity=".20"/>
-          <image href="/smart_energy_assets/vehicle-silver.webp?v=6.12.2" x="102" y="28" width="256" height="101"/>
+          <image href="/smart_energy_assets/vehicle-silver.webp?v=6.13.0" x="102" y="28" width="256" height="101"/>
           <rect x="12" y="17" width="60" height="96" rx="13" fill="#060d19" opacity=".75"/>
           <rect x="8" y="12" width="60" height="96" rx="13" fill="url(#wallbox)" stroke="#bbd9ec" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M14 24 Q14 17 24 16 H52" fill="none" stroke="#e8f7ff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
@@ -1513,7 +1520,7 @@ class SmartEnergyVehicle extends HTMLElement {
             <div class="battery-track" role="progressbar" aria-label="Nabití auta" aria-valuemin="0" aria-valuemax="100">
               ${batteryStack('<path class="battery-limit" d="M118 468 212 495 455 462" hidden><title></title></path>')}
             </div>
-            <div class="soc-heading"><span>Nabití auta</span><strong data-field="soc"></strong></div>
+            <div class="soc-heading"><span>Nabití auta<small class="car-stored"></small><small class="car-measured"></small></span><strong data-field="soc"></strong></div>
           </div>
           <dl class="charge-stats">
             <div><dt>Rychlost nabíjení</dt><dd data-field="rate"></dd></div>
@@ -1616,6 +1623,10 @@ class SmartEnergyVehicle extends HTMLElement {
     }
     const battery = root.querySelector(".battery-track");
     fillStack(battery, soc);
+    root.querySelector(".car-stored").textContent = stored(soc, capacity);
+    const measured = data.battery_capacity_measured_kwh;
+    root.querySelector(".car-measured").textContent = capacity > 0
+      ? "Odhad celé baterie: " + (measured > 0 ? kwhText(measured) + " kWh" : "zatím se měří") : "";
     if (soc === null) battery.removeAttribute("aria-valuenow");
     else battery.setAttribute("aria-valuenow", soc);
     const socText = lastReading(liveSoc, soc, (value) => display(value, "%"));
@@ -2160,7 +2171,7 @@ function sparePanel(hass) {
   if (spare) return spare.ready;
   const made = spare = {};
   made.ready = (async () => {
-    await import("./energy-panel.js?v=6.12.2");
+    await import("./energy-panel.js?v=6.13.0");
     const panel = document.createElement("smart-energy-panel");
     panel.route = { path: "/" };
     panel.narrow = window.matchMedia("(max-width: 870px)").matches;

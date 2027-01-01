@@ -1,9 +1,9 @@
 // The heating: its picture, the detail behind the card, the settings tab and the gas price list.
 // The elements are rendered into the panel's own tree, so the panel's styles apply.
 
-import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.12.2";
-import { DAYS, clock, dayParts, recordTime, sunTimes, today, valueNow } from "./axis.js?v=6.12.2";
-import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.12.2";
+import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=6.13.0";
+import { DAYS, clock, dayParts, recordTime, sunTimes, today, valueNow } from "./axis.js?v=6.13.0";
+import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=6.13.0";
 
 const number = (value, digits = 1) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
 const known = Number.isFinite;

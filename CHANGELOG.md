@@ -1,5 +1,9 @@
 # Změny
 
+## 6.13.0
+
+- **Baterie:** u domácí baterie i u auta je vidět, kolik kWh v ní je z celé kapacity; u auta i odhad skutečné kapacity z nabíjení.
+
 ## 6.12.2
 
 - **Nabití auta:** cílová hodnota nabíjení je na baterii vyznačená tenkou červenou linkou.

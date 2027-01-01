@@ -1855,6 +1855,7 @@ class EnergyController:
             "house_saved_today": self._device_saved("house"),
             "other_saved_today": self._device_saved("other"),
             "battery_capacity_measured_kwh": self.history.capacity() if self.history else None,
+            "home_battery_capacity_kwh": self.config["home_battery_capacity_kwh"] if self.config["has_battery"] else 0,
             "battery_eta_min": self.battery_eta_min,
             "battery_empty_min": self.battery_empty_min,
             "agenda": self._agenda(outlets, battery_soc if self.config["has_battery"] else None),
