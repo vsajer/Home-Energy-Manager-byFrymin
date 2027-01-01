@@ -1,8 +1,9 @@
 """The daily review: what each day cost, what got worse, and one change worth trying.
 
-Without Home Assistant. A day is held against what is usual in this house; a few plain rules propose a change,
-and a model the person switched on may add its own. Nothing is changed here, and whoever proposes, only the
-settings below can change, within their limits, after the person says so.
+Without Home Assistant. A day is held against what is usual in this house; a few plain rules propose a change
+of the heating, and a model the person switched on may propose one of the heating or of the consumption.
+Nothing is changed here, and whoever proposes, only the offered settings can change, within their limits,
+after the person says so.
 """
 
 import json
@@ -16,14 +17,31 @@ WATCHED = 7  # complete days before a change is proposed, and after it before it
 SHORT_S = 300
 LATE_S = 3600  # a day first seen later than this after midnight is not a whole one
 BASE_TEMP = 18  # degrees a house needs no heating at, for gas per degree day
-# setting: (step, lowest, highest)
+# setting of the heating: (step, lowest, highest)
 SETTINGS = {"min_run": (15, 0, 60), "overshoot": (-.2, .3, 2)}
 NAMES = {"min_run": ("nejkratší běh hořáku", "min"), "overshoot": ("překmit nad cíl", "°C")}
+ENERGY = ("house_kwh", "solar_kwh", "grid_kwh", "grid_kc")
+# What a change is judged by: (how much worse counts, what it is called)
+JUDGED = {"per_degree": (1.1, "stoupl plyn na stupeň"), "grid_kc": (1.25, "stoupla cena elektřiny ze sítě"),
+          "grid_kwh": (1.25, "stoupl odběr ze sítě")}
 
 
 def number(value, digits=1):
     text = f"{value:.{digits}f}"
     return (text.rstrip("0").rstrip(".") if "." in text else text).replace(".", ",")
+
+
+def _appliance(values):
+    """(name, kWh or None, times switched on or None) of a stored appliance day."""
+    return (*values, None)[:3]
+
+
+def _knobs(control, extra=None):
+    """Everything that may be proposed now, each with its limits and the most one proposal moves it."""
+    found = {key: {"name": NAMES[key][0], "unit": NAMES[key][1], "now": control[key], "low": low, "high": high,
+                   "reach": 2 * abs(step)}
+             for key, (step, low, high) in SETTINGS.items() if control.get(key) is not None}
+    return {**found, **(extra or {})}
 
 
 class Review:
@@ -34,6 +52,7 @@ class Review:
         self.refused = data.get("refused") or {}  # setting: the day it was turned down
         self.ai = data.get("ai")  # the last answer of the model
         self.burn = None  # when the present burn for heating began
+        self.on = {}  # appliance: whether it was on at the last look
 
     def snapshot(self):
         return {"days": self.days, "applied": self.applied, "refused": self.refused, "ai": self.ai}
@@ -41,8 +60,8 @@ class Review:
     # -- what is collected --
 
     def look(self, day, since_midnight, *, burner=None, water=False, now=0, gas=None, outside=None, over=None,
-             appliances=()):
-        """One look at the house. appliances: (key, name, kWh of today or None)."""
+             appliances=(), energy=None):
+        """One look at the house. appliances: (key, name, kWh of today or None, on or None)."""
         row = self.days.get(day)
         if row is None:
             row = self.days[day] = {"whole": since_midnight <= LATE_S, "gas": None, "starts": 0, "short": 0,
@@ -67,10 +86,20 @@ class Review:
             row["over_sum"] += max(0, over)
             row["over_n"] += 1
             row["over_max"] = round(max(row["over_max"], over), 2)
-        for key, name, kwh in appliances:
+        for key, value in (energy or {}).items():
+            if key in ENERGY and value is not None:
+                row[key] = round(max(value, row.get(key) or 0), 3)
+        for key, name, kwh, on in appliances:
+            if kwh is None and on is None:
+                continue
+            _, used, times = _appliance(row["appliances"].get(key, [name, None, 0]))
             if kwh is not None:
-                old = row["appliances"].get(key, [name, 0])[1]
-                row["appliances"][key] = [name, round(max(old, kwh), 3)]
+                used = round(max(used or 0, kwh), 3)
+            if on is not None:
+                # Only a change seen between two looks is a start.
+                times = (times or 0) + (on and self.on.get(key) is False)
+                self.on[key] = bool(on)
+            row["appliances"][key] = [name, used, times]
 
     # -- what it says --
 
@@ -81,7 +110,8 @@ class Review:
         return {"gas": gas, "outside": outside, "starts": row["starts"],
                 "short": row["short"] / row["starts"] if row["starts"] else 0,
                 "per_degree": None if gas is None or outside is None else gas / max(2, BASE_TEMP - outside),
-                "over": row["over_sum"] / row["over_n"] if row["over_n"] else None, "over_max": row["over_max"]}
+                "over": row["over_sum"] / row["over_n"] if row["over_n"] else None, "over_max": row["over_max"],
+                **{key: row.get(key) for key in ENERGY}}
 
     def whole(self, before):
         """The complete days before a date, the newest last."""
@@ -103,6 +133,10 @@ class Review:
         words.append(f"starty hořáku {now['starts']}, z toho krátké {round(now['short'] * now['starts'])}")
         line = ", ".join(words)
         found.append(("info", line[0].upper() + line[1:] + "."))
+        if now["grid_kwh"] is not None:
+            house = "" if now["house_kwh"] is None else f"dům {number(now['house_kwh'])} kWh, "
+            cost = "" if now["grid_kc"] is None else f" za {number(now['grid_kc'], 0)} Kč"
+            found.append(("info", f"Elektřina: {house}ze sítě {number(now['grid_kwh'])} kWh{cost}."))
         earlier = self.whole(yesterday)[-COMPARED:]
         if len(earlier) < NEEDED:
             found.append(("info", f"Na srovnání potřebuju aspoň {NEEDED} celé dny, zatím mám {len(earlier)}."))
@@ -121,34 +155,50 @@ class Review:
         overs = [item["over"] for item in past if item["over"] is not None]
         if now["over"] is not None and len(overs) >= NEEDED and now["over"] > median(overs) + .4:
             found.append(("worse", f"Doma bylo nad cílem o {number(now['over'])} °C, obvykle o {number(median(overs))} °C."))
-        for key, (name, kwh) in row["appliances"].items():
-            usual = [other["appliances"][key][1] for _, other in earlier if key in other["appliances"]]
-            if len(usual) >= NEEDED and kwh > median(usual) * 1.5 and kwh - median(usual) >= .3:
-                found.append(("worse", f"{name}: {number(kwh, 2)} kWh, obvykle {number(median(usual), 2)} kWh."))
+        costs = [item["grid_kc"] for item in past if item["grid_kc"] is not None]
+        if now["grid_kc"] is not None and len(costs) >= NEEDED:
+            usual_kc = median(costs)
+            if now["grid_kc"] > usual_kc * 1.25 and now["grid_kc"] - usual_kc >= 5:
+                found.append(("worse", f"Elektřina ze sítě stála {number(now['grid_kc'], 0)} Kč, "
+                                       f"obvykle {number(usual_kc, 0)} Kč."))
+        for key, values in row["appliances"].items():
+            name, kwh, times = _appliance(values)
+            others = [_appliance(other["appliances"][key]) for _, other in earlier if key in other["appliances"]]
+            used = [item[1] for item in others if item[1] is not None]
+            if kwh is not None and len(used) >= NEEDED and kwh > median(used) * 1.5 and kwh - median(used) >= .3:
+                found.append(("worse", f"{name}: {number(kwh, 2)} kWh, obvykle {number(median(used), 2)} kWh."))
+            starts_before = [item[2] for item in others if item[2] is not None]
+            if times is not None and len(starts_before) >= NEEDED:
+                usual_times = median(starts_before)
+                if times > usual_times * 2 and times >= usual_times + 10:
+                    found.append(("worse", f"{name}: zapnutí {times}×, obvykle {number(usual_times, 0)}×."))
         return yesterday, found
 
     def _recent(self, today, since=""):
         rows = [self.facts(row) for day, row in self.whole(today) if day > since]
         return rows[-WATCHED:]
 
-    def _per_degree(self, rows):
-        values = [item["per_degree"] for item in rows if item["per_degree"] is not None]
+    @staticmethod
+    def _mean(rows, metric):
+        values = [item[metric] for item in rows if item[metric] is not None]
         return sum(values) / len(values) if values else None
 
-    def propose(self, today, control):
-        """The one change worth trying, or None. control: the present heating settings."""
+    def propose(self, today, control, extra=None):
+        """The one change worth trying, or None. control: the heating settings, extra: the other knobs."""
+        knobs = _knobs(control, extra)
         if self.applied is not None:
             after = self._recent(today, self.applied["day"])
             if len(after) < WATCHED:
                 return None
-            before, now = self.applied.get("before"), self._per_degree(after)
+            metric = self.applied.get("metric", "per_degree")
+            worse, what = JUDGED[metric]
+            before, now = self.applied.get("before"), self._mean(after, metric)
             key = self.applied["setting"]
-            if before and now and now > before * 1.1 and control.get(key) == self.applied["to"]:
-                return self._proposal(today, key, self.applied["to"], self.applied["from"],
-                                      f"Po poslední změně stoupl plyn na stupeň o {round((now / before - 1) * 100)} %.",
-                                      revert=True)
+            if before and now and now > before * worse and key in knobs and knobs[key]["now"] == self.applied["to"]:
+                return self._proposal(today, key, knobs[key], self.applied["from"],
+                                      f"Po poslední změně {what} o {round((now / before - 1) * 100)} %.", revert=True)
             self.applied = None
-        if (proposal := self._suggested(today, control)) is not None:
+        if (proposal := self._suggested(today, knobs)) is not None:
             return proposal
         rows = self._recent(today)
         if len(rows) < WATCHED:
@@ -161,15 +211,13 @@ class Review:
         if mean("over_max") > 1:
             wanted.append(("overshoot", f"Doma bývá až o {number(mean('over_max'))} °C víc, než je cíl."))
         for key, why in wanted:
-            if self._resting(today, key):
+            if self._resting(today, key) or key not in knobs:
                 continue
             step, lowest, highest = SETTINGS[key]
-            now = control.get(key)
-            if now is None:
-                continue
+            now = knobs[key]["now"]
             new = round(min(highest, max(lowest, now + step)), 2)
             if new != now and (new - now) * step > 0:
-                return self._proposal(today, key, now, new, why)
+                return self._proposal(today, key, knobs[key], new, why)
         return None
 
     def _resting(self, today, key):
@@ -178,22 +226,30 @@ class Review:
 
     # -- what a model adds --
 
-    def question(self, today, control):
+    def question(self, today, control, extra=None):
         """What the model is asked, or None while there is too little to tell it."""
         days = self.whole(today)[-COMPARED:]
         if len(days) < NEEDED:
             return None
-        data = [{"den": day, **{key: None if value is None else round(value, 3) for key, value in self.facts(row).items()},
-                 "spotrebice_kWh": dict(row["appliances"].values())} for day, row in days]
-        allowed = {key: {"nazev": NAMES[key][0], "jednotka": NAMES[key][1], "ted": control.get(key),
-                         "od": low, "do": high} for key, (_, low, high) in SETTINGS.items() if control.get(key) is not None}
-        return ("Jsi poradce pro úsporu energie v jednom domě. Porovnej poslední den s tím, co je v tomto domě obvyklé. "
-                "Do advice napiš česky nejvýš tři krátké věty: co se zhoršilo nebo zlepšilo a co zkusit, i mimo povolená "
-                "nastavení. Nevymýšlej si údaje, které v datech nejsou. Navrhuješ-li změnu povoleného nastavení, vyplň "
-                "setting (jeho klíč), value a why, jinak nech setting prázdný.\n"
+        data = []
+        for day, row in days:
+            facts = {key: None if value is None else round(value, 3) for key, value in self.facts(row).items()}
+            used = {name: {"kWh": kwh, "zapnuti": times}
+                    for name, kwh, times in map(_appliance, row["appliances"].values())}
+            data.append({"den": day, **facts, "spotrebice": used})
+        allowed = {key: {"nazev": knob["name"], "jednotka": knob["unit"], "ted": knob["now"], "od": knob["low"],
+                         "do": knob["high"]} for key, knob in _knobs(control, extra).items()}
+        return ("Jsi poradce pro úsporu energie v jednom domě. Porovnej poslední den s tím, co je v tomto domě obvyklé, "
+                "a najdi, kde vzniká nehospodárnost ve vytápění i ve spotřebě elektřiny. Počasí mění solár i topení, "
+                "jeden den proto nepřeceňuj. Do advice napiš česky nejvýš tři krátké věty: co se zhoršilo nebo "
+                "zlepšilo a co zkusit, i mimo povolená nastavení. Nevymýšlej si údaje, které v datech nejsou. "
+                "Navrhuješ-li změnu povoleného nastavení, vyplň setting (jeho klíč), value a why, jinak nech setting "
+                "prázdný. Navrhni nejvýš jednu změnu. U priority platí: vyšší číslo dřív dostane solární přebytek a "
+                "od 0 výš se běžící spotřebič nevypne jen kvůli chybějícímu přebytku.\n"
                 f"Povolená nastavení: {json.dumps(allowed, ensure_ascii=False)}\n"
                 "Dny (gas v m³, outside °C, starts = starty hořáku, short = podíl běhů pod 5 minut, per_degree = plyn na "
-                f"stupeň pod {BASE_TEMP} °C, over = °C nad cílem): {json.dumps(data, ensure_ascii=False)}")
+                f"stupeň pod {BASE_TEMP} °C, over = °C nad cílem, house_kwh, solar_kwh, grid_kwh a grid_kc = odběr ze "
+                f"sítě a jeho cena, spotrebice = kWh za den a kolikrát se zapnul): {json.dumps(data, ensure_ascii=False)}")
 
     def answer(self, today, data):
         """Keep what the model said; anything of another shape is dropped."""
@@ -203,27 +259,30 @@ class Review:
         self.ai = {"day": today, "advice": text("advice"), "setting": text("setting"), "why": text("why"),
                    "value": value if type(value) in (int, float) else None}
 
-    def _suggested(self, today, control):
-        """The change the model asks for, held to the allowed settings, their limits and two steps at once."""
+    def _suggested(self, today, knobs):
+        """The change the model asks for, held to the offered settings, their limits and one proposal's reach."""
         ai = self.ai
-        if not ai or ai["day"] != today or ai["setting"] not in SETTINGS or ai["value"] is None:
+        if not ai or ai["day"] != today or ai["setting"] not in knobs or ai["value"] is None:
             return None
         key = ai["setting"]
-        step, lowest, highest = SETTINGS[key]
-        now = control.get(key)
-        if now is None or self._resting(today, key):
+        knob = knobs[key]
+        now, reach = knob["now"], knob["reach"]
+        if self._resting(today, key):
             return None
-        reach = 2 * abs(step)
-        new = round(min(highest, now + reach, max(lowest, now - reach, ai["value"])), 2)
-        if new == now or not lowest <= new:
+        new = round(min(knob["high"], now + reach, max(knob["low"], now - reach, ai["value"])), 2)
+        if knob.get("whole"):
+            new = round(new)
+        # A value already outside the limits is not pulled further by clamping it.
+        if new == now or (new - now) * (ai["value"] - now) < 0:
             return None
-        return self._proposal(today, key, now, new, "AI: " + (ai["why"] or ai["advice"]))
+        return self._proposal(today, key, knob, new, "AI: " + (ai["why"] or ai["advice"]))
 
-    def _proposal(self, today, key, old, new, why, revert=False):
-        name, unit = NAMES[key]
+    def _proposal(self, today, key, knob, new, why, revert=False):
+        old, unit = knob["now"], knob["unit"]
         verb = "Vrátit" if revert else "Změnit"
+        text = f"{verb} {knob['name']} z {number(old)} na {number(new)}{' ' + unit if unit else ''}."
         return {"id": f"{today}:{key}:{new}", "setting": key, "from": old, "to": new, "why": why, "revert": revert,
-                "text": f"{verb} {name} z {number(old)} na {number(new)} {unit}."}
+                "name": knob["name"], "unit": unit, "text": text}
 
     def accept(self, today, proposal):
         """The change is made: watch it, unless it only takes an earlier one back."""
@@ -231,21 +290,26 @@ class Review:
             self.applied = None
             self.refused[proposal["setting"]] = today
             return
-        self.applied = {"day": today, "setting": proposal["setting"], "from": proposal["from"], "to": proposal["to"],
-                        "before": self._per_degree(self._recent(today))}
+        rows = self._recent(today)
+        metric = "per_degree"
+        if proposal["setting"] not in SETTINGS:
+            metric = "grid_kc" if self._mean(rows, "grid_kc") is not None else "grid_kwh"
+        self.applied = {"day": today, **{key: proposal[key] for key in ("setting", "name", "unit", "from", "to")},
+                        "metric": metric, "before": self._mean(rows, metric)}
 
     def refuse(self, today, proposal):
         self.refused[proposal["setting"]] = today
         if proposal["revert"]:
             self.applied = None
 
-    def report(self, today, control):
+    def report(self, today, control, extra=None):
         day, found = self.findings(today)
         watching = self.applied
-        proposal = self.propose(today, control)
+        proposal = self.propose(today, control, extra)
         note = ""
         if proposal is None and watching is not None and self.applied is not None:
-            note = f"Sleduju poslední změnu: {NAMES[watching['setting']][0]} na {number(watching['to'])}."
+            name, unit = NAMES.get(watching["setting"], (watching.get("name"), watching.get("unit")))
+            note = f"Sleduju poslední změnu: {name} na {number(watching['to'])}{' ' + unit if unit else ''}."
         elif proposal is None:
             whole = len(self.whole(today))
             note = ("Teď nic měnit nenavrhuju." if whole >= WATCHED

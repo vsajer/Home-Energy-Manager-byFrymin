@@ -1,5 +1,13 @@
 # Změny
 
+## 7.5.0
+
+- AI pomáhá i se spotřebou: denní vyhodnocení vidí elektřinu domu, odběr ze sítě a jeho cenu a kolikrát se který spotřebič zapnul.
+- Navrhnout umí prioritu auta a bojleru a u řízených spotřebičů prioritu, nejkratší chod a nejkratší pauzu. Vždy jen jednu změnu po malém kroku a až po tvém potvrzení.
+- Spotřebiče jen v režimu ochrany měniče a ochrany samotné AI nemění.
+- Když se po přijaté změně spotřeby zdraží elektřina ze sítě, HEM navrhne ji vrátit.
+- Vyhodnocení upozorní na dražší den než obvykle a na spotřebič, který spíná mnohem častěji.
+
 ## 7.4.2
 
 - Oprava: Gemini s klíčem od Googlu neodpovídalo včas. HEM teď volá Google stejným způsobem jako integrace v Home Assistantu a používá rychlý model gemini-3.1-flash-lite.

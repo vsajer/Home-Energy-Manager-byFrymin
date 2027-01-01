@@ -1,9 +1,9 @@
 // The heating: its picture, the detail behind the card, the settings tab and the gas price list.
 // The elements are rendered into the panel's own tree, so the panel's styles apply.
 
-import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=7.4.2";
-import { DAYS, clock, dayParts, recordTime, sunTimes, today, valueNow } from "./axis.js?v=7.4.2";
-import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=7.4.2";
+import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=7.5.0";
+import { DAYS, clock, dayParts, recordTime, sunTimes, today, valueNow } from "./axis.js?v=7.5.0";
+import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=7.5.0";
 
 const number = (value, digits = 1) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
 const known = Number.isFinite;
@@ -1175,7 +1175,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <p class="hint">Klíč zůstane jen v tomhle Home Assistantu a posílá se pouze Googlu. Než ho použiješ, přečti si
             <a href="https://aistudio.google.com/docs/terms" target="_blank" rel="noopener noreferrer">podmínky Googlu</a>: mluví o profesním využití a v Evropě můžou u aplikací vyžadovat placenou verzi.</p>
           <p class="hint">Jednou denně pošle Gemini (s tvým klíčem), jinak AI vybrané v HA pro úkoly, souhrn posledních dnů: plyn, starty kotle,
-            teploty a spotřebu spotřebičů s jejich názvy. Může navrhnout jen nejkratší běh hořáku a překmit, a to až po tvém potvrzení.</p></details>
+            teploty, elektřinu a spotřebu a spínání spotřebičů s jejich názvy. Navrhnout může nejkratší běh hořáku a překmit, prioritu auta
+            a bojleru a u řízených spotřebičů prioritu, nejkratší chod a pauzu. Nic se nezmění bez tvého potvrzení a ochrany měniče nemění.</p></details>
         <details class="fold"><summary>Údržba</summary>
           <p class="hint">Název, termín a po kolika měsících se opakuje (0 = jednou).</p>
           <p class="heat-service"></p>

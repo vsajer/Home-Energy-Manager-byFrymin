@@ -23,6 +23,7 @@ from .const import (
     OUTLET_DEFAULTS, OUTLET_RANGES, VERSION, valid_control_limits,
 )
 from .heating import FIELDS as HEATING_FIELDS, clean as clean_heating, gas_billing, gas_monthly, next_due
+from .review import SETTINGS
 from .entity_roles import QUANTITIES, ROLE_QUANTITIES, quantity_spec, unit_factor
 from .outlets import discoverable, NON_OUTLET_METERS, valid_outlet_meter
 from .appliance_rules import DOMAINS, validate_automation
@@ -800,24 +801,62 @@ async def test_ai_key(hass, connection, msg):
 @websocket_api.async_response
 async def answer_review(hass, connection, msg):
     """Make the change the daily review proposes, or turn it down."""
-    def change(previous):
-        heating = connection_entry.runtime_data.heating
-        now = dt_util.now()
-        proposal = heating.review_report(now)["proposal"]
-        if proposal is None or proposal["id"] != msg["proposal"]:
-            raise ValueError("Návrh už neplatí. Otevři kartu znovu.")
-        if not msg["apply"]:
-            heating.review.refuse(now.date().isoformat(), proposal)
-            heating.save_soon()
-            return previous
-        heating.review.accept(now.date().isoformat(), proposal)
-        heating.save_soon()
-        return {**previous, "control": {**previous["control"], proposal["setting"]: proposal["to"]}}
-
-    if (connection_entry := _loaded_entry(hass, connection, msg)) is None:
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
         return
-    await _save_heating(hass, connection, msg, change)
-    connection_entry.runtime_data.heating.refresh()
+    heating = entry.runtime_data.heating
+    now = dt_util.now()
+    day = now.date().isoformat()
+    proposal = heating.review_report(now)["proposal"]
+    if proposal is None or proposal["id"] != msg["proposal"]:
+        connection.send_error(msg["id"], "invalid_format", "Návrh už neplatí. Otevři kartu znovu.")
+        return
+    if msg["apply"] and proposal["setting"] in SETTINGS:
+        def change(previous):
+            heating.review.accept(day, proposal)
+            heating.save_soon()
+            return {**previous, "control": {**previous["control"], proposal["setting"]: proposal["to"]}}
+
+        await _save_heating(hass, connection, msg, change)
+        heating.refresh()
+        return
+    if msg["apply"]:
+        if problem := await _apply_power(hass, entry, proposal["setting"], proposal["to"]):
+            connection.send_error(msg["id"], "blocked", problem)
+            return
+        heating.review.accept(day, proposal)
+    else:
+        heating.review.refuse(day, proposal)
+    heating.save_soon()
+    heating.refresh()
+    connection.send_result(msg["id"], await _heating(entry))
+
+
+async def _apply_power(hass, entry, key, value):
+    """Change a priority or a time of an appliance as the panel would; says why when it cannot be done now."""
+    controller = entry.runtime_data
+    async with controller.action_lock:
+        if entry.state is not ConfigEntryState.LOADED or entry.runtime_data is not controller:
+            return "Integrace se právě načítá. Zkus to znovu."
+        if key in ("ev_priority", "boiler_priority"):
+            if controller.departure:
+                return "Před změnou nejprve ukonči přípravu vozidla."
+            previous = _controls(entry)
+            if hass.config_entries.async_update_entry(entry, options={**entry.options, key: value}):
+                controller.apply_controls(_controls(entry))
+                controller.audit.record("settings", "controls_save",
+                                        details={"changed": changed(previous, {**previous, key: value})})
+            return None
+        field, _, entity = key.partition(":")
+        outlets = entry.options.get("outlets", [])
+        current = next((item for item in outlets if item["entity"] == entity), None)
+        if current is None or field not in ("priority", "min_on_s", "min_off_s"):
+            return "Spotřebič už v HEM není."
+        replacement = {**current, field: value}
+        updated = [replacement if item is current else item for item in outlets]
+        if hass.config_entries.async_update_entry(entry, options={**entry.options, "outlets": updated}):
+            controller.apply_outlets(updated)
+            controller.audit.record("settings", "outlet_edit", entity, details={"changed": changed(current, replacement)})
+        return None
 
 
 @websocket_api.require_admin

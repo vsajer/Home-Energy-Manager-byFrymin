@@ -330,27 +330,66 @@ class HeatingMonitor:
             self._next_save = now.timestamp() + SAVE_SECONDS
             self.store.async_delay_save(self._snapshot, 2)
 
+    def _own_control(self):
+        return self.settings.get("control", {}) if self.thermostat.published["enabled"] else {}
+
+    def _appliance_name(self, item, state=None):
+        state = state or self.hass.states.get(item["entity"])
+        return (item.get("automation") or {}).get("name") or (state and state.attributes.get("friendly_name")) or item["entity"]
+
+    def knobs(self):
+        """What a proposal may change outside the heating: priorities and the times of controlled appliances."""
+        config = self.controller.config
+        found = {}
+        for key, has, on, name in (("ev_priority", "has_wallbox", "control_ev", "prioritu nabíjení auta"),
+                                   ("boiler_priority", "has_boiler", "control_boiler", "prioritu bojleru")):
+            if config.get(has) and config.get(on):
+                found[key] = {"name": name, "unit": "", "now": config[key], "low": -3, "high": 3, "reach": 1,
+                              "whole": True}
+        boiler = getattr(self.entry, "data", {}).get("boiler")
+        for item in self.entry.options.get("outlets", []):
+            # An appliance that is only guarded for the inverter is left as it is.
+            if not item.get("enabled") or item.get("protection_only") or item["entity"] == boiler:
+                continue
+            entity, label = item["entity"], self._appliance_name(item)
+            found[f"priority:{entity}"] = {"name": f"prioritu ({label})", "unit": "", "now": item.get("priority", -1),
+                                           "low": -3, "high": 2, "reach": 1, "whole": True}
+            for field, words in (("min_on_s", "nejkratší chod"), ("min_off_s", "nejkratší pauzu")):
+                value = item.get(field, 0)
+                found[f"{field}:{entity}"] = {"name": f"{words} ({label})", "unit": "s", "now": value, "low": 0,
+                                              "high": 3600, "reach": max(300, value), "whole": True}
+        return found
+
     def review_report(self, now):
-        own = self.settings.get("control", {}) if self.thermostat.published["enabled"] else {}
-        return self.review.report(now.date().isoformat(), own)
+        return self.review.report(now.date().isoformat(), self._own_control(), self.knobs())
 
     def _review(self, now, values, found, today, control):
         """Collect the day and say how yesterday went; a proposal is told once, in the morning."""
         diagnostics = getattr(self.controller, "diagnostics", {})
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        since = (now - midnight).total_seconds()
+        # Right after midnight the published figures may still be those of yesterday.
+        fresh = since >= 600
         appliances = []
         for item in (diagnostics.get("outlets") or {}).get("outlets", []):
             state = self.hass.states.get(item["entity"])
-            name = (item.get("automation") or {}).get("name") or (state and state.attributes.get("friendly_name"))
-            appliances.append((item["entity"], name or item["entity"], (item.get("statistics") or {}).get("today_kwh")))
+            on = None if state is None or state.state in ("unavailable", "unknown") else state.state != "off"
+            kwh = (item.get("statistics") or {}).get("today_kwh") if fresh else None
+            appliances.append((item["entity"], self._appliance_name(item, state), kwh, on))
+        figures = diagnostics.get("ev") or {}
+        grid = figures.get("grid_today") or {}
+        energy = {"house_kwh": (figures.get("house_statistics") or {}).get("today_kwh"),
+                  "solar_kwh": (figures.get("pv_statistics") or {}).get("today_kwh"),
+                  "grid_kwh": grid.get("kwh", (figures.get("grid_statistics") or {}).get("today_kwh")),
+                  "grid_kc": grid.get("kc")} if fresh else None
         room, target = (control.get("room"), control.get("target")) if control["enabled"] else (None, None)
-        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         day = now.date().isoformat()
-        self.review.look(day, (now - midnight).total_seconds(), burner=values["burner"], water=found == "water",
+        self.review.look(day, since, burner=values["burner"], water=found == "water",
                          now=now.timestamp(), gas=today.get("gas"), outside=values["outdoor"],
-                         over=None if room is None or target is None else room - target, appliances=appliances)
+                         over=None if room is None or target is None else room - target, appliances=appliances,
+                         energy=energy)
         if self.settings["review_ai"] and now.hour >= 5 and self.memory.get("review_ai") != day:
-            own = self.settings.get("control", {}) if self.thermostat.published["enabled"] else {}
-            if question := self.review.question(day, own):
+            if question := self.review.question(day, self._own_control(), self.knobs()):
                 self.memory["review_ai"] = day
                 self._asking = True
                 self.entry.async_create_background_task(self.hass, self._ask(day, question), "HEM daily review")

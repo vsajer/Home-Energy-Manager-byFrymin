@@ -641,3 +641,16 @@ def test_the_day_is_collected_and_reviewed(house):
     house.start()
     report = house.published["review"]
     assert report["proposal"] is None and report["note"]
+
+
+def test_only_controlled_appliances_may_be_retimed(house):
+    house.options["outlets"] = [
+        {"entity": "switch.washer", "enabled": True, "priority": -1, "min_on_s": 120, "min_off_s": 60},
+        {"entity": "switch.guarded", "enabled": True, "protection_only": True},
+        {"entity": "switch.watched", "enabled": False}]
+    house.controller.config.update(has_wallbox=True, control_ev=False, boiler_priority=-2, control_boiler=True)
+    house.start()
+    knobs = house.monitor.knobs()
+    assert set(knobs) == {"boiler_priority", "priority:switch.washer", "min_on_s:switch.washer",
+                          "min_off_s:switch.washer"}
+    assert knobs["min_off_s:switch.washer"]["reach"] == 300
