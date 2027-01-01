@@ -2697,7 +2697,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
         button.zone-tile[data-open] { background:linear-gradient(160deg,#1597ff,#0758ad); border-color:#8fd2ff; border-bottom-color:var(--c,#46586c); box-shadow:0 0 14px #1597ffaa; }
         button.zone-tile[aria-expanded=true] { outline:2px solid #fff; }
         .zone-tile > span { display:flex; align-items:center; justify-content:space-between; gap:5px; min-width:0; white-space:nowrap; }
-        .zone-tile b { overflow:hidden; text-overflow:ellipsis; } .zone-tile small { margin-left:auto; display:flex; align-items:center; gap:2px; white-space:nowrap; font-size:11px; color:#c5d4e2; } .zone-tile small ha-icon { --mdc-icon-size:14px; } .zone-tile strong { font-size:26px; } .zone-tile em { font-style:normal; font-size:18px; font-weight:700; }
+        .zone-tile b { overflow:hidden; text-overflow:ellipsis; } .zone-tile small { margin-left:auto; display:flex; align-items:center; gap:2px; white-space:nowrap; font-size:11px; color:#c5d4e2; } .zone-tile small svg { width:11px; height:9px; fill:none; stroke:currentColor; stroke-width:1.3; stroke-linecap:round; } .zone-tile strong { font-size:26px; } .zone-tile em { font-style:normal; font-size:18px; font-weight:700; }
         .zone-tile em[data-level=mid] { color:#ffc45e; } .zone-tile em[data-level=bad] { color:#fff; background:#d9331a; border-radius:6px; padding:0 5px; }
         .zone-advice { justify-content:center !important; border-radius:7px; font-size:12.5px; font-weight:700; border:1px solid #ffffff33; color:#c5d4e2; }
         .zone-advice[data-kind=vent] { background:#1597ff; border-color:#1597ff; color:#fff; } .zone-advice[data-kind=airing] { background:#06294a; color:#fff; } .zone-advice[data-kind=close] { background:#0f7a45; border-color:#0f7a45; color:#fff; }
@@ -2823,10 +2823,11 @@ class SmartEnergyHeatingZones extends HeatingPart {
     if (!found) return mark;
     const minutes = Math.max(1, Math.floor((Date.now() / 1000 - found.at) / 60));
     const age = minutes < 60 ? minutes + " m" : minutes < 2880 ? Math.floor(minutes / 60) + " h" : Math.floor(minutes / 1440) + " d";
-    const icon = make("ha-icon");
-    icon.setAttribute("icon", "mdi:window-open-variant");
+    // Two strokes of air.
+    const icon = document.createElement("template");
+    icon.innerHTML = '<svg viewBox="0 0 12 10" aria-hidden="true"><path d="M1 3h6.5a1.6 1.6 0 1 0-1.5-2.2M1 7h8a1.6 1.6 0 1 1-1.5 2.2"/></svg>';
     mark.title = "Naposledy větráno " + new Date(found.at * 1000).toLocaleString("cs-CZ", { day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit" });
-    mark.append(icon, "před " + age);
+    mark.append(icon.content.firstChild, age);
     return mark;
   }
 
