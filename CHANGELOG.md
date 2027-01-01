@@ -1,5 +1,9 @@
 # Změny
 
+## 7.3.0
+
+- Regulace topení: u plynu jde nastavit nejkratší běh a pauzu hořáku a překmit nad cíl. Kotel pak jede jeden dlouhý běh a potom odpočívá, místo mnoha krátkých startů.
+
 ## 7.2.1
 
 - Oprava: po 7.2.0 se nenačetl seznam spotřebičů.
