@@ -635,3 +635,9 @@ def test_the_humidity_at_home_is_the_average_of_the_zones(house):
     zones = [{"name": name, "humidity": f"sensor.{name}"} for name in "abc"]
     regulated(house, zones=zones).run(60)
     assert control(house)["humidity"] == 66
+
+
+def test_the_day_is_collected_and_reviewed(house):
+    house.start()
+    report = house.published["review"]
+    assert report["proposal"] is None and report["note"]

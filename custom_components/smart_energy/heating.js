@@ -1031,6 +1031,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
         smart-energy-heating-settings:not([data-rooms]) .heat-rooms, [data-rooms] > .heat-intro, [data-rooms] > .heat-body > :not(.heat-more), [data-rooms] .heat-more > :not(.heat-rooms),
         smart-energy-heating-settings:not([data-rooms]) > .heat-rooms-off, .heat-rooms-off[hidden] { display:none; }
         smart-energy-heating-settings input[type=checkbox] { width:20px; height:20px; justify-self:end; }
+        .heat-ai-steps { padding-inline-start:20px; } .heat-ai-steps li { margin:4px 0; }
+        smart-energy-heating-settings .hint a { color:var(--primary-color); text-decoration:underline; }
         .heat-choice { display:grid; grid-template-columns:100px minmax(0,1fr); align-items:center; gap:10px; margin-top:8px; font-size:13px; }
         .heat-sky { overflow-wrap:anywhere; margin-top:14px; padding:10px 12px; border:1px solid var(--energy-line); border-radius:10px; } .heat-sky h3 { margin:0 0 4px; font-size:14px; }
         .heat-sky-table { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:6px 14px; margin:8px 0; }
@@ -1152,9 +1154,25 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <div class="form-grid"><div class="form-row"><span>Kam posílat</span><div class="heat-notify"></div></div></div>
           <p class="hint heat-notify-now"></p>
           <div class="form-grid">${tick("notify_fault", "Porucha kotle nebo čerpadla")}${tick("notify_offline", "Topení neposílá údaje")}
-            ${tick("notify_pressure", "Tlak vody mimo meze")}${tick("notify_task", "Termín údržby")}
+            ${tick("notify_pressure", "Tlak vody mimo meze")}${tick("notify_task", "Údržba a denní vyhodnocení")}
             ${field("Nejnižší tlak (bar, 0 = nehlídat)", amount("low_pressure", 0, 10, .1))}
             ${field("Nejvyšší tlak (bar, 0 = nehlídat)", amount("high_pressure", 0, 10, .1))}</div></details>
+        <details class="fold"><summary>Denní vyhodnocení</summary>
+          <p class="hint">Funguje i bez AI. S AI k němu přibude rada ušitá na tvůj dům. Klíč od Googlu získáš takhle:</p>
+          <ol class="hint heat-ai-steps">
+            <li>Otevři <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> a přihlas se účtem Google.</li>
+            <li>Klikni na „Create API key“ (Vytvořit klíč API) a klíč zkopíruj.</li>
+            <li>Vlož ho sem dolů a stiskni Uložit klíč. Rada od AI se tím sama zapne.</li>
+          </ol>
+          <div class="form-grid">${field("Klíč od Googlu (Gemini)", '<input type="password" class="heat-ai-key" autocomplete="off" maxlength="200">')}
+            ${tick("review_ai", "Přidat radu od AI")}</div>
+          <div class="buttons"><button type="button" class="action heat-ai-save">Uložit klíč</button>
+            <button type="button" class="action heat-ai-forget" hidden>Smazat klíč</button></div>
+          <p class="hint heat-ai-state"></p>
+          <p class="hint">Klíč zůstane jen v tomhle Home Assistantu a posílá se pouze Googlu. Než ho použiješ, přečti si
+            <a href="https://aistudio.google.com/docs/terms" target="_blank" rel="noopener noreferrer">podmínky Googlu</a>: mluví o profesním využití a v Evropě můžou u aplikací vyžadovat placenou verzi.</p>
+          <p class="hint">Jednou denně pošle Gemini (s tvým klíčem), jinak AI vybrané v HA pro úkoly, souhrn posledních dnů: plyn, starty kotle,
+            teploty a spotřebu spotřebičů s jejich názvy. Může navrhnout jen nejkratší běh hořáku a překmit, a to až po tvém potvrzení.</p></details>
         <details class="fold"><summary>Údržba</summary>
           <p class="hint">Název, termín a po kolika měsících se opakuje (0 = jednou).</p>
           <p class="heat-service"></p>
@@ -1164,6 +1182,11 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       </div>
       <p class="message heat-message" role="status"></p>`;
     this.own((input) => this.changed(input));
+    this.find(".heat-ai-save").addEventListener("click", () => {
+      const input = this.find(".heat-ai-key");
+      if (input.value.trim()) this.saveKey(input.value.trim(), "Klíč uložen.");
+    });
+    this.find(".heat-ai-forget").addEventListener("click", () => this.saveKey("", "Klíč smazán."));
     this.find(".heat-setup-save").addEventListener("click", () => {
       const wanted = this.setup(this.state.settings);
       const { suggestion } = this.state, electric = wanted.coil !== this.used(this.state.settings).coil;
@@ -1223,6 +1246,14 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       const [index, key] = task.split(":");
       return this.save((settings) => { settings.tasks[index][key] = key === "months" ? Number(input.value) : input.value; });
     }
+  }
+
+  async saveKey(key, done) {
+    try {
+      this.take(await this.call("smart_energy/heating/ai_key", { key }));
+      this.find(".heat-ai-key").value = "";
+      this.report(done);
+    } catch (err) { this.report(err.message || "Klíč se nepodařilo uložit.", true); }
   }
 
   async readMeter(value) {
@@ -1338,6 +1369,8 @@ class SmartEnergyHeatingSettings extends HeatingPart {
       this.find(".heat-choose").open = true;
     }
     this.all("[data-flag]").forEach((input) => { input.checked = settings[input.dataset.flag]; });
+    this.find(".heat-ai-state").textContent = this.state.ai_key ? "Klíč je uložený." : "Žádný klíč uložený není.";
+    this.find(".heat-ai-forget").hidden = !this.state.ai_key;
     for (const kind of ["number", "text"]) {
       this.all(`[data-${kind}]`).forEach((input) => { if (input !== typing) input.value = settings[input.dataset[kind]]; });
     }
@@ -2255,6 +2288,7 @@ class SmartEnergyHeatingDetail extends ChartPart {
       <div class="heat-warnings"></div>
       <div class="heat-box heat-regulation" hidden><h3>Regulace</h3><p class="heat-regulation-text"></p><div class="heat-scale" role="img"></div>
         <dl class="heat-terms"></dl><div class="heat-advice"></div></div>
+      <div class="heat-box heat-review" hidden><h3>Denní vyhodnocení</h3><div></div></div>
       <div class="heat-readings"></div>
       <details class="heat-box heat-boiler" hidden><summary>Ovládání kotle</summary><div class="heat-boiler-rows"></div>
         <p class="hint">Mění nastavení přímo v kotli. Co si nejsi jistý, neměň.</p></details>
@@ -2266,6 +2300,40 @@ class SmartEnergyHeatingDetail extends ChartPart {
       <p class="message heat-message" role="status"></p>`;
     this.addRanges();
     this.find(".heat-boiler-rows").addEventListener("change", ({ target:input }) => this.setBoiler(input));
+  }
+
+  // Yesterday against the days before it, and the one change it proposes.
+  reviewRows(review) {
+    const box = this.find(".heat-review"), key = JSON.stringify(review ?? null);
+    box.hidden = !review;
+    if (!review || key === this.reviewDrawn) return;
+    this.reviewDrawn = key;
+    const marks = { worse:"▼ ", better:"▲ " };
+    const rows = review.findings.map((item) => make("p", { className:item.kind === "worse" ? "heat-warning" : "",
+      textContent:(marks[item.kind] ?? "") + item.text }));
+    if (review.advice) rows.push(make("p", { textContent:"AI: " + review.advice }));
+    const { proposal } = review;
+    if (proposal) {
+      const answer = (label, apply) => {
+        const button = make("button", { type:"button", className:"action", textContent:label });
+        button.addEventListener("click", () => this.answerReview(proposal.id, apply));
+        return button;
+      };
+      rows.push(make("p", { textContent:proposal.why }), make("p", {}, make("b", { textContent:proposal.text })),
+        make("p", {}, answer("Použít", true), " ", answer("Nechat být", false)));
+    }
+    if (review.note) rows.push(make("p", { className:"hint", textContent:review.note }));
+    box.querySelector("div").replaceChildren(...rows);
+  }
+
+  async answerReview(id, apply) {
+    try {
+      this.take(await this.call("smart_energy/heating/review", { proposal:id, apply }));
+      this.report(apply ? "Nastaveno." : "Necháno beze změny.");
+    } catch (err) {
+      this.reviewDrawn = null;
+      this.report(err.message || "Návrh se nepodařilo zpracovat.", true);
+    }
   }
 
   // The settings of the boiler with their own limits, as its entities tell them.
@@ -2310,6 +2378,7 @@ class SmartEnergyHeatingDetail extends ChartPart {
   live() {
     const data = { ...this.data, ...(this.data?.control?.enabled && known(this.data.control.room) ? { room:this.data.control.room } : {}) };
     this.regulation(data.control);
+    this.reviewRows(data.review);
     this.boilerRows();
     this.find(".heat-warnings").replaceChildren(...(data.warnings ?? []).map((text) => make("p", { className:"heat-warning", textContent:"⚠ " + text })));
     const fields = Object.keys(LABELS).filter((key) => data[key] !== undefined && typeof data[key] !== "object" && !(key === "target" && data[key] === 0)

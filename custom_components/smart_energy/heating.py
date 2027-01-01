@@ -14,7 +14,8 @@ SOURCES = ("gas", "pump", "electric", "solid", "district", "none")  # none: a ho
 WATERS = ("none", "flow", "tank", "electric")  # electric: a tank of its own, which the main source does not heat
 EMITTERS = ("radiator", "floor", "both")
 SWITCHES = {"enabled": False, "coil": False,
-            "notify_fault": True, "notify_offline": True, "notify_pressure": True, "notify_task": True}
+            "notify_fault": True, "notify_offline": True, "notify_pressure": True, "notify_task": True,
+            "review_ai": False}
 # At home, outside the times of the program and away.
 PRESETS = ("home", "sleep")
 # °C added to the wanted temperature at home while the weather is like this: more means more heat.

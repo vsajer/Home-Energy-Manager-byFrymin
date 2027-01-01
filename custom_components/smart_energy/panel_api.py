@@ -70,6 +70,8 @@ def async_register_commands(hass):
     websocket_api.async_register_command(hass, write_prices)
     websocket_api.async_register_command(hass, read_heating)
     websocket_api.async_register_command(hass, write_heating)
+    websocket_api.async_register_command(hass, answer_review)
+    websocket_api.async_register_command(hass, write_ai_key)
     websocket_api.async_register_command(hass, finish_heating_task)
     websocket_api.async_register_command(hass, set_gas_meter)
     websocket_api.async_register_command(hass, heat_water)
@@ -681,6 +683,7 @@ async def _heating(entry):
     own = {key: registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}") for key in ("gas_price", "gas_meter")}
     return {
         "settings": heating.settings,
+        "ai_key": bool(heating.ai_key),
         # Offered until the heating is saved for the first time.
         "suggestion": None if "heating" in entry.options else await heating.suggestion(),
         "fields": {key: {"domains": domains, "kind": kind} for key, (domains, kind, _names) in HEATING_FIELDS.items()},
@@ -745,6 +748,60 @@ async def write_heating(hass, connection, msg):
         return msg["settings"]
 
     await _save_heating(hass, connection, msg, change)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/heating/ai_key", vol.Required("entry_id"): str,
+    vol.Required("key"): vol.All(str, vol.Length(max=200)),
+})
+@websocket_api.async_response
+async def write_ai_key(hass, connection, msg):
+    """Store or, with an empty text, forget the key to Gemini. A new key turns the advice on."""
+    if (entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    key = msg["key"].strip()
+    if key and not (key.isascii() and key.isprintable() and " " not in key):
+        connection.send_error(msg["id"], "invalid_format", "Tohle nevypadá jako klíč.")
+        return
+    entry.runtime_data.heating.set_ai_key(key)
+    entry.runtime_data.audit.record("settings", "heating_ai_key")
+    if key:
+        def change(previous):
+            return {**previous, "review_ai": True}
+
+        await _save_heating(hass, connection, msg, change)
+        entry.runtime_data.heating.refresh()
+    else:
+        connection.send_result(msg["id"], await _heating(entry))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    "type": "smart_energy/heating/review", vol.Required("entry_id"): str,
+    vol.Required("proposal"): str, vol.Required("apply"): bool,
+})
+@websocket_api.async_response
+async def answer_review(hass, connection, msg):
+    """Make the change the daily review proposes, or turn it down."""
+    def change(previous):
+        heating = connection_entry.runtime_data.heating
+        now = dt_util.now()
+        proposal = heating.review_report(now)["proposal"]
+        if proposal is None or proposal["id"] != msg["proposal"]:
+            raise ValueError("Návrh už neplatí. Otevři kartu znovu.")
+        if not msg["apply"]:
+            heating.review.refuse(now.date().isoformat(), proposal)
+            heating.save_soon()
+            return previous
+        heating.review.accept(now.date().isoformat(), proposal)
+        heating.save_soon()
+        return {**previous, "control": {**previous["control"], proposal["setting"]: proposal["to"]}}
+
+    if (connection_entry := _loaded_entry(hass, connection, msg)) is None:
+        return
+    await _save_heating(hass, connection, msg, change)
+    connection_entry.runtime_data.heating.refresh()
 
 
 @websocket_api.require_admin
