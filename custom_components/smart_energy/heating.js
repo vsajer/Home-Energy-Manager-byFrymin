@@ -2076,6 +2076,9 @@ const chartBox = `<div class="heat-box"><h3 class="heat-chart-title"></h3><div c
           <div class="heat-times" aria-hidden="true"></div></div>
         <p class="hint heat-chart-note"></p></div>`;
 
+// Grams of water in a cubic metre of air (Magnus formula, the same as in drying.py).
+const waterInAir = (temperature, humidity) => 216.7 * 6.112 * Math.exp(17.62 * temperature / (243.12 + temperature)) * humidity / 100 / (273.15 + temperature);
+
 // What a kWh costs from each source of the heat.
 function priceText({ settings, prices }, main = true) {
   return [main && known(prices.heat_vt) && settings.source === "gas" ? "plynový kotel " + money(prices.heat_vt) : "",
@@ -2137,9 +2140,38 @@ class ChartPart extends HeatingPart {
     return (found[entity] ?? []).map((row) => ({ ...row, at:Math.max(start, (attributes ? row.lu : row.lc ?? row.lu) * 1000) }));
   }
 
+  // One measurement over time; a thermostat or the weather tells it among its attributes.
+  async measured(entity, name, start, end) {
+    const [domain] = entity.split("."), own = this.hass.states[entity]?.attributes ?? {};
+    const key = domain === "weather" ? name : domain === "climate" ? "current_" + name : "";
+    const fahrenheit = name === "temperature" && (domain === "weather" ? own.temperature_unit : own.unit_of_measurement) === "°F";
+    const rows = await this.past(entity, start, end, Boolean(key));
+    return rows.map((row) => {
+      const value = key ? Number(row.a?.[key] ?? NaN) : row.s === "" ? NaN : Number(row.s);
+      return { at:row.at, name, value:fahrenheit ? (value - 32) / 1.8 : value };
+    });
+  }
+
+  // Water in the air over time, counted from a thermometer and a hygrometer; nothing without both.
+  async water(sensors, start, end) {
+    if (!sensors) return [];
+    const lists = await Promise.all([this.measured(sensors[0], "temperature", start, end), this.measured(sensors[1], "humidity", start, end)]);
+    const last = {}, rows = [];
+    for (const row of lists.flat().sort((a, b) => a.at - b.at)) {
+      last[row.name] = row.value;
+      if (!known(last.temperature) || !known(last.humidity)) continue;
+      const value = Math.round(waterInAir(last.temperature, last.humidity) * 10) / 10;
+      // Of readings from one moment the last one counts.
+      if (rows.at(-1)?.at === row.at) rows.pop();
+      if (rows.at(-1)?.value !== value) rows.push({ at:row.at, value });
+    }
+    return rows;
+  }
+
   // read takes the value out of a row with attributes; without it the state is the value.
   // second: a share in percent drawn over the same time, with its own marks on the right.
-  async plot({ title, entity, read, text, boolean = false, second }) {
+  // water: [[thermometer, hygrometer] inside, the same outside or null]: two lines of water in the air on one scale.
+  async plot({ title, entity, read, text, boolean = false, second, water }) {
     const line = this.find("polyline"), note = this.find(".heat-chart-note");
     const asked = this.asked = {};
     this.find(".heat-chart-title").textContent = title;
@@ -2161,14 +2193,15 @@ class ChartPart extends HeatingPart {
     const end = Date.now(), start = end - this.hours * 3600000;
     const plain = (row) => row.s === "on" ? 1 : row.s === "off" ? 0 : row.s === "" ? NaN : Number(row.s);
     try {
-      const [found, other] = await Promise.all([this.past(entity, start, end, Boolean(read)), second ? this.past(second, start, end) : []]);
+      const [found, other] = await Promise.all(water ? water.map((sensors) => this.water(sensors, start, end))
+        : [this.past(entity, start, end, Boolean(read)), second ? this.past(second, start, end) : []]);
       if (this.asked !== asked) return;
-      const rows = found.map((row) => ({ at:row.at, value:(read ?? plain)(row) })).filter((row) => known(row.value));
+      const rows = water ? found : found.map((row) => ({ at:row.at, value:(read ?? plain)(row) })).filter((row) => known(row.value));
       if (!rows.length) {
         note.textContent = "Historie za tuto dobu chybí.";
         return;
       }
-      const values = rows.map((row) => row.value);
+      const values = (water ? rows.concat(other) : rows).map((row) => row.value);
       const low = values.reduce((a, b) => Math.min(a, b)), high = values.reduce((a, b) => Math.max(a, b));
       const x = (at) => ((at - start) / (end - start) * 600).toFixed(1);
       const ticks = boolean ? [0, 1] : chartTicks(low, high), bottom = ticks[0], top = ticks.at(-1);
@@ -2192,6 +2225,13 @@ class ChartPart extends HeatingPart {
         .concat(`600,${height(list.at(-1).value)}`).join(" ");
       line.setAttribute("points", steps(rows, y));
       note.textContent = boolean ? "" : `Nejméně ${text(low)}, nejvíc ${text(high)}.`;
+      if (water) {
+        if (!other.length) return;
+        over.setAttribute("points", steps(other, y));
+        const span = (list) => `${number(list.reduce((least, row) => Math.min(least, row.value), Infinity))} až ${number(list.reduce((most, row) => Math.max(most, row.value), -Infinity))}`;
+        note.textContent = `Gramy vody v m³: oranžově doma ${span(rows)}, modře venku ${span(other)}.`;
+        return;
+      }
       const shares = other.map((row) => ({ at:row.at, value:plain(row) })).filter((row) => known(row.value));
       if (!shares.length) return;
       const percent = (value) => (140 - Math.max(0, Math.min(100, value)) * 1.3).toFixed(1);
@@ -2470,7 +2510,9 @@ class SmartEnergyHistory extends ChartPart {
   }
 
   chart() {
-    const { entity, title, read } = this.graph, state = this.hass.states[entity], source = read ? { entity, read } : historyOf(entity);
+    const { entity, title, read, water } = this.graph;
+    if (water) return this.plot({ title, entity, water, text:(value) => number(value) + " g" });
+    const state = this.hass.states[entity], source = read ? { entity, read } : historyOf(entity);
     const boolean = state?.state === "on" || state?.state === "off";
     const unit = source.read ? "°C" : state?.attributes.unit_of_measurement ?? "";
     return this.plot({ title, ...source, boolean, text:(value) => number(value) + (unit ? " " + unit : "") });
@@ -2819,6 +2861,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
     const chart = this.chartHost.firstElementChild;
     const measured = ["temperature", "humidity"].includes(this.shown);
     const graph = measured ? { entity:found?.[this.shown], title:`${zone?.name} · ${this.shown === "temperature" ? "teplota" : "vlhkost"}` }
+      : this.shown === "water" ? this.waterGraph(zone, found)
       : devices.find(({ key }) => key === this.shown)?.graph;
     const key = JSON.stringify([zone?.id, this.shown, graph?.entity]);
     chart.hidden = !graph?.entity;
@@ -2828,6 +2871,15 @@ class SmartEnergyHeatingZones extends HeatingPart {
     chart.hass = this.hass;
     chart.graph = graph;
     chart.chart();
+  }
+
+  // The water in the air of the zone and outside, from the same sensors as the figure that was clicked.
+  waterGraph(zone, found) {
+    if (!found?.temperature || !found.humidity) return undefined;
+    const { outside, weather, outside_humidity:moist } = this.state.settings.control;
+    const damp = moist && (!weather || known(Number(this.hass.states[moist]?.state))) ? moist : weather;
+    const air = [outside || weather, damp];
+    return { entity:found.humidity, title:`${zone?.name} · voda ve vzduchu`, water:[[found.temperature, found.humidity], air.every(Boolean) ? air : null] };
   }
 
   choose(key) {
@@ -2902,7 +2954,9 @@ class SmartEnergyHeatingZones extends HeatingPart {
     // A value with a sensor behind it opens its graph.
     const value = (text, label, kind) => {
       const inside = [make("strong", { textContent:text }), make("small", { textContent:label })];
-      if (!kind || !settings?.[kind]) return make("div", {}, ...inside);
+      // The water in the air has no sensor of its own, it is counted from the two of the zone.
+      const sensed = kind === "water" ? settings?.temperature && settings.humidity : settings?.[kind];
+      if (!sensed) return make("div", {}, ...inside);
       const button = make("button", { type:"button", title:`${label}: ukázat graf` }, ...inside);
       button.setAttribute("aria-pressed", String(this.shown === kind));
       button.addEventListener("click", () => this.choose(kind));
@@ -2911,7 +2965,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
     const parts = [make("b", { textContent:name }), make("div", { className:"zone-values" },
       value(known(temperature) ? number(temperature) + " °C" : "—", "teplota", "temperature"),
       value(known(humidity) ? number(humidity, 0) + " %" : "—", "vlhkost", "humidity"),
-      value(known(absolute) ? number(absolute) : "—", known(outside) ? `g vody v m³ · venku ${number(outside)}` : "g vody v m³"))];
+      value(known(absolute) ? number(absolute) : "—", known(outside) ? `g vody v m³ · venku ${number(outside)}` : "g vody v m³", "water"))];
     if (air) {
       const why = !known(outside) || !known(absolute) ? "" : air.kind === "no" ? "Venku není vzduch dost suchý." : `Venku je v m³ o ${number(absolute - outside)} g vody méně.`;
       const banner = make("div", { className:"zone-banner" }, make("b", { textContent:air.kind === "vent" ? air.text + ", okno dokořán" : this.adviceText(air) }), make("small", { textContent:why }));
