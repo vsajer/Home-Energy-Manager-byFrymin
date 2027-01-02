@@ -1,5 +1,9 @@
 # Změny
 
+## 7.6.2
+
+- Věty od AI o domě: když dům jede ze sítě, dostane AI skutečný odběr domu, ne nulu z měniče.
+
 ## 7.6.1
 
 - Věty od AI o domě: odpověď v jednom odstavci se rozdělí na jednotlivé věty a neuseknou se.
