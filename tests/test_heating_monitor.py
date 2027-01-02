@@ -305,6 +305,40 @@ def test_hem_tells_the_state_of_all_windows(house):
     assert control(house)["state"] == "idle"
 
 
+def test_a_window_shows_at_once_while_the_heating_waits(house):
+    house.set("binary_sensor.a", "off")
+    regulated(house, zones=[{"window": "binary_sensor.a"}]).run()
+    watched = house.module.async_track_state_change_event.call_args_list
+    changed = next(call.args[2] for call in watched if list(call.args[1]) == ["binary_sensor.a"])
+    house.set("binary_sensor.a", "on")
+    changed(None)
+    room = house.published["rooms"][0]
+    assert (room["window"], room["window_now"]) == ("closed", "open")
+
+
+def test_the_house_says_its_sentences_every_few_hours(house):
+    asked = []
+
+    async def model(question, schema, task, structure):
+        asked.append(question)
+        return {"text": "Doma je klid.\nBaterie je plná."}
+    house.monitor._model = model
+    house.monitor.settings["review_ai"] = True
+    house.controller.diagnostics = {"ev": {"battery_soc": 80, "house_statistics": {"today_kwh": 3.0}}}
+    house.now = house.now.replace(hour=11, minute=0)
+    house.run(60)
+    assert len(asked) == 1 and '"baterie_procent": 80' in asked[0]
+    assert house.monitor.memory["sentences"]["lines"] == ["Doma je klid.", "Baterie je plná."]
+    assert house.published["sentences"]["lines"][0] == "Doma je klid."
+    house.now = house.now.replace(hour=13)
+    house.run()
+    assert len(asked) == 2
+    # Nothing at night.
+    house.now = house.now.replace(hour=23)
+    house.run()
+    assert len(asked) == 2
+
+
 def test_notices_have_their_own_outputs(house):
     house.settings["notify"] = "notify.tablet,media_player.kitchen"
     house.start()

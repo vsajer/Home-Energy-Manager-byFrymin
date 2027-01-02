@@ -7,6 +7,7 @@ after the person says so.
 """
 
 import json
+import re
 from datetime import date, timedelta
 from statistics import median
 
@@ -34,6 +35,21 @@ def number(value, digits=1):
 def _windier(now, usual):
     """Whether it blew clearly more than usual, both in km/h."""
     return now is not None and usual is not None and now >= usual * 1.4 and now >= usual + 5
+
+
+def sentences_question(state, history):
+    """What the model is asked to say about the house for the card on the dashboard."""
+    return ("Jsi hlas chytrého domu. Napiš česky nejvýš 5 krátkých vět, každou na vlastní řádek, bez odrážek a bez pozdravu: "
+            "jak na tom dům teď je (elektřina, topení, teploty, vlhkost, okna, spotřebiče), co se proti obvyklému zlepšilo "
+            "nebo zhoršilo, co bylo doporučeno a jak to dopadlo a co se vyplatí teď udělat. Každá věta nejvýš 110 znaků. "
+            "Nevymýšlej si údaje, které v datech nejsou.\n"
+            f"Teď: {json.dumps(state, ensure_ascii=False)}\nHistorie: {json.dumps(history, ensure_ascii=False)}")
+
+
+def sentences(text):
+    """The lines of the model's answer without bullets, at most five."""
+    lines = (re.sub(r"^\s*(?:[-•*]|\d+[.)])\s+", "", line).strip() for line in str(text or "").split("\n"))
+    return [line[:200] for line in lines if line][:5]
 
 
 def _appliance(values):
@@ -65,8 +81,8 @@ class Review:
     # -- what is collected --
 
     def look(self, day, since_midnight, *, burner=None, water=False, now=0, gas=None, outside=None, over=None,
-             appliances=(), energy=None, wind=None):
-        """One look at the house. appliances: (key, name, kWh of today or None, on or None)."""
+             appliances=(), energy=None, wind=None, airings=()):
+        """One look at the house. appliances: (key, name, kWh of today or None, on or None), airings: (room, airing)."""
         row = self.days.get(day)
         if row is None:
             row = self.days[day] = {"whole": since_midnight <= LATE_S, "gas": None, "starts": 0, "short": 0,
@@ -94,6 +110,10 @@ class Review:
             row["over_sum"] += max(0, over)
             row["over_n"] += 1
             row["over_max"] = round(max(row["over_max"], over), 2)
+        for name, item in airings:
+            # The humidity after an airing comes late, so the same airing is written again.
+            row.setdefault("airings", {})[f"{name}:{item['at']}"] = [
+                name, item["seconds"], item.get("planned"), item.get("before"), item.get("after")]
         for key, value in (energy or {}).items():
             if key in ENERGY and value is not None:
                 row[key] = round(max(value, row.get(key) or 0), 3)
@@ -149,6 +169,8 @@ class Review:
             house = "" if now["house_kwh"] is None else f"dům {number(now['house_kwh'])} kWh, "
             cost = "" if now["grid_kc"] is None else f" za {number(now['grid_kc'], 0)} Kč"
             found.append(("info", f"Elektřina: {house}ze sítě {number(now['grid_kwh'])} kWh{cost}."))
+        if aired := list(row.get("airings", {}).values()):
+            found.append(("info", f"Větralo se {len(aired)}×, celkem {round(sum(item[1] for item in aired) / 60)} min."))
         earlier = self.whole(yesterday)[-COMPARED:]
         if len(earlier) < NEEDED:
             found.append(("info", f"Na srovnání potřebuju aspoň {NEEDED} celé dny, zatím mám {len(earlier)}."))
@@ -254,7 +276,10 @@ class Review:
             facts = {key: None if value is None else round(value, 3) for key, value in self.facts(row).items()}
             used = {name: {"kWh": kwh, "zapnuti": times}
                     for name, kwh, times in map(_appliance, row["appliances"].values())}
-            data.append({"den": day, **facts, "spotrebice": used})
+            aired = [{"mistnost": name, "minuty": round(seconds / 60, 1), "doporuceno": planned, "vlhkost_pred": before,
+                      "vlhkost_po": after} for name, seconds, planned, before, after in row.get("airings", {}).values()
+                     ] if day >= days[-3:][0][0] else []
+            data.append({"den": day, **facts, "spotrebice": used, **({"vetrani": aired} if aired else {})})
         allowed = {key: {"nazev": knob["name"], "jednotka": knob["unit"], "ted": knob["now"], "od": knob["low"],
                          "do": knob["high"]} for key, knob in _knobs(control, extra).items()}
         return ("Jsi poradce pro úsporu energie v jednom domě. Porovnej poslední den s tím, co je v tomto domě obvyklé, "
@@ -262,7 +287,8 @@ class Review:
                 "jeden den proto nepřeceňuj. Do advice napiš česky nejvýš tři krátké věty: co se zhoršilo nebo "
                 "zlepšilo a co zkusit, i mimo povolená nastavení. Nevymýšlej si údaje, které v datech nejsou. "
                 "Navrhuješ-li změnu povoleného nastavení, vyplň setting (jeho klíč), value a why, jinak nech setting "
-                "prázdný. Navrhni nejvýš jednu změnu. U priority platí: vyšší číslo dřív dostane solární přebytek a "
+                "prázdný. Navrhni nejvýš jednu změnu. U větrání (vetrani: délka a doporučená délka v minutách, vlhkost před a po) "
+                "posuď, jestli délka stačí nebo je zbytečně dlouhá. U priority platí: vyšší číslo dřív dostane solární přebytek a "
                 "od 0 výš se běžící spotřebič nevypne jen kvůli chybějícímu přebytku.\n"
                 f"Povolená nastavení: {json.dumps(allowed, ensure_ascii=False)}\n"
                 "Dny (gas v m³, outside °C, starts = starty hořáku, short = podíl běhů pod 5 minut, per_degree = plyn na "

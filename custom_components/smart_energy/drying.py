@@ -1,11 +1,13 @@
 """Humidity of a TH zone: when its dehumidifier should run, and when its window is worth opening. No Home Assistant here."""
 
-from math import exp
+from math import ceil, exp, log, sqrt
 
 HYSTERESIS = 3  # % of relative humidity the room must climb above the target before drying starts again
 ADVICE_SURPLUS = 2  # g/m³ of water the outdoor air must hold less, or airing is not worth the heat
 AIRED_SECONDS = 4 * 3600  # how long after a proper airing there is no new advice
-SHORT_SECONDS = 180
+SHORT_SECONDS = 60  # a window open at least this long was an airing, however long had been advised
+COMFORT_HUMIDITY = 50  # % of relative humidity an airing aims for
+AIRING_MINUTES = 3, 15
 
 
 def absolute(temperature, humidity):
@@ -40,11 +42,23 @@ def decide(zone, *, humidity, target, source, window_open, outdoor, on, gain=Non
     return False, f"Vlhkost je v pořádku, cíl {target:g} %."
 
 
-def advice(*, inside, outside, humidity, window_open, opened_for, since_aired, outdoor_temperature):
+def airing_minutes(inside, outside, temperature, outdoor_temperature, wind=None):
+    """The shortest airing with the window wide open that brings the room to a comfortable humidity.
+
+    The air changes the faster the colder it is outside and the more it blows; wind in km/h."""
+    if temperature is None or outdoor_temperature is None or inside is None or outside is None or inside <= outside:
+        return 10 if outdoor_temperature is None or outdoor_temperature >= 10 else 6 if outdoor_temperature >= 0 else 3
+    share = min(max((inside - absolute(temperature, COMFORT_HUMIDITY)) / (inside - outside), .3), .9)
+    changes = 5 * sqrt(max(temperature - outdoor_temperature, 1)) + min(wind or 0, 30) / 2  # of the air in an hour
+    return min(max(ceil(-log(1 - share) / changes * 60), AIRING_MINUTES[0]), AIRING_MINUTES[1])
+
+
+def advice(*, inside, outside, humidity, window_open, opened_for, since_aired, outdoor_temperature, temperature=None, wind=None, planned=None):
     """What to do with the window: {kind, text, minutes} or None. inside and outside are grams of water per m³."""
     if inside is None or outside is None:
         return None
-    minutes = 10 if outdoor_temperature is None or outdoor_temperature >= 10 else 6 if outdoor_temperature >= 0 else 3
+    # An open window keeps the length counted when it was opened: the sensors change while it airs.
+    minutes = planned or airing_minutes(inside, outside, temperature, outdoor_temperature, wind)
     gain = inside - outside
     if window_open:
         left = minutes - int(opened_for // 60)

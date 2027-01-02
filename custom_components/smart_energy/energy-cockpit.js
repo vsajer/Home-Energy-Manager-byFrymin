@@ -2448,13 +2448,14 @@ const editorFields = {
   advice: { label: "Rada k větrání a stav okna", selector: { boolean: {} }, initial: true },
   dryer_icon: { label: "Ikona odvlhčovače", selector: { boolean: {} }, initial: true },
   airing_time: { label: "Čas posledního větrání", selector: { boolean: {} }, initial: true },
+  ai_lines: { label: "Věty od AI o domě nad zónami", selector: { boolean: {} }, initial: true },
 };
 const cardFields = {
   "smart-energy-solar-card": ["title"],
   "smart-energy-vehicle-card": ["title", "controls", "stats", "tiles"],
   "smart-energy-boiler-card": ["title", "controls", "tiles"],
   "smart-energy-heating-card": ["title", "controls", "tiles"],
-  "smart-energy-zones-card": ["title", "zones", "zone_sort", "columns", "advice", "dryer_icon", "airing_time"],
+  "smart-energy-zones-card": ["title", "zones", "zone_sort", "columns", "advice", "dryer_icon", "airing_time", "ai_lines"],
   "smart-energy-appliances-card": ["title", "header", "entities", "hide", "active_only", "sort", "columns", "tile_width"],
   "smart-energy-card": ["title", "controls"],
 };
@@ -2537,7 +2538,7 @@ class SmartEnergyZonesCard extends SmartEnergyCard {
   constructor() {
     super();
     const look = document.createElement("template"), frame = document.createElement("section");
-    look.innerHTML = deviceStyles + `<style>${zonesFrame} .overview-zones { position:relative; z-index:0; padding:6px; } .overview-zones .zone-cards { padding:6px; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }</style>` + zonesSky;
+    look.innerHTML = deviceStyles + `<style>${zonesFrame} .overview-zones { position:relative; z-index:0; padding:6px; } .overview-zones .zone-ai { margin:6px 6px 0; } .overview-zones .zone-cards { padding:6px; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }</style>` + zonesSky;
     frame.className = "overview-zones";
     frame.append(...this.view.shadowRoot.childNodes);
     this.view.shadowRoot.append(look.content, frame);

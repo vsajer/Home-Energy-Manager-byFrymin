@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
@@ -18,7 +18,7 @@ from .costs import period_for
 from .heating import (FIELDS, METERS, MODE_FIELDS, HeatingCounters, clean, error_code, find_entities, gas_factor, gas_price, heat_price,
                       imported, main_source_wins, mode, reading, service_plan, water_cold)
 from .notify_out import send_notice
-from .review import Review
+from .review import Review, sentences, sentences_question
 from .tank_rules import TankRules
 from .tariff import day as tariff_day, intervals as tariff_intervals
 from .thermostat import HeatingThermostat
@@ -30,6 +30,8 @@ STEADY_SECONDS = 600
 KEPT_MESSAGES = 200
 # The meters catch up after a crash by themselves, so the disk is spared.
 SAVE_SECONDS = 600
+# The hours at which the sentences about the house are asked anew, and the hour the house goes quiet.
+SPOKEN_HOURS, QUIET_HOUR = (7, 10, 13, 16, 19), 22
 PULSE_SAVE_SECONDS = 60  # a lost pulse is lost for good
 OLD_DOMAIN = "ems_esp_boiler_monitor"
 EVENT = f"{DOMAIN}_heating_message"
@@ -51,6 +53,7 @@ class HeatingMonitor:
     """
 
     def __init__(self, hass, entry, controller):
+        self._windows, self._unsubscribe_windows = (), None
         self.hass = hass
         self.entry = entry
         self.controller = controller
@@ -77,7 +80,7 @@ class HeatingMonitor:
         self._unsubscribe_actions = None
         self.tank = TankRules(hass, entry, controller, self)
         self.review = Review()
-        self._asking = False
+        self._asking = self._saying = False
 
     def _stored(self):
         try:
@@ -141,10 +144,11 @@ class HeatingMonitor:
 
     @callback
     def stop(self):
-        for unsubscribe in (self._unsubscribe_states, self._unsubscribe_tick):
+        for unsubscribe in (self._unsubscribe_states, self._unsubscribe_tick, self._unsubscribe_windows):
             if unsubscribe:
                 unsubscribe()
-        self._unsubscribe_states = self._unsubscribe_tick = None
+        self._unsubscribe_states = self._unsubscribe_tick = self._unsubscribe_windows = None
+        self._windows = ()
         if self._unsubscribe_actions:
             self._unsubscribe_actions()
             self._unsubscribe_actions = None
@@ -186,7 +190,18 @@ class HeatingMonitor:
             if found:
                 self._unsubscribe_states = async_track_state_change_event(
                     self.hass, sorted(set(found.values())), self._changed)
+        self._watch_windows()
         self._changed(regulate=True)
+
+    def _watch_windows(self):
+        """A window opened or shut shows at once, not with the next look."""
+        windows = tuple(sorted({zone["window"] for zone in self.settings["control"]["zones"] if zone["window"]}))
+        if windows == self._windows:
+            return
+        self._windows = windows
+        if self._unsubscribe_windows:
+            self._unsubscribe_windows()
+        self._unsubscribe_windows = async_track_state_change_event(self.hass, windows, self._changed) if windows else None
 
     @callback
     def _changed(self, _event=None, regulate=False):
@@ -284,7 +299,8 @@ class HeatingMonitor:
             # The daily review is of the whole house: it goes on without the heating.
             review = self._review(now, {"burner": None, "outdoor": None}, None, {}, {"enabled": False})
             self.store.async_delay_save(self._snapshot, 2)
-            self.controller._publish("heating", {"state": "off", "enabled": False, "review": review, "rooms": self._rooms(), "power_day": self._power_day(), "windows": self.thermostat.windows()})
+            self.controller._publish("heating", {"state": "off", "enabled": False, "review": review, "rooms": self._rooms(), "power_day": self._power_day(), "windows": self.thermostat.windows(),
+                                                 "sentences": self.memory.get("sentences")})
             return
         values = self.values = {field: self._read(field) for field in FIELDS}
         found = mode(values)
@@ -327,6 +343,7 @@ class HeatingMonitor:
             "rooms": self._rooms(),
             "power_day": self._power_day(),
             "windows": self.thermostat.windows(),
+            "sentences": self.memory.get("sentences"),
             "tank": self.tank.published,
         })
         if now.timestamp() >= self._next_save:
@@ -396,7 +413,11 @@ class HeatingMonitor:
                   "grid_kc": grid.get("kc")} if fresh else None
         room, target = (control.get("room"), control.get("target")) if control["enabled"] else (None, None)
         day = now.date().isoformat()
-        self.review.look(day, since, burner=values["burner"], water=found == "water",
+        zones = self.settings.get("control", {}).get("zones", [])
+        names = {zone["id"]: zone["name"] or f"zóna {index + 1}" for index, zone in enumerate(zones)}
+        aired = [(names[zone], item) for zone, items in self.thermostat.airings.items() if zone in names
+                 for item in items if datetime.fromtimestamp(item["at"], now.tzinfo).date().isoformat() == day]
+        self.review.look(day, since, airings=aired, burner=values["burner"], water=found == "water",
                          now=now.timestamp(), gas=today.get("gas"), outside=values["outdoor"],
                          over=None if room is None or target is None else room - target, appliances=appliances,
                          energy=energy, wind=self._wind())
@@ -413,13 +434,55 @@ class HeatingMonitor:
             self.record("review", " ".join(part for part in (
                 "Denní vyhodnocení:", worse, proposal["why"], "Návrh:", proposal["text"],
                 "Potvrdíš ho v HEM v Nastavení → Vyhodnocení.") if part), notify="notify_task")
+        self._talk(now, report, energy, values, control)
         return report
+
+    def _talk(self, now, report, energy, values, control):
+        """A few sentences about the house for the card, asked anew every few hours of the day."""
+        slot = max((hour for hour in SPOKEN_HOURS if hour <= now.hour), default=None)
+        key = f"{now.date().isoformat()}:{slot}"
+        # Nothing is asked until the house has something to tell.
+        if not self.settings["review_ai"] or slot is None or now.hour >= QUIET_HOUR or self.memory.get("said") == key \
+                or self._saying or not energy:
+            return
+        diagnostics = getattr(self.controller, "diagnostics", {})
+        figures = diagnostics.get("ev") or {}
+        running = [self._appliance_name(item, self.hass.states.get(item["entity"]))
+                   for item in (diagnostics.get("outlets") or {}).get("outlets", []) if item.get("on")]
+        rooms = [{"mistnost": room["name"], "teplota": room["temperature"], "vlhkost": room["humidity"],
+                  "okno": {"open": "otevřené", "closed": "zavřené"}.get(room.get("window_now")),
+                  "rada": (room.get("air") or {}).get("text")} for room in self.thermostat.rooms() if room["id"] != "*"]
+        state = {"cas": f"{now:%H:%M}", "baterie_procent": figures.get("battery_soc"), "solar_W": figures.get("pv_w"),
+                 "odber_domu_W": figures.get("eps_w"), "auto_nabiji": figures.get("vehicle_charging"),
+                 "auto_procent": figures.get("vehicle_soc"), "dnes": energy, "venku_C": values.get("outdoor"),
+                 "topeni": control.get("text") if control.get("enabled") else None, "mistnosti": rooms,
+                 "spotrebice_bezi": running, "upozorneni": list(self.thermostat.warnings)}
+        past = {"vcera": [item["text"] for item in report["findings"]], "rada_AI": report["advice"],
+                "navrh": (report["proposal"] or {}).get("text"), "prijata_zmena": self.review.applied,
+                "odmitnute_navrhy": self.review.refused}
+        self.memory["said"] = key
+        self._saying = True
+        self.entry.async_create_background_task(self.hass, self._say(sentences_question(state, past)), "HEM house sentences")
+
+    async def _say(self, question):
+        try:
+            answer = await self._model(question, gemini.SPOKEN, "HEM věty o domě", {"text": {"selector": {"text": {}}}})
+            if lines := sentences(answer.get("text")):
+                self.memory["sentences"] = {"at": round(dt_util.utcnow().timestamp()), "lines": lines}
+        except Exception as err:  # the card keeps the last sentences
+            _LOGGER.warning("The sentences about the house could not be asked: %s",
+                            err if isinstance(err, gemini.GeminiError) else type(err).__name__)
+        finally:
+            self._saying = False
+            self.save_soon()
+            self.refresh()
 
     def set_ai_key(self, key):
         self.ai_key, self.ai_key_ok = key, False
         self.settings = self._stored()
         # Asked again today, now that it can be.
         self.memory.pop("review_ai", None)
+        self.memory.pop("said", None)
         self.save_soon()
 
     async def test_ai_key(self):
@@ -441,23 +504,26 @@ class HeatingMonitor:
         self.save_soon()
         return True, "Klíč funguje, Gemini odpověděl."
 
-    async def _ask(self, day, question):
+    async def _model(self, question, schema, task, structure):
         """Gemini with the person's key, else the model Home Assistant has chosen for its AI tasks."""
-        field = lambda kind, **extra: {"selector": {kind: extra}}  # noqa: E731
-        try:
+        async with asyncio.timeout(90):
             if self.ai_key:
                 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-                async with asyncio.timeout(90):
-                    self.review.answer(day, await gemini.ask(async_get_clientsession(self.hass), self.ai_key, question))
+                answer = await gemini.ask(async_get_clientsession(self.hass), self.ai_key, question, schema)
                 self.ai_key_ok = True
-                return
-            async with asyncio.timeout(90):
-                response = await self.hass.services.async_call("ai_task", "generate_data", {
-                    "task_name": "HEM denní vyhodnocení", "instructions": question,
-                    "structure": {"advice": field("text"), "setting": field("text"),
-                                  "value": field("number", mode="box", step="any"), "why": field("text")},
-                }, blocking=True, return_response=True)
-            self.review.answer(day, response["data"])
+                return answer
+            response = await self.hass.services.async_call("ai_task", "generate_data", {
+                "task_name": task, "instructions": question, "structure": structure,
+            }, blocking=True, return_response=True)
+        return response["data"]
+
+    async def _ask(self, day, question):
+        """The daily review of the model; when it fails, the card says where to look."""
+        field = lambda kind, **extra: {"selector": {kind: extra}}  # noqa: E731
+        try:
+            self.review.answer(day, await self._model(question, gemini.SCHEMA, "HEM denní vyhodnocení", {
+                "advice": field("text"), "setting": field("text"), "value": field("number", mode="box", step="any"),
+                "why": field("text")}))
         except Exception as err:  # whatever the model does, the rules go on
             # Only the kind of the failure: the request carries the key.
             _LOGGER.warning("The daily review could not ask the model: %s",

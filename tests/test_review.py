@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 
-from hem.review import Review
+from hem.review import Review, sentences, sentences_question
 
 START = date(2027, 1, 1)
 CONTROL = {"min_run": 30, "overshoot": .5}
@@ -152,3 +152,22 @@ def test_a_windier_day_is_told_and_the_wind_kept_with_a_change():
     review.answer(day(8), {"setting": "min_run", "value": 45})
     review.accept(day(8), review.report(day(8), CONTROL)["proposal"])
     assert review.applied["wind"] > 10
+
+
+def test_airings_are_told_and_asked_about():
+    review = filled(8)
+    airing = {"at": 100, "seconds": 120, "planned": 3, "before": 66, "after": 66}
+    review.look(day(7), 60, airings=[("Kuchyň", airing)])
+    # The humidity after it comes late; the same airing is not counted twice.
+    review.look(day(7), 120, airings=[("Kuchyň", {**airing, "after": 55})])
+    assert ("info", "Větralo se 1×, celkem 2 min.") in review.findings(day(8))[1]
+    question = review.question(day(8), CONTROL)
+    assert '"vetrani": [{"mistnost": "Kuchyň", "minuty": 2.0, "doporuceno": 3, "vlhkost_pred": 66, "vlhkost_po": 55}]' in question
+
+
+def test_the_sentences_of_the_model_are_short_lines():
+    found = sentences("- Doma je 20 °C.\n\n2. Baterie je plná.\n3 okna jsou otevřená.\na\nb\nc\nd")
+    assert found == ["Doma je 20 °C.", "Baterie je plná.", "3 okna jsou otevřená.", "a", "b"]
+    assert sentences(None) == []
+    assert "Kuchyň" in sentences_question({"mistnosti": ["Kuchyň"]}, {})
+

@@ -1,9 +1,5 @@
 # Změny
 
-## 7.5.2
-
-- U TH zóny jde rozkliknout i voda ve vzduchu: graf gramů vody doma a venku za 6 h, 24 h nebo 3 dny.
-
 ## 7.5.1
 
 - Upozornění už nechodí jedno za druhým: co přijde během 5 minut, přijde jako jedna zpráva. Poruchy, varování a výzva po připojení auta chodí hned. Dobu změníš v EV → Oznámení (0 = hned).

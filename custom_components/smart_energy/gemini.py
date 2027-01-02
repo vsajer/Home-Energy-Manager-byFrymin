@@ -9,6 +9,9 @@ SCHEMA = {"type": "object", "required": ["advice"], "properties": {
     "advice": {"type": "string"}, "setting": {"type": "string"}, "value": {"type": "number"}, "why": {"type": "string"}}}
 
 
+SPOKEN = {"type": "object", "required": ["text"], "properties": {"text": {"type": "string"}}}
+
+
 PING = {"type": "object", "required": ["advice"], "properties": {"advice": {"type": "string"}}}
 
 

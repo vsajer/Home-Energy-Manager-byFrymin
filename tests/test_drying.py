@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import sys
 from types import SimpleNamespace
 
-from hem.drying import absolute, advice, decide
+from hem.drying import absolute, advice, airing_minutes, decide
 from hem.appliance_rules import ApplianceRun
 from hem.heating import clean_zones
 from hem.programs import SUN, record, use_sun, value_at
@@ -57,6 +57,21 @@ def test_when_the_window_is_worth_opening():
     assert advice(**vars(ask))["minutes"] == 6
     assert kind() == "vent" and kind(outside=11) == "no" and kind(since_aired=600) == "later" and kind(humidity=55) is None
     assert kind(window_open=True, opened_for=60) == "airing" and kind(window_open=True, opened_for=400) == "close"
+
+
+def test_an_airing_takes_only_as_long_as_it_needs():
+    # Cold outside changes the air fast; a little too much water needs the least.
+    assert airing_minutes(9.9, 4.7, 19, 4) == 3
+    # Nearly as warm outside, the air hardly moves by itself; wind shortens the airing.
+    assert airing_minutes(16, 14, 24, 22) == 15
+    assert airing_minutes(16, 14, 24, 16) == 10 and airing_minutes(16, 14, 24, 16, wind=30) == 5
+    # More water over what is comfortable takes longer.
+    assert airing_minutes(15, 9, 21, 12) > airing_minutes(10, 4.7, 21, 12)
+    # Without the temperature of the room the season alone decides.
+    assert airing_minutes(12, 6, None, 2) == 6
+    # An open window keeps the length counted when it was opened.
+    found = advice(inside=9, outside=5, humidity=55, window_open=True, opened_for=120, since_aired=None, outdoor_temperature=2, planned=6)
+    assert found == {"kind": "airing", "text": "Ještě 4 min", "minutes": 4}
 
 
 def test_the_zone_switches_its_dryer(monkeypatch):

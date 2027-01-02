@@ -2754,12 +2754,30 @@ const drawing = ({ on, watts, vent }) => on === true && !(known(watts) && watts 
 
 // Opened by a click on the radiator: how it is in each zone and the thermostat of those with heads. Their settings stand below.
 class SmartEnergyHeatingZones extends HeatingPart {
+  disconnectedCallback() {
+    clearInterval(this.turn);
+    this.turn = undefined;
+  }
+
+  // What the house has to say on the card of a dashboard, one sentence at a time; a tap shows them all.
+  talk() {
+    const box = this.find(".zone-ai"), said = this.data?.sentences;
+    const shown = this.hasAttribute("card") && (this.options?.ai_lines ?? true) && said && Date.now() / 1000 - said.at < 86400;
+    const lines = shown ? said.lines : [];
+    box.hidden = !lines.length;
+    if (!lines.length) return;
+    const text = this.unfolded ? lines.join("\n") : lines[Math.floor(Date.now() / 12000) % lines.length];
+    if (box.textContent !== text) box.textContent = text;
+  }
+
   connectedCallback() {
+    this.turn ??= setInterval(() => this.built && this.talk(), 3000);
     if (this.built) return;
     this.built = true;
     this.innerHTML = `<style>
         smart-energy-heating-zones { display:block; }
         .zone-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; margin-top:12px; }
+        .zone-ai { margin:0; padding:6px 10px; border-radius:12px; background:#ffffff0d; color:#d6e6f5; font-size:14px; line-height:20px; white-space:pre-line; cursor:pointer; } .zone-ai[hidden] { display:none; }
         button.zone-tile { display:grid; grid-template-rows:24px 36px 20px; gap:3px; min-width:0; padding:7px 8px; text-align:left; color:#fff; font:inherit; cursor:pointer; border:2px solid #ffffff22; border-bottom:5px solid var(--c,#46586c); border-radius:13px; background:#141b26; }
         button.zone-tile[data-open] { background:linear-gradient(160deg,#1597ff,#0758ad); border-color:#8fd2ff; border-bottom-color:var(--c,#46586c); box-shadow:0 0 14px #1597ffaa; }
         button.zone-tile[aria-expanded=true] { outline:2px solid #fff; }
@@ -2795,7 +2813,8 @@ class SmartEnergyHeatingZones extends HeatingPart {
         .zone-bar { display:flex; align-items:center; gap:8px; margin-top:6px; } .zone-bar > em { width:62px; font-style:normal; font-size:12px; color:#a9bccd; } .zone-bar > div { flex:1; display:flex; height:28px; overflow:hidden; border-radius:8px; }
         .zone-bar span { display:flex; align-items:center; justify-content:center; overflow:hidden; font-size:11.5px; font-weight:700; background:#1f6f96; border-right:1px solid #0e1826; } .zone-bar[data-warm] span { background:#8a5026; }
         .zone-airings { margin:0; padding:0; list-style:none; } .zone-airings li { display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-top:1px solid #ffffff17; font-size:13px; }
-      </style><div class="zone-cards"></div><div class="zone-detail"></div><div class="zone-charts"><smart-energy-history hidden></smart-energy-history></div><p class="hint zone-none" hidden>Zatím tu není žádná TH zóna. Přidej ji v Nastavení → TH zóny.</p><p class="message heat-message" role="status"></p>`;
+      </style><p class="zone-ai" hidden></p><div class="zone-cards"></div><div class="zone-detail"></div><div class="zone-charts"><smart-energy-history hidden></smart-energy-history></div><p class="hint zone-none" hidden>Zatím tu není žádná TH zóna. Přidej ji v Nastavení → TH zóny.</p><p class="message heat-message" role="status"></p>`;
+    this.find(".zone-ai").addEventListener("click", () => { this.unfolded = !this.unfolded; this.talk(); });
     if (this.hasAttribute("card")) this.live();
   }
 
@@ -2822,6 +2841,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
     // A dashboard hands over the states before the card is on the page, and
     // the window of the panel is built before the first states come.
     if (!this.hass || !this.built) return;
+    this.talk();
     const zones = this.picked();
     const sensors = this.state?.settings.control.zones ?? [];
     // The window always has one zone to tell about.
@@ -2908,7 +2928,9 @@ class SmartEnergyHeatingZones extends HeatingPart {
     return mark;
   }
 
-  tile({ id, name, temperature, humidity, window, air, airings, dryer, heating }) {
+  tile({ id, name, temperature, humidity, window:held, window_now:seen, air, airings, dryer, heating }) {
+    // The sensor itself; the heating believes it only after its delays.
+    const window = seen ?? held;
     const tile = make("button", { type:"button", className:"zone-tile" });
     tile.setAttribute("aria-expanded", String(id === this.chosen));
     tile.toggleAttribute("data-open", window === "open");
@@ -2950,7 +2972,8 @@ class SmartEnergyHeatingZones extends HeatingPart {
   }
 
   detail(zone, settings, devices) {
-    const { name, temperature, humidity, window, motion, heating, air, airings, dryer, ac, absolute, outside_absolute:outside } = zone;
+    const { name, temperature, humidity, motion, heating, air, airings, dryer, ac, absolute, outside_absolute:outside } = zone;
+    const window = zone.window_now ?? zone.window;
     // A value with a sensor behind it opens its graph.
     const value = (text, label, kind) => {
       const inside = [make("strong", { textContent:text }), make("small", { textContent:label })];
