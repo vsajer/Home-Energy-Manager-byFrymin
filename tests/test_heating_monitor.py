@@ -333,10 +333,18 @@ def test_the_house_says_its_sentences_every_few_hours(house):
     house.now = house.now.replace(hour=13)
     house.run()
     assert len(asked) == 2
+    # Right after a start it waits for the sensors.
+    house.start({})
+    house.monitor._model = model
+    house.monitor.settings["review_ai"] = True
+    house.run(240)
+    assert len(asked) == 2
+    house.run(90)
+    assert len(asked) == 3
     # Nothing at night.
     house.now = house.now.replace(hour=23)
     house.run()
-    assert len(asked) == 2
+    assert len(asked) == 3
 
 
 def test_notices_have_their_own_outputs(house):

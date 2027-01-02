@@ -47,9 +47,11 @@ def sentences_question(state, history):
 
 
 def sentences(text):
-    """The lines of the model's answer without bullets, at most five."""
-    lines = (re.sub(r"^\s*(?:[-•*]|\d+[.)])\s+", "", line).strip() for line in str(text or "").split("\n"))
-    return [line[:200] for line in lines if line][:5]
+    """The sentences of the model's answer without bullets, at most five."""
+    # One paragraph is as good as lines: a sentence ends where a capital letter or a number begins the next one.
+    parts = re.split(r"\n|(?<=[.!?])\s+(?=[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]|\d+ )", str(text or ""))
+    lines = (re.sub(r"^\s*(?:[-•*]|\d+[.)])\s+", "", part).strip() for part in parts)
+    return [line[:200] for line in lines if line and not re.fullmatch(r"\d+[.)]", line)][:5]
 
 
 def _appliance(values):

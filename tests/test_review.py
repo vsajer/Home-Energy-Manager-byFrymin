@@ -169,5 +169,7 @@ def test_the_sentences_of_the_model_are_short_lines():
     found = sentences("- Doma je 20 °C.\n\n2. Baterie je plná.\n3 okna jsou otevřená.\na\nb\nc\nd")
     assert found == ["Doma je 20 °C.", "Baterie je plná.", "3 okna jsou otevřená.", "a", "b"]
     assert sentences(None) == []
+    assert sentences("Venku je 5,5 °C. Ložnice má 18 °C. 3 okna jsou otevřená! Dnes 3. ledna fouká.") == [
+        "Venku je 5,5 °C.", "Ložnice má 18 °C.", "3 okna jsou otevřená!", "Dnes 3. ledna fouká."]
     assert "Kuchyň" in sentences_question({"mistnosti": ["Kuchyň"]}, {})
 

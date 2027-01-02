@@ -32,6 +32,7 @@ KEPT_MESSAGES = 200
 SAVE_SECONDS = 600
 # The hours at which the sentences about the house are asked anew, and the hour the house goes quiet.
 SPOKEN_HOURS, QUIET_HOUR = (7, 10, 13, 16, 19), 22
+SETTLE_SECONDS = 300
 PULSE_SAVE_SECONDS = 60  # a lost pulse is lost for good
 OLD_DOMAIN = "ems_esp_boiler_monitor"
 EVENT = f"{DOMAIN}_heating_message"
@@ -140,6 +141,7 @@ class HeatingMonitor:
     def start(self):
         self._unsubscribe_actions = self.hass.bus.async_listen("mobile_app_notification_action", self.air.handle_action)
         self._unsubscribe_tick = async_track_time_interval(self.hass, self._tick, timedelta(seconds=TICK_SECONDS))
+        self._up = dt_util.utcnow()
         self._tick()
 
     @callback
@@ -440,10 +442,10 @@ class HeatingMonitor:
     def _talk(self, now, report, energy, values, control):
         """A few sentences about the house for the card, asked anew every few hours of the day."""
         slot = max((hour for hour in SPOKEN_HOURS if hour <= now.hour), default=None)
-        key = f"{now.date().isoformat()}:{slot}"
-        # Nothing is asked until the house has something to tell.
+        key = f"{now.date().isoformat()}:{slot}:2"
+        # Nothing is asked until the house has something to tell; right after a start its sensors are still silent.
         if not self.settings["review_ai"] or slot is None or now.hour >= QUIET_HOUR or self.memory.get("said") == key \
-                or self._saying or not energy:
+                or self._saying or not energy or (dt_util.utcnow() - self._up).total_seconds() < SETTLE_SECONDS:
             return
         diagnostics = getattr(self.controller, "diagnostics", {})
         figures = diagnostics.get("ev") or {}
