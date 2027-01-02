@@ -442,7 +442,7 @@ class HeatingMonitor:
     def _talk(self, now, report, energy, values, control):
         """A few sentences about the house for the card, asked anew every few hours of the day."""
         slot = max((hour for hour in SPOKEN_HOURS if hour <= now.hour), default=None)
-        key = f"{now.date().isoformat()}:{slot}:2"
+        key = f"{now.date().isoformat()}:{slot}:3"
         # Nothing is asked until the house has something to tell; right after a start its sensors are still silent.
         if not self.settings["review_ai"] or slot is None or now.hour >= QUIET_HOUR or self.memory.get("said") == key \
                 or self._saying or not energy or (dt_util.utcnow() - self._up).total_seconds() < SETTLE_SECONDS:
@@ -454,8 +454,14 @@ class HeatingMonitor:
         rooms = [{"mistnost": room["name"], "teplota": room["temperature"], "vlhkost": room["humidity"],
                   "okno": {"open": "otevřené", "closed": "zavřené"}.get(room.get("window_now")),
                   "rada": (room.get("air") or {}).get("text")} for room in self.thermostat.rooms() if room["id"] != "*"]
+        # As on the card: on the grid the inverter carries nothing of the house.
+        source = figures.get("actual_source")
+        load = figures.get("eps_w")
+        if source == "síť":
+            load = figures.get("house_bypass_w")
+            load = figures.get("house_estimate_w") if load is None else load
         state = {"cas": f"{now:%H:%M}", "baterie_procent": figures.get("battery_soc"), "solar_W": figures.get("pv_w"),
-                 "odber_domu_W": figures.get("eps_w"), "auto_nabiji": figures.get("vehicle_charging"),
+                 "dum_napaji": {"síť": "síť", "FVE": "měnič"}.get(source), "odber_domu_W": load, "auto_nabiji": figures.get("vehicle_charging"),
                  "auto_procent": figures.get("vehicle_soc"), "dnes": energy, "venku_C": values.get("outdoor"),
                  "topeni": control.get("text") if control.get("enabled") else None, "mistnosti": rooms,
                  "spotrebice_bezi": running, "upozorneni": list(self.thermostat.warnings)}

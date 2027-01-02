@@ -324,10 +324,11 @@ def test_the_house_says_its_sentences_every_few_hours(house):
         return {"text": "Doma je klid.\nBaterie je plná."}
     house.monitor._model = model
     house.monitor.settings["review_ai"] = True
-    house.controller.diagnostics = {"ev": {"battery_soc": 80, "house_statistics": {"today_kwh": 3.0}}}
+    house.controller.diagnostics = {"ev": {"battery_soc": 80, "house_statistics": {"today_kwh": 3.0},
+                                           "actual_source": "síť", "eps_w": 0, "house_estimate_w": 1200}}
     house.now = house.now.replace(hour=11, minute=0)
     house.run(60)
-    assert len(asked) == 1 and '"baterie_procent": 80' in asked[0]
+    assert len(asked) == 1 and '"baterie_procent": 80' in asked[0] and '"odber_domu_W": 1200' in asked[0]
     assert house.monitor.memory["sentences"]["lines"] == ["Doma je klid.", "Baterie je plná."]
     assert house.published["sentences"]["lines"][0] == "Doma je klid."
     house.now = house.now.replace(hour=13)
