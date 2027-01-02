@@ -169,7 +169,7 @@ def test_gas_time_and_money_are_counted(house):
 
 def test_the_end_of_the_heating_tells_how_long_it_took(house):
     def texts():
-        return [message["text"] for message in reversed(house.monitor.messages)]
+        return [message["text"] for message in reversed(house.monitor.messages) if message["kind"].startswith("heating")]
     house.start()
     house.run()
     house.set("binary_sensor.heating", "on")
@@ -181,7 +181,7 @@ def test_the_end_of_the_heating_tells_how_long_it_took(house):
     house.run(3900)
     house.set("binary_sensor.heating", "off")
     house.run()
-    assert house.kinds == ["heating", "heating_end"]
+    assert [kind for kind in house.kinds if kind.startswith("heating")] == ["heating", "heating_end"]
     assert texts()[0] == "Začalo topení." and texts()[1].startswith("Topení skončilo po 1 h 2")
 
 
@@ -328,7 +328,7 @@ def test_the_house_says_its_sentences_every_few_hours(house):
                                            "actual_source": "síť", "eps_w": 0, "house_estimate_w": 1200}}
     house.now = house.now.replace(hour=11, minute=0)
     house.run(60)
-    assert len(asked) == 1 and '"baterie_procent": 80' in asked[0] and '"odber_domu_W": 1200' in asked[0]
+    assert len(asked) == 1 and '"baterie_domu_procent": 80' in asked[0] and '"odber_domu_W": 1200' in asked[0]
     assert house.monitor.memory["sentences"]["lines"] == ["Doma je klid.", "Baterie je plná."]
     assert house.published["sentences"]["lines"][0] == "Doma je klid."
     house.now = house.now.replace(hour=13)
@@ -501,7 +501,8 @@ def test_a_lost_room_sensor_leaves_the_weather_and_both_stop_the_heating(house):
     assert house.kinds == ["control"] and house.sent[-1] > 0 and control(house)["error"] is None
     house.set("sensor.outside", "unavailable")
     house.run(6 * 3600 + 60, step=60)
-    assert house.sent[-1] == 0 and control(house)["state"] == "blocked" and house.notices == 2
+    assert house.sent[-1] == 0 and control(house)["state"] == "blocked"
+    assert house.kinds.count("control") == 2 and house.kinds.count("sensor") == 2  # each lost sensor is named too
 
 
 def test_a_sensor_that_froze_is_not_trusted(house):
@@ -705,3 +706,36 @@ def test_the_daily_review_goes_on_without_the_heating(house):
     assert house.monitor.review.days
     report = house.published["review"]
     assert "7 celých dnech" in report["note"] and report["proposal"] is None
+
+
+def test_a_silent_sensor_is_told_once_and_its_return_too(house):
+    house.settings["control"] = {"zones": [{"id": "a", "name": "Pokojík", "window": "binary_sensor.window"}]}
+    house.set("binary_sensor.window", "off")
+    house.start()
+    house.run(60)
+    house.set("binary_sensor.window", "unavailable")
+    house.run(960)
+    assert house.kinds == ["sensor"] and "Pokojík – okenní čidlo" in house.monitor.messages[0]["text"] and house.notices == 1
+    assert house.published["silent"] == ["Pokojík – okenní čidlo"] and "Neodpovídá: Pokojík – okenní čidlo" in house.published["warnings"]
+    house.start(house.monitor.memory)
+    house.run(1200)
+    assert house.kinds == [] and house.notices == 1 and house.published["silent"]
+    house.set("binary_sensor.window", "off")
+    house.run()
+    assert house.kinds == ["sensor"] and house.monitor.messages[0]["text"].startswith("Zase odpovídá") and house.published["silent"] == []
+
+
+def test_a_notice_is_reworded_only_with_the_advice_on_and_once_for_all_who_get_it(house):
+    asked = []
+
+    async def model(question, schema, task, structure):
+        asked.append(question)
+        return {"text": "Tlak vody klesl na 0,5 bar, dopusť ji."}
+    house.monitor._model = model
+
+    async def say():
+        return await house.monitor.reword("Tlak topné vody je nízký: 0,5 bar."), await house.monitor.reword("Tlak topné vody je nízký: 0,5 bar.")
+    assert asyncio.run(say()) == ("Tlak topné vody je nízký: 0,5 bar.",) * 2 and not asked
+    house.monitor.settings["review_ai"] = True
+    assert asyncio.run(say()) == ("Tlak vody klesl na 0,5 bar, dopusť ji.",) * 2 and len(asked) == 1
+    assert asyncio.run(house.monitor.reword("Tlak je 2 bar.")) == "Tlak je 2 bar."  # the model changed the figure

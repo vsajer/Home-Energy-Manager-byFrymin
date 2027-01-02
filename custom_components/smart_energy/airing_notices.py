@@ -161,20 +161,23 @@ class AiringNotices:
         voice.update(count=voice["count"] + 1, after=now + VOICE_APART)
         self.asked = {room["id"] for room in rooms}
         longest = max(room["air"]["minutes"] for room in rooms)
+        why = together([f"{room['name']} s vlhkostí {room['humidity']:.0f} %" for room in rooms])
         windows = "okno" if len(rooms) == 1 else "okna"
-        self._task(self._say(chosen, f"Je dobrá chvíle vyvětrat: {names}. Otevři {windows} dokořán na {minutes(longest)}."))
+        self._task(self._say(chosen, f"Je dobrá chvíle vyvětrat: {why}. Otevři {windows} dokořán na {minutes(longest)}."))
 
     def _is(self, entity, values):
         state = self.hass.states.get(entity)
         return state is not None and state.state in values
 
     async def _say(self, targets, text):
+        reword = getattr(self.monitor, "reword", None)
         for target in targets:
             name = target.removeprefix("notify.")
             if name.startswith("mobile_app_"):
                 # The companion app reads it aloud on the phone or tablet.
                 if self.hass.services.has_service("notify", name):
-                    await self.hass.services.async_call("notify", name, {"message": "TTS", "data": {"tts_text": text}})
+                    spoken = await reword(text, "Větrání") if reword else text
+                    await self.hass.services.async_call("notify", name, {"message": "TTS", "data": {"tts_text": spoken}})
             else:
                 await send_notice(self.hass, target, "💧 Větrání", text)
 

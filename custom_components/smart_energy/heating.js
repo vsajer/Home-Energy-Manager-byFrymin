@@ -1,9 +1,9 @@
 // The heating: its picture, the detail behind the card, the settings tab and the gas price list.
 // The elements are rendered into the panel's own tree, so the panel's styles apply.
 
-import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=7.6.2";
-import { DAYS, clock, dayParts, recordTime, sunTimes, today, valueNow } from "./axis.js?v=7.6.2";
-import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=7.6.2";
+import { energyToday, gasSource, gasSources, openEnergy, readSources } from "./prices.js?v=7.7.0";
+import { DAYS, clock, dayParts, recordTime, sunTimes, today, valueNow } from "./axis.js?v=7.7.0";
+import { outputTargets, phoneNames, phonePicker } from "./appliance-editor.js?v=7.7.0";
 
 const number = (value, digits = 1) => new Intl.NumberFormat("cs-CZ", { maximumFractionDigits:digits }).format(value);
 const known = Number.isFinite;
@@ -1154,6 +1154,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <p class="hint heat-notify-now"></p>
           <div class="form-grid">${tick("notify_fault", "Porucha kotle nebo čerpadla")}${tick("notify_offline", "Topení neposílá údaje")}
             ${tick("notify_pressure", "Tlak vody mimo meze")}${tick("notify_task", "Údržba a denní vyhodnocení")}
+            ${tick("notify_entities", "Čidlo nebo zařízení neodpovídá")}
             ${field("Nejnižší tlak (bar, 0 = nehlídat)", amount("low_pressure", 0, 10, .1))}
             ${field("Nejvyšší tlak (bar, 0 = nehlídat)", amount("high_pressure", 0, 10, .1))}</div></details>
         <details class="fold"><summary>Údržba</summary>
@@ -2759,15 +2760,26 @@ class SmartEnergyHeatingZones extends HeatingPart {
     this.turn = undefined;
   }
 
-  // What the house has to say on the card of a dashboard, one sentence at a time; a tap shows them all.
+  // What the house has to say on the card of a dashboard: one sentence rolls or blinks in, or all stand there; a tap switches.
+  showsAll() {
+    return this.unfolded ?? this.options?.ai_show === "all";
+  }
+
   talk() {
-    const box = this.find(".zone-ai"), said = this.data?.sentences;
-    const shown = this.hasAttribute("card") && (this.options?.ai_lines ?? true) && said && Date.now() / 1000 - said.at < 86400;
-    const lines = shown ? said.lines : [];
-    box.hidden = !lines.length;
-    if (!lines.length) return;
-    const text = this.unfolded ? lines.join("\n") : lines[Math.floor(Date.now() / 12000) % lines.length];
-    if (box.textContent !== text) box.textContent = text;
+    const box = this.find(".zone-ai"), said = this.data?.sentences, card = this.hasAttribute("card");
+    const lines = card && (this.options?.ai_lines ?? true) && said && Date.now() / 1000 - said.at < 86400 ? said.lines : [];
+    // A silent sensor stays in sight, whatever the sentences say.
+    const silent = card && this.data?.silent?.length ? [`⚠ Neodpovídá: ${this.data.silent.join(", ")}`] : [];
+    box.hidden = !lines.length && !silent.length;
+    if (box.hidden) return;
+    const said_now = this.showsAll() || !lines.length ? lines : [lines[Math.floor(Date.now() / 12000) % lines.length]];
+    const show = this.showsAll() ? "all" : this.options?.ai_show === "blink" ? "blink" : "roll";
+    const text = [...silent, ...said_now].join("\n");
+    if (box.dataset.said === show + text) return;
+    box.dataset.said = show + text;
+    box.dataset.show = show;
+    // A new element starts its animation by itself; the warning above it stays still.
+    box.replaceChildren(...silent.map((line) => make("span", { className:"zone-warn", textContent:line })), make("span", { className:"zone-said", textContent:said_now.join("\n") }));
   }
 
   connectedCallback() {
@@ -2777,7 +2789,9 @@ class SmartEnergyHeatingZones extends HeatingPart {
     this.innerHTML = `<style>
         smart-energy-heating-zones { display:block; }
         .zone-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; margin-top:12px; }
-        .zone-ai { margin:0; padding:6px 10px; border-radius:12px; background:#ffffff0d; color:#d6e6f5; font-size:14px; line-height:20px; white-space:pre-line; cursor:pointer; } .zone-ai[hidden] { display:none; }
+        .zone-ai { margin:0; padding:6px 10px; border-radius:12px; background:#ffffff0d; color:#d6e6f5; font-size:14px; line-height:20px; white-space:pre-line; cursor:pointer; overflow:hidden; } .zone-ai[hidden] { display:none; } .zone-ai span { display:block; } .zone-ai .zone-warn { color:#ffc45e; }
+        .zone-ai[data-show=roll] .zone-said { animation:zone-roll .6s ease-out; } .zone-ai[data-show=blink] .zone-said { animation:zone-blink .9s linear; }
+        @keyframes zone-roll { from { transform:translateY(100%); opacity:0; } } @keyframes zone-blink { 0%,50% { opacity:0; } 25%,75% { opacity:1; } }
         button.zone-tile { display:grid; grid-template-rows:24px 36px 20px; gap:3px; min-width:0; padding:7px 8px; text-align:left; color:#fff; font:inherit; cursor:pointer; border:2px solid #ffffff22; border-bottom:5px solid var(--c,#46586c); border-radius:13px; background:#141b26; }
         button.zone-tile[data-open] { background:linear-gradient(160deg,#1597ff,#0758ad); border-color:#8fd2ff; border-bottom-color:var(--c,#46586c); box-shadow:0 0 14px #1597ffaa; }
         button.zone-tile[aria-expanded=true] { outline:2px solid #fff; }
@@ -2814,7 +2828,7 @@ class SmartEnergyHeatingZones extends HeatingPart {
         .zone-bar span { display:flex; align-items:center; justify-content:center; overflow:hidden; font-size:11.5px; font-weight:700; background:#1f6f96; border-right:1px solid #0e1826; } .zone-bar[data-warm] span { background:#8a5026; }
         .zone-airings { margin:0; padding:0; list-style:none; } .zone-airings li { display:flex; justify-content:space-between; gap:8px; padding:5px 0; border-top:1px solid #ffffff17; font-size:13px; }
       </style><p class="zone-ai" hidden></p><div class="zone-cards"></div><div class="zone-detail"></div><div class="zone-charts"><smart-energy-history hidden></smart-energy-history></div><p class="hint zone-none" hidden>Zatím tu není žádná TH zóna. Přidej ji v Nastavení → TH zóny.</p><p class="message heat-message" role="status"></p>`;
-    this.find(".zone-ai").addEventListener("click", () => { this.unfolded = !this.unfolded; this.talk(); });
+    this.find(".zone-ai").addEventListener("click", () => { this.unfolded = !this.showsAll(); this.talk(); });
     if (this.hasAttribute("card")) this.live();
   }
 
@@ -3571,7 +3585,9 @@ class SmartEnergyHeatingReview extends HeatingPart {
           </ol>
           <div class="form-grid">${row("Klíč od Googlu (Gemini)", '<input type="password" class="heat-ai-key" autocomplete="off" maxlength="200">')}</div>
           <p class="heat-ai-valid" hidden>✓ Klíč je platný</p>
-          <div class="form-grid">${row("Přidat radu od AI", '<input type="checkbox" data-flag="review_ai">')}</div>
+          <div class="form-grid">${row("Přidat radu od AI", '<input type="checkbox" data-flag="review_ai">')}
+            ${row("Povaha AI", '<select data-choice="ai_style"><option value="friendly">Přátelská</option><option value="funny">Vtipná</option><option value="professional">Profesionální</option><option value="factual">Stručná a věcná</option><option value="butler">Komorník</option></select>')}
+            ${row("Upozornění říkat pokaždé jinak", '<input type="checkbox" data-flag="ai_notices">')}</div>
           <div class="buttons"><button type="button" class="action heat-ai-save">Uložit klíč</button>
             <button type="button" class="action heat-ai-test" hidden>Vyzkoušet klíč</button>
             <button type="button" class="action heat-ai-forget" hidden>Smazat klíč</button></div>
@@ -3580,9 +3596,13 @@ class SmartEnergyHeatingReview extends HeatingPart {
             <a href="https://aistudio.google.com/docs/terms" target="_blank" rel="noopener noreferrer">podmínky Googlu</a>: mluví o profesním využití a v Evropě můžou u aplikací vyžadovat placenou verzi.</p>
           <p class="hint">Jednou denně pošle Gemini (s tvým klíčem), jinak AI vybrané v HA pro úkoly, souhrn posledních dnů: plyn, starty kotle,
             teploty, vítr, elektřinu a spotřebu a spínání spotřebičů s jejich názvy. Navrhnout může nejkratší běh hořáku a překmit, prioritu auta
-            a bojleru a u řízených spotřebičů prioritu, nejkratší chod a pauzu. Nic se nezmění bez tvého potvrzení a ochrany měniče nemění.</p></details>
+            a bojleru a u řízených spotřebičů prioritu, nejkratší chod a pauzu. Nic se nezmění bez tvého potvrzení a ochrany měniče nemění.</p>
+          <p class="hint">Pro věty na nástěnce a upozornění jinými slovy dostává Google i teploty, vlhkost a okna v místnostech, názvy zařízení a čidel a texty upozornění. Poruchy a jiná naléhavá upozornění se nepřepisují.</p></details>
       <p class="message heat-message" role="status"></p>`;
-    this.own((input) => { if (input.dataset.flag) this.save((settings) => { settings[input.dataset.flag] = input.checked; }); });
+    this.own((input) => {
+      if (input.dataset.flag) this.save((settings) => { settings[input.dataset.flag] = input.checked; });
+      else if (input.dataset.choice) this.save((settings) => { settings[input.dataset.choice] = input.value; });
+    });
     this.find(".heat-ai-save").addEventListener("click", () => {
       const input = this.find(".heat-ai-key");
       if (input.value.trim()) this.saveKey(input.value.trim(), "Klíč uložen.");
@@ -3593,6 +3613,8 @@ class SmartEnergyHeatingReview extends HeatingPart {
 
   show() {
     this.find('[data-flag="review_ai"]').checked = this.state.settings.review_ai;
+    this.find('[data-flag="ai_notices"]').checked = this.state.settings.ai_notices;
+    this.find('[data-choice="ai_style"]').value = this.state.settings.ai_style;
     this.find(".heat-ai-state").textContent = this.state.ai_key
       ? "Klíč je uložený. Z bezpečnostních důvodů se už neukazuje. První rada přijde po 3 celých dnech sledování."
       : "Žádný klíč uložený není.";

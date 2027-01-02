@@ -74,6 +74,19 @@ class Outbox:
     def __init__(self, hass, wait, spawn, failed):
         self.hass, self.wait, self.spawn, self.failed = hass, wait, spawn, failed
         self.waiting = {}
+        self.voice = None  # who can say a notice in other words
+
+    def rewording(self):
+        return self.voice is not None and self.voice.rewording()
+
+    async def _reworded(self, title, message, data):
+        # Only the sentence; the figures below it stay as they are.
+        head, separator, tail = message.partition("\n")
+        try:
+            head = await self.voice.reword(head, title)
+        except Exception:  # the notice matters more than its wording
+            pass
+        return title, head + separator + tail, data
 
     def add(self, target, title, message, data):
         batch = self.waiting.get(target)
@@ -91,11 +104,13 @@ class Outbox:
         if self.waiting.get(target) is batch:
             await self._send(target)
 
-    async def _send(self, target):
+    async def _send(self, target, reword=True):
         batch = list(self.waiting.pop(target, {}).values())
         if not batch:
             return
         try:
+            if reword and self.rewording():
+                batch = await asyncio.gather(*(self._reworded(*notice) for notice in batch))
             async with asyncio.timeout(8):
                 await _deliver(self.hass, target, *_joined(target, batch))
         except Exception:  # whatever the other integration raises, the next notices still go
@@ -104,13 +119,14 @@ class Outbox:
     async def flush(self):
         """Send what waits right away, before a restart."""
         for target in list(self.waiting):
-            await self._send(target)
+            await self._send(target, reword=False)
 
 
 async def send_notice(hass, target, title, message, data=None, now=False):
     """Queue a notice, or send an urgent one now. Return False when the target cannot be reached."""
     box = (getattr(hass, "data", None) or {}).get(OUTBOX)
-    if not now and isinstance(box, Outbox) and box.wait():
+    # Rewording takes a moment, so such a notice leaves from the box even without waiting: the sender goes on.
+    if not now and isinstance(box, Outbox) and (box.wait() or box.rewording()):
         box.add(target, title, message, data)
         return True
     return await _deliver(hass, target, title, message, data)

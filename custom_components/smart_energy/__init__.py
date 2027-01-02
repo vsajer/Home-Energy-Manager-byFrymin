@@ -127,6 +127,7 @@ async def async_setup_entry(hass, entry):
         lambda: audit.record("automatic", "appliance_notification", None, error="Oznámení se nepodařilo odeslat."))
     controller.heating = HeatingMonitor(hass, entry, controller)
     await controller.heating.load()
+    controller.outbox.voice = controller.heating
     if key := entry.data.get("ai_key"):
         # Typed in during the setup: it belongs with the other private data, not in the entry.
         controller.heating.set_ai_key(key)

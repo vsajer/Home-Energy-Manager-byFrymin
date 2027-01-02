@@ -105,7 +105,7 @@ def test_the_voice_is_careful(load, monkeypatch):
     assert said == []
     look("vent", 9)
     look("vent", 10)  # too soon
-    assert said == ["Je dobrá chvíle vyvětrat: Bath a Hall. Otevři okna dokořán na 3 minuty."]
+    assert said == ["Je dobrá chvíle vyvětrat: Bath s vlhkostí 70 % a Hall s vlhkostí 70 %. Otevři okna dokořán na 3 minuty."]
     look("close", 10)
     look("close", 10)
     assert said[1:] == ["Vyvětráno: Bath a Hall. Můžeš zavřít."]

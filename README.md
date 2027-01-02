@@ -21,6 +21,7 @@ Integrace pro Home Assistant, která řídí nabíjení auta, bojler a spotřebi
 - Spotřebiče řízené pravidly skládanými z vět, včetně termostatů a hygrostatů.
 - Nabíjení domácí baterie ze sítě, ochrana měniče (EPS) a přepínání ATS.
 - Denní vyhodnocení topení a spotřeby s návrhem úpravy kotle, priorit a časů spotřebičů, volitelně s radou od AI a s krátkými větami o domě na kartě TH zón. Nic nezmění bez potvrzení.
+- Hlídání čidel a zařízení, která přestala odpovídat, a s AI upozornění pokaždé jinými slovy ve zvolené povaze.
 - Při instalaci sám navrhne entity podle panelu Energie, zařízení, jednotek a názvů.
 - Oznámení na telefon i reproduktor (co přijde blízko po sobě, se sloučí do jedné zprávy) a protokol povelů a změn.
 

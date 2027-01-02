@@ -11,6 +11,8 @@ import re
 from datetime import date, timedelta
 from statistics import median
 
+from .wording import CAR_BATTERY, CONCRETE, STYLES, VAGUE
+
 KEPT_DAYS = 70
 COMPARED = 14  # days before the reviewed one it is held against
 NEEDED = 3  # complete days before anything is called better or worse
@@ -37,21 +39,25 @@ def _windier(now, usual):
     return now is not None and usual is not None and now >= usual * 1.4 and now >= usual + 5
 
 
-def sentences_question(state, history):
+def sentences_question(state, history, style="friendly", before=()):
     """What the model is asked to say about the house for the card on the dashboard."""
-    return ("Jsi hlas chytrého domu. Napiš česky nejvýš 5 krátkých vět, každou na vlastní řádek, bez odrážek a bez pozdravu: "
-            "jak na tom dům teď je (elektřina, topení, teploty, vlhkost, okna, spotřebiče), co se proti obvyklému zlepšilo "
-            "nebo zhoršilo, co bylo doporučeno a jak to dopadlo a co se vyplatí teď udělat. Každá věta nejvýš 110 znaků. "
-            "Nevymýšlej si údaje, které v datech nejsou.\n"
-            f"Teď: {json.dumps(state, ensure_ascii=False)}\nHistorie: {json.dumps(history, ensure_ascii=False)}")
+    return (f"Jsi hlas chytrého domu. {STYLES[style]} {CONCRETE} Napiš česky nejvýš 8 krátkých vět, každou na vlastní řádek, bez odrážek a bez pozdravu. "
+            "Nejdřív doporučení za celý dům, co teď nebo dnes udělat a proč: soláry a baterie domu (co kdy pustit ze slunce "
+            "nebo v nízkém tarifu), spotřebiče, topení a teplá voda, větrání a vlhkost. Potom krátce, co se proti obvyklému "
+            "zlepšilo nebo zhoršilo a jak dopadlo dřívější doporučení. O oblasti, ke které v datech nic není, nepiš. "
+            "Nikdy neuváděj stav baterie ani dojezd elektromobilu. Každá věta nejvýš 110 znaků. "
+            "Nevymýšlej si údaje, které v datech nejsou. Co je v datech v „neodpovida“, jmenuj a řekni zkontrolovat.\n"
+            + (f"Minule zaznělo, tentokrát to řekni jinak a zmiň i jiné věci: {' | '.join(before)}\n" if before else "")
+            + f"Teď: {json.dumps(state, ensure_ascii=False)}\nHistorie: {json.dumps(history, ensure_ascii=False)}")
 
 
 def sentences(text):
-    """The sentences of the model's answer without bullets, at most five."""
+    """The sentences of the model's answer without bullets, at most eight."""
     # One paragraph is as good as lines: a sentence ends where a capital letter or a number begins the next one.
     parts = re.split(r"\n|(?<=[.!?])\s+(?=[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]|\d+ )", str(text or ""))
     lines = (re.sub(r"^\s*(?:[-•*]|\d+[.)])\s+", "", part).strip() for part in parts)
-    return [line[:200] for line in lines if line and not re.fullmatch(r"\d+[.)]", line)][:5]
+    return [line[:200] for line in lines if line and not re.fullmatch(r"\d+[.)]", line)
+            and not VAGUE.search(line) and not CAR_BATTERY.search(line)][:8]
 
 
 def _appliance(values):
@@ -268,7 +274,7 @@ class Review:
 
     # -- what a model adds --
 
-    def question(self, today, control, extra=None):
+    def question(self, today, control, extra=None, style="factual"):
         """What the model is asked, or None while there is too little to tell it."""
         days = self.whole(today)[-COMPARED:]
         if len(days) < NEEDED:
@@ -284,7 +290,8 @@ class Review:
             data.append({"den": day, **facts, "spotrebice": used, **({"vetrani": aired} if aired else {})})
         allowed = {key: {"nazev": knob["name"], "jednotka": knob["unit"], "ted": knob["now"], "od": knob["low"],
                          "do": knob["high"]} for key, knob in _knobs(control, extra).items()}
-        return ("Jsi poradce pro úsporu energie v jednom domě. Porovnej poslední den s tím, co je v tomto domě obvyklé, "
+        return (f"{STYLES[style]} {CONCRETE}\n"
+                "Jsi poradce pro úsporu energie v jednom domě. Porovnej poslední den s tím, co je v tomto domě obvyklé, "
                 "a najdi, kde vzniká nehospodárnost ve vytápění i ve spotřebě elektřiny. Počasí mění solár i topení, "
                 "jeden den proto nepřeceňuj. Do advice napiš česky nejvýš tři krátké věty: co se zhoršilo nebo "
                 "zlepšilo a co zkusit, i mimo povolená nastavení. Nevymýšlej si údaje, které v datech nejsou. "

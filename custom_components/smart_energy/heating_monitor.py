@@ -11,7 +11,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import gemini
+from . import gemini, watch, wording
 from .airing_notices import AiringNotices, default_rules
 from .const import DOMAIN, SPEAKERS, notify_targets
 from .costs import period_for
@@ -33,6 +33,8 @@ SAVE_SECONDS = 600
 # The hours at which the sentences about the house are asked anew, and the hour the house goes quiet.
 SPOKEN_HOURS, QUIET_HOUR = (7, 10, 13, 16, 19), 22
 SETTLE_SECONDS = 300
+# One notice sent to the phone and to a speaker is said in the same words.
+SAME_WORDS_SECONDS = 300
 PULSE_SAVE_SECONDS = 60  # a lost pulse is lost for good
 OLD_DOMAIN = "ems_esp_boiler_monitor"
 EVENT = f"{DOMAIN}_heating_message"
@@ -55,6 +57,7 @@ class HeatingMonitor:
 
     def __init__(self, hass, entry, controller):
         self._windows, self._unsubscribe_windows = (), None
+        self._worded, self._gone, self.silent = {}, {}, {}
         self.hass = hass
         self.entry = entry
         self.controller = controller
@@ -169,7 +172,12 @@ class HeatingMonitor:
     @callback
     def apply(self):
         """Take over settings saved in the panel."""
+        style = self.settings.get("ai_style")
         self.settings = self._stored()
+        if self.settings["ai_style"] != style:
+            # The new character speaks at once.
+            self.memory.pop("said", None)
+            self._worded = {}
         self._ran = None
         self._tick()
         # The devices of the zones follow the new settings now.
@@ -193,7 +201,82 @@ class HeatingMonitor:
                 self._unsubscribe_states = async_track_state_change_event(
                     self.hass, sorted(set(found.values())), self._changed)
         self._watch_windows()
+        self._listen()
         self._changed(regulate=True)
+
+    def _name(self, entity):
+        state = self.hass.states.get(entity)
+        if state is not None and isinstance(name := state.attributes.get("friendly_name"), str) and name:
+            return name
+        registry = er.async_get(self.hass)
+        found = registry.async_get(entity) if hasattr(registry, "async_get") else None
+        name = found and (found.name or found.original_name)
+        return name if isinstance(name, str) and name else entity
+
+    def _listen(self):
+        """What HEM relies on and has fallen silent: shown, and told once until it is back."""
+        try:
+            control = self.settings["control"]
+            others = [getattr(self.controller, "entities", {}), self.entities,
+                      {key: control.get(key) for key in ("room", "outside", "outside_humidity", "weather")}]
+            wanted = watch.relied_on(control["zones"], self.entry.options.get("outlets", []), others, self._name)
+            # A gateway of the boiler that is silent as a whole has its own notice.
+            readings = set(self.entities.values())
+            if readings and all((state := self.hass.states.get(entity)) is None or state.state == "unavailable" for entity in readings):
+                wanted = {entity: label for entity, label in wanted.items() if entity not in readings}
+            told = self.memory.get("silent") or {}
+            self.silent = watch.silent(wanted, self.hass.states.get, dt_util.utcnow().timestamp(), self._gone, told)
+            new = [self.silent[entity] for entity in self.silent if entity not in told]
+            back = [label for entity, label in told.items()
+                    if entity in wanted and entity not in self.silent and entity not in self._gone]
+            if new:
+                parts = []
+                for why, start, then in (("gone", "Neodpovídá", "Zkontroluj baterii, napájení nebo spojení."),
+                                         ("stuck", "Přes 12 hodin nehlásí nic nového", "Zkontroluj baterii čidla.")):
+                    if labels := [label for label, found in new if found == why]:
+                        parts.append(f"{start}: {', '.join(watch.listed(labels))}. {then}")
+                self.record("sensor", " ".join(parts), notify="notify_entities", title="🔌 Čidla a zařízení")
+            if back:
+                self.record("sensor", f"Zase odpovídá: {', '.join(watch.listed(back))}.")
+            if new or back or told.keys() != self.silent.keys():
+                self.memory["silent"] = {entity: label for entity, (label, _) in self.silent.items()}
+                self.save_soon()
+        except Exception:  # a look at the sensors must never stop the heating
+            _LOGGER.exception("The entities could not be checked")
+
+    def _silent_labels(self):
+        return watch.listed(label for label, _ in self.silent.values())
+
+    def rewording(self):
+        return bool(self.settings["review_ai"] and self.settings["ai_notices"])
+
+    async def reword(self, text, about=""):
+        """The same notice in other words and in the chosen character; the text itself when that cannot be had."""
+        if not self.rewording():
+            return text
+        now = dt_util.utcnow().timestamp()
+        self._worded = {key: found for key, found in self._worded.items() if now - found[0] < SAME_WORDS_SECONDS}
+        found = self._worded.get(text)
+        if found is None:
+            found = self._worded[text] = (now, asyncio.ensure_future(self._reword(text, about)))
+        return await asyncio.shield(found[1])
+
+    async def _reword(self, text, about):
+        before = self.memory.get("worded", [])
+        try:
+            async with asyncio.timeout(20):
+                answer = await self._model(wording.reword_question(text, about, self.settings["ai_style"], before),
+                                           gemini.SPOKEN, "HEM upozornění", {"text": {"selector": {"text": {}}}})
+            names = [zone.get("name") for zone in self.settings["control"]["zones"]]
+            names += [self._appliance_name(item) for item in self.entry.options.get("outlets", []) if item.get("enabled")]
+            new = wording.reworded(text, answer.get("text"), [name for name in names if name])
+        except Exception as err:  # the notice goes out as it was
+            _LOGGER.debug("The notice could not be reworded: %s", type(err).__name__)
+            return text
+        if new is None:
+            return text
+        self.memory["worded"] = [*before, new][-3:]
+        return new
 
     def _watch_windows(self):
         """A window opened or shut shows at once, not with the next look."""
@@ -302,7 +385,7 @@ class HeatingMonitor:
             review = self._review(now, {"burner": None, "outdoor": None}, None, {}, {"enabled": False})
             self.store.async_delay_save(self._snapshot, 2)
             self.controller._publish("heating", {"state": "off", "enabled": False, "review": review, "rooms": self._rooms(), "power_day": self._power_day(), "windows": self.thermostat.windows(),
-                                                 "sentences": self.memory.get("sentences")})
+                                                 "sentences": self.memory.get("sentences"), "silent": self._silent_labels()})
             return
         values = self.values = {field: self._read(field) for field in FIELDS}
         found = mode(values)
@@ -316,6 +399,8 @@ class HeatingMonitor:
             self.tank.look(values)
         control = self.thermostat.published
         warnings = [*self._watch(now, values, found), *self.thermostat.warnings, *self.tank.warnings]
+        if self.silent:
+            warnings.append(f"Neodpovídá: {', '.join(self._silent_labels())}")
         if control["enabled"]:
             found_outside = values["outdoor"] if values["outdoor"] is not None else control["outside"]
             values = {**values, "outdoor": found_outside}
@@ -346,6 +431,7 @@ class HeatingMonitor:
             "power_day": self._power_day(),
             "windows": self.thermostat.windows(),
             "sentences": self.memory.get("sentences"),
+            "silent": self._silent_labels(),
             "tank": self.tank.published,
         })
         if now.timestamp() >= self._next_save:
@@ -424,7 +510,7 @@ class HeatingMonitor:
                          over=None if room is None or target is None else room - target, appliances=appliances,
                          energy=energy, wind=self._wind())
         if self.settings["review_ai"] and now.hour >= 5 and self.memory.get("review_ai") != day:
-            if question := self.review.question(day, self._own_control(), self.knobs()):
+            if question := self.review.question(day, self._own_control(), self.knobs(), self.settings["ai_style"]):
                 self.memory["review_ai"] = day
                 self._asking = True
                 self.entry.async_create_background_task(self.hass, self._ask(day, question), "HEM daily review")
@@ -436,21 +522,30 @@ class HeatingMonitor:
             self.record("review", " ".join(part for part in (
                 "Denní vyhodnocení:", worse, proposal["why"], "Návrh:", proposal["text"],
                 "Potvrdíš ho v HEM v Nastavení → Vyhodnocení.") if part), notify="notify_task")
-        self._talk(now, report, energy, values, control)
+        self._talk(now, report, energy, values, control, today)
         return report
 
-    def _talk(self, now, report, energy, values, control):
+    def _talk(self, now, report, energy, values, control, today=None):
         """A few sentences about the house for the card, asked anew every few hours of the day."""
         slot = max((hour for hour in SPOKEN_HOURS if hour <= now.hour), default=None)
-        key = f"{now.date().isoformat()}:{slot}:3"
+        key = f"{now.date().isoformat()}:{slot}:4"
         # Nothing is asked until the house has something to tell; right after a start its sensors are still silent.
         if not self.settings["review_ai"] or slot is None or now.hour >= QUIET_HOUR or self.memory.get("said") == key \
                 or self._saying or not energy or (dt_util.utcnow() - self._up).total_seconds() < SETTLE_SECONDS:
             return
         diagnostics = getattr(self.controller, "diagnostics", {})
         figures = diagnostics.get("ev") or {}
-        running = [self._appliance_name(item, self.hass.states.get(item["entity"]))
-                   for item in (diagnostics.get("outlets") or {}).get("outlets", []) if item.get("on")]
+        appliances = []
+        for item in (diagnostics.get("outlets") or {}).get("outlets", []):
+            if not item.get("enabled") or item.get("protection_only"):
+                continue
+            watts = item.get("measured_w")
+            appliances.append({"nazev": self._appliance_name(item, self.hass.states.get(item["entity"])),
+                               "bezi": item.get("on") if watts is None else watts > 5,
+                               "prikon_W": None if watts is None else round(watts),
+                               "dnes_kWh": (item.get("statistics") or {}).get("today_kwh")})
+        tariff = figures.get("tariff_plan") or {}
+        at = lambda stamp: f"{datetime.fromtimestamp(stamp, now.tzinfo):%H:%M}" if stamp else None  # noqa: E731
         rooms = [{"mistnost": room["name"], "teplota": room["temperature"], "vlhkost": room["humidity"],
                   "okno": {"open": "otevřené", "closed": "zavřené"}.get(room.get("window_now")),
                   "rada": (room.get("air") or {}).get("text")} for room in self.thermostat.rooms() if room["id"] != "*"]
@@ -460,17 +555,27 @@ class HeatingMonitor:
         if source == "síť":
             load = figures.get("house_bypass_w")
             load = figures.get("house_estimate_w") if load is None else load
-        state = {"cas": f"{now:%H:%M}", "baterie_procent": figures.get("battery_soc"), "solar_W": figures.get("pv_w"),
+        # Of the car only whether it charges: its battery is not for the dashboard.
+        state = {"cas": f"{now:%H:%M}", "solar_W": figures.get("pv_w"),
+                 "predpoved_solaru_dnes_kWh": figures.get("pv_forecast_today_kwh"),
+                 "baterie_domu_procent": figures.get("battery_soc"), "baterie_domu_plna_za_min": figures.get("battery_eta_min"),
+                 "baterie_domu_vydrzi_min": figures.get("battery_empty_min"),
                  "dum_napaji": {"síť": "síť", "FVE": "měnič"}.get(source), "odber_domu_W": load, "auto_nabiji": figures.get("vehicle_charging"),
-                 "auto_procent": figures.get("vehicle_soc"), "dnes": energy, "venku_C": values.get("outdoor"),
+                 "nizky_tarif_ted": tariff.get("low"), "tarif_plati_do": at(tariff.get("until")),
+                 "dalsi_nizky_tarif_od": at(tariff.get("next_low_start")), "cena_elektriny_kc_kWh": figures.get("price_kwh"),
+                 "dnes": energy, "plyn_dnes_m3": (today or {}).get("gas"), "venku_C": values.get("outdoor"),
+                 "tepla_voda_C": values.get("water_temperature"),
                  "topeni": control.get("text") if control.get("enabled") else None, "mistnosti": rooms,
-                 "spotrebice_bezi": running, "upozorneni": list(self.thermostat.warnings)}
+                 "spotrebice": appliances, "upozorneni": list(self.thermostat.warnings), "neodpovida": self._silent_labels()}
         past = {"vcera": [item["text"] for item in report["findings"]], "rada_AI": report["advice"],
                 "navrh": (report["proposal"] or {}).get("text"), "prijata_zmena": self.review.applied,
                 "odmitnute_navrhy": self.review.refused}
         self.memory["said"] = key
         self._saying = True
-        self.entry.async_create_background_task(self.hass, self._say(sentences_question(state, past)), "HEM house sentences")
+        question = sentences_question(state, past, self.settings["ai_style"],
+                                      [line for line in (self.memory.get("sentences") or {}).get("lines", [])
+                                       if not wording.CAR_BATTERY.search(line)])
+        self.entry.async_create_background_task(self.hass, self._say(question), "HEM house sentences")
 
     async def _say(self, question):
         try:
@@ -665,7 +770,7 @@ class HeatingMonitor:
         return warnings
 
     @callback
-    def record(self, kind, text, *, notify=None):
+    def record(self, kind, text, *, notify=None, title="🔥 Topení"):
         message = {"time": dt_util.utcnow().isoformat(), "kind": kind, "text": text}
         self.messages = [message, *self.messages[:KEPT_MESSAGES - 1]]
         self.store.async_delay_save(self._snapshot, 5)
@@ -676,15 +781,15 @@ class HeatingMonitor:
         if notify and self.settings[notify]:
             for target in notify_targets(self.settings["notify"] or self.controller.config["ev_notify_service"]):
                 # A fault and the water pressure do not wait for other notices.
-                job = self._send(target, text, notify in ("notify_fault", "notify_pressure"))
+                job = self._send(target, text, notify in ("notify_fault", "notify_pressure"), title)
                 self.entry.async_create_background_task(self.hass, job, "HEM heating notification")
 
-    async def _send(self, target, text, urgent=False):
+    async def _send(self, target, text, urgent=False, title="🔥 Topení"):
         if not target.startswith(SPEAKERS):
             text = f"{text}\n{dt_util.now().strftime('%H:%M')}"
         try:
             async with asyncio.timeout(8):
-                await send_notice(self.hass, target, "🔥 Topení", text,
+                await send_notice(self.hass, target, title, text,
                                   {"url": "/smart-energy", "clickAction": "/smart-energy"}, now=urgent)
         except (HomeAssistantError, TimeoutError):
             self.controller.audit.record("automatic", "appliance_notification", None, error="Oznámení se nepodařilo odeslat.")

@@ -89,3 +89,25 @@ def test_the_wait_is_over_and_the_only_notice_stays_as_it_was():
 
     asyncio.run(run())
     assert calls == [("notify", "mobile_app_a", {"title": "T", "message": "M", "data": {"tag": "a"}})]
+
+
+def test_a_notice_is_said_in_other_words_by_the_box_and_its_figures_stay():
+    class Voice:
+        def rewording(self):
+            return True
+
+        async def reword(self, text, about):
+            return f"{about}: {text.upper()}"
+
+    hass, calls, box, jobs, _ = queued(0)
+    box.voice = Voice()
+
+    async def run():
+        assert await send_notice(hass, "notify.mobile_app_a", "Pračka", "dopráno\n12:00") and not calls  # the sender does not wait
+        for job in jobs:
+            await job
+        box.voice = None
+        await send_notice(hass, "notify.mobile_app_a", "Pračka", "znovu", now=True)
+
+    asyncio.run(run())
+    assert [data["message"] for _, _, data in calls] == ["Pračka: DOPRÁNO\n12:00", "znovu"]

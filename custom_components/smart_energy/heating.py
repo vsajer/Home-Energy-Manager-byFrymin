@@ -9,13 +9,14 @@ from re import fullmatch, match
 
 from .const import valid_notify_targets
 from .programs import away_offset, clean_rows, stretch
+from .wording import STYLES
 
 SOURCES = ("gas", "pump", "electric", "solid", "district", "none")  # none: a house where only the water is heated
 WATERS = ("none", "flow", "tank", "electric")  # electric: a tank of its own, which the main source does not heat
 EMITTERS = ("radiator", "floor", "both")
 SWITCHES = {"enabled": False, "coil": False,
             "notify_fault": True, "notify_offline": True, "notify_pressure": True, "notify_task": True,
-            "review_ai": False}
+            "notify_entities": True, "ai_notices": True, "review_ai": False}
 # At home, outside the times of the program and away.
 PRESETS = ("home", "sleep")
 # °C added to the wanted temperature at home while the weather is like this: more means more heat.
@@ -546,6 +547,7 @@ def clean(raw):
     if result["water"] != "tank":
         result["coil"] = result["water"] == "electric"
     result["show_unit"] = _choice(raw.get("show_unit", "m3"), SHOW_UNITS, "jednotka plynu")
+    result["ai_style"] = _choice(raw.get("ai_style", "friendly"), tuple(STYLES), "povaha AI")
     result["model"] = _text(raw.get("model", ""), 80, "název")
     # Where the notices of the heating go; empty means the outputs chosen for the car.
     result["notify"] = _text(raw.get("notify", ""), 512, "výstupy upozornění")
