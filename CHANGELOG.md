@@ -1,5 +1,10 @@
 # Změny
 
+## 7.6.1
+
+- Věty od AI o domě: odpověď v jednom odstavci se rozdělí na jednotlivé věty a neuseknou se.
+- HEM se AI ptá nejdřív 5 minut po startu, až čidla něco hlásí.
+
 ## 7.6.0
 
 - Věty od AI o domě: nad TH zónami na nástěnce běží krátké věty o tom, jak na tom dům je, co se zlepšilo nebo zhoršilo a co se vyplatí udělat. AI je obnovuje v 7, 10, 13, 16 a 19 h (chce zapnutou AI ve Vyhodnocení). Klepnutím se ukážou všechny, vypnout jdou v nastavení karty. Do Googlu se k tomu posílají i názvy místností s teplotou, vlhkostí a okny.
