@@ -1,5 +1,14 @@
 # Změny
 
+## 7.5.1
+
+- Upozornění už nechodí jedno za druhým: co přijde během 5 minut, přijde jako jedna zpráva. Poruchy, varování a výzva po připojení auta chodí hned. Dobu změníš v EV → Oznámení (0 = hned).
+- Denní vyhodnocení má vlastní záložku Nastavení → Vyhodnocení, i s klíčem pro AI. Týká se celého domu a běží i bez zapnutého topení.
+- Nové nastavení topení „Pak znovu topit, až klesne pod cíl o“: po překmitu počká, dokud teplota neklesne pod cíl.
+- Vyhodnocení bere v úvahu vítr: řekne, když foukalo víc než obvykle.
+- Blesk na baterii svítí jen při nabíjení.
+- Rozkliknutý rámeček převezme barvu okraje karty.
+
 ## 7.5.0
 
 - AI pomáhá i se spotřebou: denní vyhodnocení vidí elektřinu domu, odběr ze sítě a jeho cenu a kolikrát se který spotřebič zapnul.

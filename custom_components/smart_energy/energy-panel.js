@@ -1,10 +1,10 @@
-import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=7.5.0";
+import { ApplianceEditor, SentenceEditor, phonePicker, switches, applianceTypes, describeRule, guessType, outputTargets, tabStrip, typeOptions, typeSettings, rememberRooms } from "./appliance-editor.js?v=7.5.1";
 const numberFormat = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1 });
 
-import { ART, artStyles, showArt } from "./appliance-art.js?v=7.5.0";
-import { skyMoves, tellIfOld, applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, zonesSky, zonesFrame, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=7.5.0";
-import "./prices.js?v=7.5.0";
-import { entityMatches, heatsTank } from "./heating.js?v=7.5.0";
+import { ART, artStyles, showArt } from "./appliance-art.js?v=7.5.1";
+import { skyMoves, tellIfOld, applianceAlert, applianceArt, applianceLook, applianceProgram, boilerActionLabels, boilerPressed, boilerPresetLabels, lastReading, setSwitchState, switchFace, switchStyles, thermostatReading, calm, deviceStyles, pageStyles, zonesSky, zonesFrame, paceDraw, SKINS, SKIES, skin, sky } from "./energy-cockpit.js?v=7.5.1";
+import "./prices.js?v=7.5.1";
+import { entityMatches, heatsTank } from "./heating.js?v=7.5.1";
 Object.assign(switches, { face: switchFace, set: setSwitchState });
 
 const layout = `
