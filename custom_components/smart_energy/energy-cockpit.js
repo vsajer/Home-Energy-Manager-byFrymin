@@ -469,9 +469,9 @@ class SmartEnergySolar extends HTMLElement {
       .cell .bolt { fill:color-mix(in srgb,var(--battery-color) var(--bolt,20%),#fff); stroke:#0b0d0e; stroke-width:7; filter:drop-shadow(0 0 4px var(--battery-color)); }
       /* Above a low charge the bolt has a dark ground, so it can keep the colour. */
       .cell[data-low-charge] { --bolt:85%; }
-      /* The slices speak for themselves; the bolt comes only with a flow. */
-      .cell:not([data-flow]) .bolt { display:none; }
-      .cell[data-flow="charge"] .bolt { animation:cell-charge 1.6s ease-in-out infinite; }
+      /* The slices speak for themselves; the bolt comes only while the battery charges. */
+      .cell:not([data-charging]) .bolt { display:none; }
+      .cell[data-charging] .bolt { animation:cell-charge 1.6s ease-in-out infinite; }
       @keyframes cell-charge { 50% { opacity:.45; } }
       @media (prefers-reduced-motion: reduce) { .cell .bolt { animation:none !important; } }
       .loads[data-five] .node { width:19.5%; padding-inline:1px; }
@@ -965,9 +965,8 @@ class SmartEnergySolar extends HTMLElement {
     const cell = root.querySelector(".cell"), soc = Number.isFinite(data.battery_soc) ? data.battery_soc : null;
     fillStack(cell, soc);
     cell.toggleAttribute("data-low-charge", soc === null || soc < 35);
-    // The bolt glows while the battery works and pulses while it charges.
-    if (battery) cell.dataset.flow = battery > 0 ? "charge" : "discharge";
-    else delete cell.dataset.flow;
+    // The bolt pulses only while the battery charges.
+    cell.toggleAttribute("data-charging", battery > 0);
     updateGauge(root, "pv", pv, data.pv_capacity_w);
     // Without a grid meter the bypass shows what the house takes from the grid.
     updateGauge(root, "grid", gridWatts ?? (fromGrid ? bypass : null), data.grid_capacity_w);
