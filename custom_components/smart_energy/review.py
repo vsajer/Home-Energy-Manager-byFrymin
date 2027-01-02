@@ -141,9 +141,10 @@ class Review:
             words.append(f"venku {number(now['outside'])} °C")
         if now["wind"] is not None:
             words.append(f"vítr {number(now['wind'], 0)} km/h")
-        words.append(f"starty hořáku {now['starts']}, z toho krátké {round(now['short'] * now['starts'])}")
-        line = ", ".join(words)
-        found.append(("info", line[0].upper() + line[1:] + "."))
+        if now["gas"] is not None or now["starts"]:
+            words.append(f"starty hořáku {now['starts']}, z toho krátké {round(now['short'] * now['starts'])}")
+        if line := ", ".join(words):
+            found.append(("info", line[0].upper() + line[1:] + "."))
         if now["grid_kwh"] is not None:
             house = "" if now["house_kwh"] is None else f"dům {number(now['house_kwh'])} kWh, "
             cost = "" if now["grid_kc"] is None else f" za {number(now['grid_kc'], 0)} Kč"

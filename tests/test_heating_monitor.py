@@ -654,3 +654,11 @@ def test_only_controlled_appliances_may_be_retimed(house):
     assert set(knobs) == {"boiler_priority", "priority:switch.washer", "min_on_s:switch.washer",
                           "min_off_s:switch.washer"}
     assert knobs["min_off_s:switch.washer"]["reach"] == 300
+
+
+def test_the_daily_review_goes_on_without_the_heating(house):
+    house.settings["enabled"] = False
+    house.start()
+    assert house.monitor.review.days
+    report = house.published["review"]
+    assert "7 celých dnech" in report["note"] and report["proposal"] is None

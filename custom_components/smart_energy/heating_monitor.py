@@ -281,7 +281,10 @@ class HeatingMonitor:
             self.values, self._usable = {}, None
             self.thermostat.look(None, None)
             self.tank.look(None)
-            self.controller._publish("heating", {"state": "off", "enabled": False, "rooms": self._rooms(), "power_day": self._power_day(), "windows": self.thermostat.windows()})
+            # The daily review is of the whole house: it goes on without the heating.
+            review = self._review(now, {"burner": None, "outdoor": None}, None, {}, {"enabled": False})
+            self.store.async_delay_save(self._snapshot, 2)
+            self.controller._publish("heating", {"state": "off", "enabled": False, "review": review, "rooms": self._rooms(), "power_day": self._power_day(), "windows": self.thermostat.windows()})
             return
         values = self.values = {field: self._read(field) for field in FIELDS}
         found = mode(values)
@@ -409,7 +412,7 @@ class HeatingMonitor:
             worse = " ".join(item["text"] for item in report["findings"] if item["kind"] == "worse")
             self.record("review", " ".join(part for part in (
                 "Denní vyhodnocení:", worse, proposal["why"], "Návrh:", proposal["text"],
-                "Potvrdíš ho v HEM v kartě topení.") if part), notify="notify_task")
+                "Potvrdíš ho v HEM v Nastavení → Vyhodnocení.") if part), notify="notify_task")
         return report
 
     def set_ai_key(self, key):
@@ -598,14 +601,17 @@ class HeatingMonitor:
             self.hass.bus.async_fire(f"{OLD_DOMAIN}_message", message)
         if notify and self.settings[notify]:
             for target in notify_targets(self.settings["notify"] or self.controller.config["ev_notify_service"]):
-                self.entry.async_create_background_task(self.hass, self._send(target, text), "HEM heating notification")
+                # A fault and the water pressure do not wait for other notices.
+                job = self._send(target, text, notify in ("notify_fault", "notify_pressure"))
+                self.entry.async_create_background_task(self.hass, job, "HEM heating notification")
 
-    async def _send(self, target, text):
+    async def _send(self, target, text, urgent=False):
         if not target.startswith(SPEAKERS):
             text = f"{text}\n{dt_util.now().strftime('%H:%M')}"
         try:
             async with asyncio.timeout(8):
-                await send_notice(self.hass, target, "🔥 Topení", text, {"url": "/smart-energy", "clickAction": "/smart-energy"})
+                await send_notice(self.hass, target, "🔥 Topení", text,
+                                  {"url": "/smart-energy", "clickAction": "/smart-energy"}, now=urgent)
         except (HomeAssistantError, TimeoutError):
             self.controller.audit.record("automatic", "appliance_notification", None, error="Oznámení se nepodařilo odeslat.")
 

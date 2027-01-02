@@ -607,12 +607,14 @@ const layout = `
         <a class="settings" href="/smart-energy/nastaveni/mistnosti" data-settings-link="mistnosti">TH zóny</a>
         <a class="settings" href="/smart-energy/nastaveni/spotrebice" data-settings-link="spotrebice">Spotřebiče</a>
         <a class="settings" href="/smart-energy/nastaveni/ceny" data-settings-link="ceny">Ceny</a>
+        <a class="settings" href="/smart-energy/nastaveni/vyhodnoceni" data-settings-link="vyhodnoceni">Vyhodnocení</a>
         <a class="settings" href="/smart-energy/protokol" data-settings-link="protokol">Protokol</a>
       </nav>
     </div>
   <main class="settings-page" hidden>
     <div class="detail">
-      <section class="card full tuning" data-settings-view="solar wallbox topeni spotrebice mistnosti ceny">
+      <section class="card full tuning" data-settings-view="solar wallbox topeni spotrebice mistnosti ceny vyhodnoceni">
+      <smart-energy-heating-review data-settings-view="vyhodnoceni"></smart-energy-heating-review>
       <smart-energy-prices data-settings-view="ceny"></smart-energy-prices>
       <smart-energy-gas-prices data-settings-view="ceny"></smart-energy-gas-prices>
       <smart-energy-heating-settings data-settings-view="topeni mistnosti"></smart-energy-heating-settings>
@@ -814,7 +816,7 @@ const applianceModeKeys = { ...Object.fromEntries(Object.entries(applianceModes)
   "Auto z FVE": "solar" };
 const outletNumbers = ["watts", "min_on_s", "min_off_s"];
 const settingsTitles = { solar: "Solární systém", wallbox: "EV", topeni: "Topení a bojler",
-  spotrebice: "Spotřebiče", mistnosti: "TH zóny", notifikace: "Oznámení", ceny: "Ceny" };
+  spotrebice: "Spotřebiče", mistnosti: "TH zóny", notifikace: "Oznámení", ceny: "Ceny", vyhodnoceni: "Vyhodnocení" };
 const viewAliases = { bojler: "topeni", auto: "wallbox", notifikace: "wallbox", limity: "solar", kokpit: "spotrebice", entity: "spotrebice" };
 const deviceRoles = {
   // Order: solar, battery, EPS, grid, ATS, inverter.
@@ -1011,6 +1013,7 @@ const settingGroups = [
     ev_notify_connected: "Připojení auta", ev_notify_session: "Začátek a konec nabíjení",
     ev_notify_preheat: "Začátek a konec předehřevu", ev_notify_protection: "Porucha nebo omezení měniče",
     ev_notify_actions: "Tlačítka pro volbu režimu při připojení",
+    notify_wait_min: "Upozornění sbírat a posílat najednou po (min, 0 = hned)",
   }, "wallbox"],
   ["Spirála", {
     boiler_w: "Orientační příkon spirály (W), SOLAR čeká na takový přebytek",
@@ -1599,6 +1602,9 @@ class SmartEnergyPanel extends HTMLElement {
       this.shadowRoot.querySelector("smart-energy-prices").open(this.currentHass,
         (type, changes) => this.callSettings(type, changes));
       this.openHeating("prices");
+    }
+    if (page === 1 && this.settingsView === "vyhodnoceni" && this.currentHass && this.panelConfig) {
+      this.openHeating("review", ".settings-page ");
     }
     if (page === 1 && ["topeni", "mistnosti"].includes(this.settingsView) && this.currentHass && this.panelConfig) {
       this.openHeating("settings", ".settings-page ");
@@ -2794,7 +2800,7 @@ class SmartEnergyPanel extends HTMLElement {
     const boiler = states[diagnostics.boiler]?.attributes ?? {};
     const outlets = states[diagnostics.outlets]?.attributes ?? {};
     const heating = states[diagnostics.heating ?? "sensor.smart_energy_heating"]?.attributes ?? {};
-    for (const element of this.shadowRoot.querySelectorAll(["detail", "program", "zones", "settings"].map((part) => "smart-energy-heating-" + part).join())) element.update(this.currentHass, heating);
+    for (const element of this.shadowRoot.querySelectorAll(["detail", "program", "zones", "settings", "review"].map((part) => "smart-energy-heating-" + part).join())) element.update(this.currentHass, heating);
     // The card of the zones takes its place on the overview once there is a zone to show.
     const zones = this.shadowRoot.querySelector(".overview-zones"), place = heating.rooms?.some((room) => room.id !== "*") ? "zones" : "none";
     if (zones.slot !== place) zones.slot = place;

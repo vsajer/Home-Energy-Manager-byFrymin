@@ -15,6 +15,7 @@ from .const import DOMAIN, NAME, SHORT_NAME, VERSION
 from .controller import EnergyController
 from .costs import EnergyCosts
 from .heating_monitor import HeatingMonitor
+from .notify_out import OUTBOX, Outbox
 from .history import EnergyHistory
 from .panel_api import async_register_commands
 from .priority import migrate_priorities, migrate_priority_range
@@ -120,6 +121,10 @@ async def async_setup_entry(hass, entry):
     costs = EnergyCosts(hass, entry.entry_id)
     await costs.load()
     controller = entry.runtime_data = EnergyController(hass, entry, audit, statistics, history, costs)
+    controller.outbox = hass.data[OUTBOX] = Outbox(
+        hass, lambda: controller.config["notify_wait_min"] * 60,
+        lambda job: entry.async_create_background_task(hass, job, "HEM notices"),
+        lambda: audit.record("automatic", "appliance_notification", None, error="Oznámení se nepodařilo odeslat."))
     controller.heating = HeatingMonitor(hass, entry, controller)
     await controller.heating.load()
     if key := entry.data.get("ai_key"):
@@ -163,6 +168,7 @@ async def async_setup_entry(hass, entry):
 
 
 async def _flush(controller):
+    await controller.outbox.flush()
     await controller.audit.flush()
     await controller.statistics.flush()
     await controller.history.flush()

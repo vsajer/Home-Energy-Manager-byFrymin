@@ -120,6 +120,8 @@ CONTROL_DEFAULTS = {
     "ev_notify_preheat": False,
     "ev_notify_protection": True,
     "ev_notify_actions": False,
+    # Notices that come within this many minutes leave as one.
+    "notify_wait_min": 5,
     "pv_reserve_w": 3000,
     "pv_capacity_w": 0,
     "grid_capacity_w": 0,
@@ -192,6 +194,7 @@ CONTROL_RANGES = {
     "solar_max_a": (6, 32), "night_a": (6, 32), "pv_reserve_w": (0, 20000), "pv_capacity_w": (0, 100000),
     "grid_capacity_w": (0, 100000),
     "inverter_limit_w": (1000, 50000), "power_max_age_s": (15, 600),
+    "notify_wait_min": (0, 60),
     "boiler_w": (1, 10000),
     "grid_reserve_w": (0, 10000),
     "grid_limit_a": (0, 250), "eps_reserve_w": (0, 10000), "eps_recovery_s": (0, 1800),

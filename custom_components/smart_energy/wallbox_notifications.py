@@ -72,7 +72,7 @@ class WallboxNotifications:
                     self._actions[action] = (profile, now + ACTION_LIFETIME, (plug.entity_id, plug.last_changed), config["ev_notify_service"])
                     choices.append({"action": action, "title": label, "authenticationRequired": True})
             selected = {"solar": "SOLAR", "night": "NT", "departure": "Předehřev", "waiting": "Čeká", "manual": "ON"}
-            await self._send(f"Auto připojeno. Režim: {selected.get(mode, 'Čeká')}.", self._car(), choices=choices)
+            await self._send(f"Auto připojeno. Režim: {selected.get(mode, 'Čeká')}.", self._car(), choices=choices, now=True)
         for key, started, ended, verb in (
             ("session", "Nabíjení auta začalo.", "Nabíjení auta skončilo.", "trvalo"),
             ("preheat", "Příprava vozidla začala.", "Příprava vozidla skončila.", "trvala"),
@@ -93,7 +93,7 @@ class WallboxNotifications:
             now = monotonic()
             if now - self._last_notice.get(protection, float("-inf")) >= 60:
                 self._last_notice[protection] = now
-                await self._send(protection, warning=True)
+                await self._send(protection, warning=True, now=True)
 
     async def handle_action(self, event):
         action = event.data.get("action")
@@ -114,23 +114,24 @@ class WallboxNotifications:
         try:
             await self.controller.run_manual(f"charge_profile_{profile}", None, event.context, notification_plug=plug_changed)
         except ValueError as err:
-            await self._send(str(err))
+            await self._send(str(err), now=True)
         else:
-            await self._send(CONFIRMATIONS[profile])
+            await self._send(CONFIRMATIONS[profile], now=True)
 
-    async def _send(self, message, details=(), *, choices=(), warning=False):
+    async def _send(self, message, details=(), *, choices=(), warning=False, now=False):
+        # An answer somebody waits for, and a warning, do not queue behind the other notices.
         figures = " · ".join([_clock(), *details])
         for output in notify_targets(self.controller.config["ev_notify_service"]):
             # A speaker reads the sentence only; figures belong on a screen.
             text = message if output.startswith(SPEAKERS) else f"{message}\n{figures}"
-            await self._send_to(output, text, choices, warning)
+            await self._send_to(output, text, choices, warning, now)
 
-    async def _send_to(self, target, message, choices, warning):
+    async def _send_to(self, target, message, choices, warning, now):
         data = {"url": "/smart-energy", "clickAction": "/smart-energy"}
         if choices:
             data["actions"] = choices
             data["tag"] = "hem-wallbox-plug"
         try:
-            await send_notice(self.hass, target, f"{'⚠️' if warning else '🚗'} HEM · Wallbox", message, data)
+            await send_notice(self.hass, target, f"{'⚠️' if warning else '🚗'} HEM · Wallbox", message, data, now=now)
         except HomeAssistantError:
             self.controller.audit.record("automatic", "wallbox_notification", error="Oznámení se nepodařilo odeslat.")

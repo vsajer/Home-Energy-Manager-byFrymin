@@ -1,5 +1,9 @@
-"""Deliver one notice to a phone, a notify service or entity, or speak it on a media player."""
+"""Deliver notices to a phone, a notify service or entity, or speak them on a media player.
 
+What comes close together leaves as one message, so that the phone does not keep ringing.
+"""
+
+import asyncio
 from re import search
 from unicodedata import combining, normalize
 
@@ -45,8 +49,74 @@ def _voice(hass):
     return next((item for item in voices if "cs" in item.split(".")[1].split("_")), voices[0] if voices else None)
 
 
-async def send_notice(hass, target, title, message, data=None):
-    """Return False when the target cannot be reached now."""
+OUTBOX = "smart_energy_outbox"
+
+
+def _joined(target, batch):
+    """One title, text and data out of the notices that waited for the same output."""
+    if len(batch) == 1:
+        return batch[0]
+    if target.startswith(("media_player.", "assist_satellite.")):
+        spoken = [message if message.endswith((".", "!", "?")) else message + "." for _, message, _ in batch]
+        return batch[0][0], " ".join(spoken), None
+    data = {"url": "/smart-energy", "clickAction": "/smart-energy"}
+    buttons = [extra["actions"] for *_, extra in batch if extra and "actions" in extra]
+    # Buttons of two notices would not tell which one they answer.
+    if len(buttons) == 1:
+        data["actions"] = buttons[0]
+    lines = [f"{title}: " + message.replace("\n", " · ") for title, message, _ in batch]
+    return f"HEM · {len(batch)} upozornění", "\n".join(lines), data
+
+
+class Outbox:
+    """Hold notices for a while and send each output one message with all of them."""
+
+    def __init__(self, hass, wait, spawn, failed):
+        self.hass, self.wait, self.spawn, self.failed = hass, wait, spawn, failed
+        self.waiting = {}
+
+    def add(self, target, title, message, data):
+        batch = self.waiting.get(target)
+        if batch is None:
+            batch = self.waiting[target] = {}
+            self.spawn(self._later(target, batch))
+        # The newer word on the same thing replaces the older one, as a tag does on a phone.
+        key = (data or {}).get("tag") or (title, message.partition("\n")[0])
+        batch.pop(key, None)
+        batch[key] = (title, message, data)
+
+    async def _later(self, target, batch):
+        await asyncio.sleep(self.wait())
+        # Not when these went out earlier and a new batch is waiting by now.
+        if self.waiting.get(target) is batch:
+            await self._send(target)
+
+    async def _send(self, target):
+        batch = list(self.waiting.pop(target, {}).values())
+        if not batch:
+            return
+        try:
+            async with asyncio.timeout(8):
+                await _deliver(self.hass, target, *_joined(target, batch))
+        except Exception:  # whatever the other integration raises, the next notices still go
+            self.failed()
+
+    async def flush(self):
+        """Send what waits right away, before a restart."""
+        for target in list(self.waiting):
+            await self._send(target)
+
+
+async def send_notice(hass, target, title, message, data=None, now=False):
+    """Queue a notice, or send an urgent one now. Return False when the target cannot be reached."""
+    box = (getattr(hass, "data", None) or {}).get(OUTBOX)
+    if not now and isinstance(box, Outbox) and box.wait():
+        box.add(target, title, message, data)
+        return True
+    return await _deliver(hass, target, title, message, data)
+
+
+async def _deliver(hass, target, title, message, data):
     domain, _, name = target.partition(".")
     if domain == "assist_satellite":
         # A voice satellite, such as a tablet with Kiosk Satellite, speaks with its own voice.

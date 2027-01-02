@@ -1,7 +1,7 @@
 import asyncio
 from types import SimpleNamespace
 
-from hem.notify_out import send_notice
+from hem.notify_out import OUTBOX, Outbox, send_notice
 
 
 def fake(services=(), states=()):
@@ -41,3 +41,51 @@ def test_notify_entity_and_missing_targets():
     assert calls == [("notify", "send_message", {"entity_id": "notify.echo_speak", "message": "M"})]
     assert not send(hass, "media_player.tv")
     assert not send(hass, "notify.gone")
+
+
+def queued(wait=60):
+    hass, calls = fake(services={"mobile_app_a"}, states=["tts.google_cs_cz", "media_player.kuchyn"])
+    jobs, failures = [], []
+    box = Outbox(hass, lambda: wait, jobs.append, lambda: failures.append(True))
+    hass.data = {OUTBOX: box}
+    return hass, calls, box, jobs, failures
+
+
+def test_notices_that_come_together_leave_as_one():
+    hass, calls, box, jobs, failures = queued()
+
+    async def run():
+        await send_notice(hass, "notify.mobile_app_a", "🧺 Pračka", "Doprala.\n12:05", {"tag": "a"})
+        await send_notice(hass, "notify.mobile_app_a", "💧 Větrání", "Vyvětrej.", {"tag": "b", "actions": [1]})
+        await send_notice(hass, "notify.mobile_app_a", "💧 Větrání", "Vyvětráno.", {"tag": "b"})
+        await send_notice(hass, "media_player.kuchyn", "x", "Doprala")
+        await send_notice(hass, "media_player.kuchyn", "x", "Otevři okno.")
+        assert not calls and len(jobs) == 2
+        await box.flush()
+
+    asyncio.run(run())
+    assert calls[0][2]["title"] == "HEM · 2 upozornění"
+    assert calls[0][2]["message"] == "🧺 Pračka: Doprala. · 12:05\n💧 Větrání: Vyvětráno."
+    assert "actions" not in calls[0][2]["data"] and calls[1][2]["message"] == "Doprala. Otevři okno."
+    assert len(calls) == 2 and not failures and not box.waiting
+    for job in jobs:
+        job.close()
+
+
+def test_urgent_notice_and_no_waiting_go_at_once():
+    hass, calls, box, jobs, _ = queued()
+    assert asyncio.run(send_notice(hass, "notify.mobile_app_a", "T", "M", now=True))
+    assert len(calls) == 1 and not jobs
+    hass, calls, box, jobs, _ = queued(wait=0)
+    assert asyncio.run(send_notice(hass, "notify.mobile_app_a", "T", "M")) and len(calls) == 1 and not jobs
+
+
+def test_the_wait_is_over_and_the_only_notice_stays_as_it_was():
+    hass, calls, box, jobs, _ = queued(wait=0.01)
+
+    async def run():
+        await send_notice(hass, "notify.mobile_app_a", "T", "M", {"tag": "a"})
+        await jobs[0]
+
+    asyncio.run(run())
+    assert calls == [("notify", "mobile_app_a", {"title": "T", "message": "M", "data": {"tag": "a"}})]
