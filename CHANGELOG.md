@@ -1,5 +1,14 @@
 # Změny
 
+## 7.6.0
+
+- Věty od AI o domě: nad TH zónami na nástěnce běží krátké věty o tom, jak na tom dům je, co se zlepšilo nebo zhoršilo a co se vyplatí udělat. AI je obnovuje v 7, 10, 13, 16 a 19 h (chce zapnutou AI ve Vyhodnocení). Klepnutím se ukážou všechny, vypnout jdou v nastavení karty. Do Googlu se k tomu posílají i názvy místností s teplotou, vlhkostí a okny.
+- Otevřené i zavřené okno se na kartě TH zón ukáže hned. Topení dál čeká podle nastavené doby.
+- Doporučená délka větrání se počítá z vlhkosti, teploty uvnitř a venku a z větru: jen tak dlouhá, jak je potřeba (3 až 15 minut).
+- I kratší větrání (od 1 minuty) se počítá a HEM pak 4 hodiny neradí větrat znovu.
+- AI v denním vyhodnocení vidí i větrání: jak trvalo dlouho a co udělalo s vlhkostí.
+- U TH zóny jde rozkliknout i voda ve vzduchu: graf doma a venku za 6 h, 24 h nebo 3 dny.
+
 ## 7.5.1
 
 - Upozornění už nechodí jedno za druhým: co přijde během 5 minut, přijde jako jedna zpráva. Poruchy, varování a výzva po připojení auta chodí hned. Dobu změníš v EV → Oznámení (0 = hned).
