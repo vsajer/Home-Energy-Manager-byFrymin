@@ -1,5 +1,15 @@
 # Změny
 
+## 7.7.0
+
+- Hlídání čidel a zařízení: když něco, na čem HEM stojí, 15 minut neodpovídá (nebo teploměr či vlhkoměr 12 hodin nic nenahlásí), dostaneš jedno konkrétní upozornění. Ukáže se i na kartě topení a nad TH zónami. Vypnout jde v Upozorněních topení.
+- Povaha AI (Vyhodnocení → Rada od AI): přátelská, vtipná, profesionální, stručná nebo komorník.
+- S AI chodí upozornění pokaždé trochu jinak napsaná; čísla a jména zůstávají. Poruchy a jiná naléhavá upozornění se nepřepisují. Vypnout jde tamtéž. Texty upozornění přitom jdou do Googlu.
+- Věty nad TH zónami radí za celý dům: soláry, domácí baterie, tarif, spotřebiče, topení i větrání. Baterii auta neuvádějí a AI ji ani nedostane.
+- Věty vždy jmenují konkrétní místnost nebo zařízení, neurčité se zahodí.
+- Nová volba karty „Jak se věty mění“: rotující text, přeblikávání, nebo všechny najednou.
+- Hlasová výzva k větrání řekne i vlhkost v místnostech.
+
 ## 7.6.2
 
 - Věty od AI o domě: když dům jede ze sítě, dostane AI skutečný odběr domu, ne nulu z měniče.
