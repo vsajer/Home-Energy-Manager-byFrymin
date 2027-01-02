@@ -245,3 +245,18 @@ def test_a_long_run_goes_on_to_the_overshoot_and_then_rests():
     assert step(1200, 22.0, True)["setpoint"] == 0
     assert step(1800, 20.9, False)["setpoint"] == 0
     assert step(4000, 20.9, False)["setpoint"] > 0
+
+
+def test_after_the_overshoot_it_waits_until_the_room_falls_under_the_target():
+    regulation = Regulation()
+    settings = SETTINGS | {"min_run": 30, "overshoot": .3, "undershoot": .2}
+
+    def step(now, room):
+        return regulation.step(now, settings, "gas", "radiator", {"main": (room, 21)}, -5, 35.0, False, False)["setpoint"]
+
+    assert step(0, 20.5) > 0
+    assert step(600, 21.3) == 0
+    # Back at the target, and long after the shortest rest, it still stands.
+    assert step(8000, 21.0) == 0
+    assert step(9000, 20.9) == 0
+    assert step(10000, 20.8) > 0

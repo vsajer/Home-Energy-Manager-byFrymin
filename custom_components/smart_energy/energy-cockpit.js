@@ -78,6 +78,10 @@ const skinStyles = skin === "classic" ? "" : `<style>
   /* The tiles of the zones are raised like the boxes of the other cards; the coloured edge below stays theirs. */
   .zone-tile:not([data-open]) { background:linear-gradient(150deg,#ffffff24,#ffffff0a 30%,#ffffff00 58%),#0d1522 !important;
     box-shadow:inset 0 1px 0 #ffffff40, inset 0 -3px 0 #00000066, 0 5px 11px #000a !important; }
+  /* An opened box takes the colour of the edge of its card, so one sees where it begins and ends. */
+  details.fold[open], details.settings-group[open], .device-entities[open], .optional-entities[open], details.heat-box[open],
+  details.heat-part[open], details.heat-house[open], details.heat-inner[open], details.zone-rule[open], details.zone-part[open],
+  .fixed-rules details[open] { border-color:${edge}${glows ? "b3" : "55"} !important; }
   /* The heading that stays at the top of a window is of the colour of the window. */
   .detail-dialog .panel-heading { background:#152032 !important; box-shadow:0 1px 0 ${second}4d; }
   .card-button[aria-pressed="true"] { border-color:${edge} !important;

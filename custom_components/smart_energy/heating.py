@@ -367,6 +367,8 @@ def clean_control(raw, emitter):
     # A boiler whose lowest power is more than the house takes: one long run and a long rest instead of many short.
     result["min_run"] = _number(raw.get("min_run", 0), 0, 120, "nejkratší běh hořáku")
     result["overshoot"] = _number(raw.get("overshoot", .3), .3, 2, "překmit nad cíl")
+    # After a stop for warmth: how far under the target the house falls before it is heated again.
+    result["undershoot"] = _number(raw.get("undershoot", 0), 0, 1, "pokles pod cíl")
     for key, default in zip(PRESETS, (21, 19)):
         result[key] = _number(raw.get(key, default), 5, 28, "teplota režimu")
     # Being away is a step down from being at home, never up. Until 5.3.1 it was a temperature of its own.

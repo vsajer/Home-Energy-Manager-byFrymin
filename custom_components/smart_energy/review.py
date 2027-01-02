@@ -31,6 +31,11 @@ def number(value, digits=1):
     return (text.rstrip("0").rstrip(".") if "." in text else text).replace(".", ",")
 
 
+def _windier(now, usual):
+    """Whether it blew clearly more than usual, both in km/h."""
+    return now is not None and usual is not None and now >= usual * 1.4 and now >= usual + 5
+
+
 def _appliance(values):
     """(name, kWh or None, times switched on or None) of a stored appliance day."""
     return (*values, None)[:3]
@@ -60,7 +65,7 @@ class Review:
     # -- what is collected --
 
     def look(self, day, since_midnight, *, burner=None, water=False, now=0, gas=None, outside=None, over=None,
-             appliances=(), energy=None):
+             appliances=(), energy=None, wind=None):
         """One look at the house. appliances: (key, name, kWh of today or None, on or None)."""
         row = self.days.get(day)
         if row is None:
@@ -82,6 +87,9 @@ class Review:
         if outside is not None:
             row["out_sum"] += outside
             row["out_n"] += 1
+        if wind is not None:
+            row["wind_sum"] = row.get("wind_sum", 0) + wind
+            row["wind_n"] = row.get("wind_n", 0) + 1
         if over is not None:
             row["over_sum"] += max(0, over)
             row["over_n"] += 1
@@ -108,6 +116,7 @@ class Review:
         outside = row["out_sum"] / row["out_n"] if row["out_n"] else None
         gas = row["gas"]
         return {"gas": gas, "outside": outside, "starts": row["starts"],
+                "wind": row["wind_sum"] / row["wind_n"] if row.get("wind_n") else None,
                 "short": row["short"] / row["starts"] if row["starts"] else 0,
                 "per_degree": None if gas is None or outside is None else gas / max(2, BASE_TEMP - outside),
                 "over": row["over_sum"] / row["over_n"] if row["over_n"] else None, "over_max": row["over_max"],
@@ -130,6 +139,8 @@ class Review:
             words.append(f"plyn {number(now['gas'])} m³")
         if now["outside"] is not None:
             words.append(f"venku {number(now['outside'])} °C")
+        if now["wind"] is not None:
+            words.append(f"vítr {number(now['wind'], 0)} km/h")
         words.append(f"starty hořáku {now['starts']}, z toho krátké {round(now['short'] * now['starts'])}")
         line = ", ".join(words)
         found.append(("info", line[0].upper() + line[1:] + "."))
@@ -149,6 +160,10 @@ class Review:
                 found.append(("worse" if change > 0 else "better",
                               f"Plyn na stupeň venkovního mrazu je o {round(abs(change) * 100)} % "
                               f"{'horší' if change > 0 else 'lepší'} než obvykle."))
+        winds = [item["wind"] for item in past if item["wind"] is not None]
+        if len(winds) >= NEEDED and _windier(now["wind"], median(winds)):
+            found.append(("info", f"Foukalo víc než obvykle ({number(now['wind'], 0)} místo {number(median(winds), 0)} km/h), "
+                                  "plyn může být vyšší i kvůli tomu."))
         starts = median(item["starts"] for item in past)
         if now["starts"] > starts * 1.5 and now["starts"] >= starts + 4:
             found.append(("worse", f"Hořák startoval {now['starts']}×, obvykle {number(starts, 0)}×."))
@@ -195,8 +210,10 @@ class Review:
             before, now = self.applied.get("before"), self._mean(after, metric)
             key = self.applied["setting"]
             if before and now and now > before * worse and key in knobs and knobs[key]["now"] == self.applied["to"]:
-                return self._proposal(today, key, knobs[key], self.applied["from"],
-                                      f"Po poslední změně {what} o {round((now / before - 1) * 100)} %.", revert=True)
+                why = f"Po poslední změně {what} o {round((now / before - 1) * 100)} %."
+                if metric == "per_degree" and _windier(self._mean(after, "wind"), self.applied.get("wind")):
+                    why += " V té době ale víc foukalo."
+                return self._proposal(today, key, knobs[key], self.applied["from"], why, revert=True)
             self.applied = None
         if (proposal := self._suggested(today, knobs)) is not None:
             return proposal
@@ -248,7 +265,7 @@ class Review:
                 "od 0 výš se běžící spotřebič nevypne jen kvůli chybějícímu přebytku.\n"
                 f"Povolená nastavení: {json.dumps(allowed, ensure_ascii=False)}\n"
                 "Dny (gas v m³, outside °C, starts = starty hořáku, short = podíl běhů pod 5 minut, per_degree = plyn na "
-                f"stupeň pod {BASE_TEMP} °C, over = °C nad cílem, house_kwh, solar_kwh, grid_kwh a grid_kc = odběr ze "
+                f"stupeň pod {BASE_TEMP} °C, wind = průměrný vítr v km/h, který potřebu tepla zvyšuje, over = °C nad cílem, house_kwh, solar_kwh, grid_kwh a grid_kc = odběr ze "
                 f"sítě a jeho cena, spotrebice = kWh za den a kolikrát se zapnul): {json.dumps(data, ensure_ascii=False)}")
 
     def answer(self, today, data):
@@ -295,7 +312,7 @@ class Review:
         if proposal["setting"] not in SETTINGS:
             metric = "grid_kc" if self._mean(rows, "grid_kc") is not None else "grid_kwh"
         self.applied = {"day": today, **{key: proposal[key] for key in ("setting", "name", "unit", "from", "to")},
-                        "metric": metric, "before": self._mean(rows, metric)}
+                        "metric": metric, "before": self._mean(rows, metric), "wind": self._mean(rows, "wind")}
 
     def refuse(self, today, proposal):
         self.refused[proposal["setting"]] = today

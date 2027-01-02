@@ -1094,6 +1094,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
             ${field("Nejvyšší teplota vody (°C)", '<input type="number" min="25" max="80" step="1" data-control="max_flow">')}
             ${field("Plyn: nejkratší běh a pauza (min, 0 = neurčovat)", '<input type="number" min="0" max="120" step="5" data-control="min_run">')}
             ${field("Topit až do překmitu nad cíl (°C)", '<input type="number" min="0.3" max="2" step="0.1" data-control="overshoot">')}
+            ${field("Pak znovu topit, až klesne pod cíl o (°C)", '<input type="number" min="0" max="1" step="0.1" data-control="undershoot">')}
             ${field("PRYČ: o kolik méně než DOMA (°C)", '<input type="number" min="-10" max="0" step="0.1" data-control="away_offset">')}
             ${field("Teplota při otevřeném okně (°C)", '<input type="number" min="5" max="25" step="0.1" data-control="window_target">')}
           </div>
@@ -1175,7 +1176,7 @@ class SmartEnergyHeatingSettings extends HeatingPart {
           <p class="hint">Klíč zůstane jen v tomhle Home Assistantu a posílá se pouze Googlu. Než ho použiješ, přečti si
             <a href="https://aistudio.google.com/docs/terms" target="_blank" rel="noopener noreferrer">podmínky Googlu</a>: mluví o profesním využití a v Evropě můžou u aplikací vyžadovat placenou verzi.</p>
           <p class="hint">Jednou denně pošle Gemini (s tvým klíčem), jinak AI vybrané v HA pro úkoly, souhrn posledních dnů: plyn, starty kotle,
-            teploty, elektřinu a spotřebu a spínání spotřebičů s jejich názvy. Navrhnout může nejkratší běh hořáku a překmit, prioritu auta
+            teploty, vítr, elektřinu a spotřebu a spínání spotřebičů s jejich názvy. Navrhnout může nejkratší běh hořáku a překmit, prioritu auta
             a bojleru a u řízených spotřebičů prioritu, nejkratší chod a pauzu. Nic se nezmění bez tvého potvrzení a ochrany měniče nemění.</p></details>
         <details class="fold"><summary>Údržba</summary>
           <p class="hint">Název, termín a po kolika měsících se opakuje (0 = jednou).</p>

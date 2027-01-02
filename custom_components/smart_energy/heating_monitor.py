@@ -360,6 +360,15 @@ class HeatingMonitor:
                                               "high": 3600, "reach": max(300, value), "whole": True}
         return found
 
+    def _wind(self):
+        """The wind outside in km/h as the weather tells it, or None."""
+        entity = self.settings.get("control", {}).get("weather")
+        state = self.hass.states.get(entity) if entity else None
+        speed = None if state is None else state.attributes.get("wind_speed")
+        if type(speed) not in (int, float):
+            return None
+        return speed * {"m/s": 3.6, "mph": 1.609, "kn": 1.852, "ft/s": 1.097}.get(state.attributes.get("wind_speed_unit"), 1)
+
     def review_report(self, now):
         return self.review.report(now.date().isoformat(), self._own_control(), self.knobs())
 
@@ -387,7 +396,7 @@ class HeatingMonitor:
         self.review.look(day, since, burner=values["burner"], water=found == "water",
                          now=now.timestamp(), gas=today.get("gas"), outside=values["outdoor"],
                          over=None if room is None or target is None else room - target, appliances=appliances,
-                         energy=energy)
+                         energy=energy, wind=self._wind())
         if self.settings["review_ai"] and now.hour >= 5 and self.memory.get("review_ai") != day:
             if question := self.review.question(day, self._own_control(), self.knobs()):
                 self.memory["review_ai"] = day

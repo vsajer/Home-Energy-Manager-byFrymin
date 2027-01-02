@@ -140,3 +140,15 @@ def test_a_change_of_consumption_is_judged_by_the_cost_from_the_grid():
     changed = {**KNOBS, "min_off_s:switch.washer": {**KNOBS["min_off_s:switch.washer"], "now": 360}}
     back = review.propose(day(17), CONTROL, changed)
     assert back["revert"] and (back["from"], back["to"]) == (360, 60) and "100 %" in back["why"]
+
+
+def test_a_windier_day_is_told_and_the_wind_kept_with_a_change():
+    review = filled(8)
+    for row in review.days.values():
+        row.update(wind_sum=100.0, wind_n=10)
+    review.days[day(7)].update(wind_sum=250.0)
+    texts = [text for _, text in review.findings(day(8))[1]]
+    assert any("vítr 25 km/h" in text for text in texts) and any("Foukalo víc" in text for text in texts)
+    review.answer(day(8), {"setting": "min_run", "value": 45})
+    review.accept(day(8), review.report(day(8), CONTROL)["proposal"])
+    assert review.applied["wind"] > 10

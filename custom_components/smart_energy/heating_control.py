@@ -308,14 +308,16 @@ class Regulation:
         # Long runs, where asked for: one run up to the overshoot, then a rest at least as long as the shortest run.
         long_run = settings.get("min_run", 0) * 60 if source == "gas" else 0
         overshoot = settings.get("overshoot", WARM)
+        under = settings.get("undershoot", 0)
         if least is None:
             self.warm = False
         elif not self.warm:
             if least >= overshoot:
                 self.warm, self.warmed = True, now
         else:
-            # A short stop is waited out, unless a room got clearly colder than its target (the program raised it).
-            self.warm = least > 0 or least > -WARM and now - self.warmed < max(WARM_REST, long_run)
+            # It stands until the rooms fall that far under the target. A short stop is waited out, unless a room got
+            # clearly colder than its target (the program raised it).
+            self.warm = least > -under or least > -max(WARM, under) and now - self.warmed < max(WARM_REST, long_run)
         answers = {}
         for key, (temperature, target) in rooms.items():
             answers[key] = self.rooms.setdefault(key, Room()).update(
